@@ -94,7 +94,7 @@ Ogni nuova capability dell'agent deve essere dichiarata esplicitamente qui prima
 ## Stato del progetto
 
 Setup iniziale del monorepo in corso. Prossimi step:
-- [ ] Completare scaffold dei quattro package (`web`, `server`, `agent`, `protocol`)
-- [ ] Definire `tsconfig.base.json` condiviso
-- [ ] Primo schema Drizzle (utenti, sessioni, audit log)
-- [ ] Prima operazione end-to-end su `Operation` (es. `service.restart`) per validare il flusso client → server → agent → OS
+- [x] Completare scaffold dei quattro package (`web`, `server`, `agent`, `protocol`)
+- [x] Definire `tsconfig.base.json` condiviso
+- [x] Primo schema Drizzle (utenti, sessioni, audit log)
+- [x] Prima operazione end-to-end su `Operation` (es. `service.restart`) per validare il flusso client → server → agent → OS
