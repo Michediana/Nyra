@@ -1,0 +1,29 @@
+{
+  "name": "@nyra/web",
+  "version": "0.0.1",
+  "description": "Frontend React Router v8 (framework mode, SSR)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "react-router dev",
+    "build": "react-router build",
+    "start": "react-router-serve ./build/server/index.js",
+    "typecheck": "react-router typegen && tsc"
+  },
+  "dependencies": {
+    "@react-router/node": "^8.1.0",
+    "@react-router/serve": "^8.1.0",
+    "isbot": "^5.1.44",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-router": "^8.1.0"
+  },
+  "devDependencies": {
+    "@react-router/dev": "^8.1.0",
+    "@types/node": "^25.9.4",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.3"
+  }
+}

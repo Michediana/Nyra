@@ -1,0 +1,24 @@
+{
+  "name": "nyra",
+  "version": "0.0.1",
+  "description": "Pannello di gestione server (stile Plesk / AAPanel) scritto in Node/TypeScript",
+  "private": true,
+  "author": "MikeDag",
+  "license": "",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "dev:web": "pnpm --filter @nyra/web dev",
+    "dev:server": "pnpm --filter @nyra/server dev",
+    "dev:agent": "pnpm --filter @nyra/agent dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^11.9.0",
+      "onFail": "download"
+    }
+  }
+}

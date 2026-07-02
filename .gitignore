@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+.react-router/
+data/
+*.log
+*.sock
+.env
+.env.*
+.DS_Store
