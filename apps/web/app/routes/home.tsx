@@ -1,3 +1,4 @@
+import { Button } from "~/components/ui/button";
 import type { Route } from "./+types/home";
 
 export async function loader() {
@@ -13,11 +14,12 @@ export async function loader() {
 
 export default function Home({ loaderData }: Route.ComponentProps) {
   return (
-    <main>
-      <h1>Nyra</h1>
-      <p>
+    <main className="flex min-h-svh flex-col items-center justify-center gap-4">
+      <h1 className="text-2xl font-semibold">Nyra</h1>
+      <p className="text-muted-foreground">
         apps/server ({loaderData.serverUrl}): <strong>{loaderData.serverStatus}</strong>
       </p>
+      <Button>shadcn/ui funziona</Button>
     </main>
   );
 }
