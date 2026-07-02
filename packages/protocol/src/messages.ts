@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { Operation } from "./operations.js";
 
+export const Role = z.enum(["admin", "operator", "viewer"]);
+export type Role = z.infer<typeof Role>;
+
 export const Identity = z.object({
   userId: z.string(),
   username: z.string(),
+  role: Role,
 });
 
 export type Identity = z.infer<typeof Identity>;

@@ -1,3 +1,6 @@
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import session from "@fastify/session";
 import Fastify from "fastify";
 import {
   serializerCompiler,
@@ -6,17 +9,44 @@ import {
 } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { sendOperation } from "./agent-client.js";
+import { getSessionSecret } from "./auth/session-secret.js";
+import { DrizzleSessionStore } from "./auth/session-store.js";
+import { loadCurrentUser, requireAuth } from "./auth/current-user.js";
+import { runMigrations } from "./db/migrate.js";
+import { authRoutes } from "./routes/auth.js";
+import { setupRoutes } from "./routes/setup.js";
+
+runMigrations();
 
 const app = Fastify({ logger: true }).withTypeProvider<ZodTypeProvider>();
 
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
 
+await app.register(cookie);
+await app.register(rateLimit, { max: 200, timeWindow: "1 minute" });
+await app.register(session, {
+  secret: getSessionSecret(),
+  store: new DrizzleSessionStore(),
+  cookie: {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 1000 * 60 * 60 * 24 * 7,
+  },
+});
+
+app.addHook("onRequest", loadCurrentUser);
+
+await app.register(setupRoutes);
+await app.register(authRoutes);
+
 app.get("/health", async () => ({ status: "ok" }));
 
 app.post(
   "/api/system/service-restart",
   {
+    preHandler: requireAuth,
     schema: {
       body: z.object({
         service: z.string(),
@@ -24,11 +54,10 @@ app.post(
     },
   },
   async (request) => {
-    // TODO: sostituire l'identity hardcoded con quella della sessione autenticata
-    // una volta che il login (tabelle users/sessions) sarà implementato.
+    const currentUser = request.currentUser!;
     return sendOperation(
       { type: "service.restart", payload: { service: request.body.service } },
-      { userId: "dev", username: "dev" },
+      { userId: currentUser.id, username: currentUser.username, role: currentUser.role },
     );
   },
 );
