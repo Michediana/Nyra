@@ -95,8 +95,13 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     };
   });
 
-  app.post("/api/auth/totp/setup", { preHandler: requireAuth }, async (request) => {
+  app.post("/api/auth/totp/setup", { preHandler: requireAuth }, async (request, reply) => {
     const currentUser = request.currentUser!;
+    const user = await db.query.users.findFirst({ where: eq(users.id, currentUser.id) });
+    if (user?.totpEnabled) {
+      return reply.code(409).send({ error: "totp already enabled, disable it first" });
+    }
+
     const secret = generateTotpSecret();
     await db.update(users).set({ totpSecret: secret }).where(eq(users.id, currentUser.id));
 

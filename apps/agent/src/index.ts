@@ -19,10 +19,30 @@ const server = createServer((socket) => {
   const decoder = new FrameDecoder();
 
   socket.on("data", (chunk) => {
-    for (const raw of decoder.push(Buffer.from(chunk))) {
-      void handleMessage(raw).then((response) => {
-        socket.write(encodeFrame(response));
-      });
+    let messages: unknown[];
+    try {
+      messages = decoder.push(Buffer.from(chunk));
+    } catch (error) {
+      console.error("[agent] invalid frame, closing connection", error);
+      socket.destroy();
+      return;
+    }
+
+    for (const raw of messages) {
+      handleMessage(raw)
+        .catch((error): AgentResponse => {
+          console.error("[agent] unexpected error handling message", error);
+          const id =
+            typeof raw === "object" && raw !== null && typeof (raw as { id?: unknown }).id === "string"
+              ? (raw as { id: string }).id
+              : "unknown";
+          return { id, ok: false, error: "internal agent error" };
+        })
+        .then((response) => {
+          if (!socket.destroyed) {
+            socket.write(encodeFrame(response));
+          }
+        });
     }
   });
 

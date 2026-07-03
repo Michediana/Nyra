@@ -7,7 +7,7 @@
   "license": "",
   "type": "module",
   "scripts": {
-    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "dev": "pnpm -r --parallel dev",
     "dev:web": "pnpm --filter @nyra/web dev",
     "dev:server": "pnpm --filter @nyra/server dev",
     "dev:agent": "pnpm --filter @nyra/agent dev",
