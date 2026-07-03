@@ -1,0 +1,97 @@
+import * as React from "react";
+import { Link } from "react-router";
+import {
+  DatabaseIcon,
+  FolderIcon,
+  GlobeIcon,
+  LayoutDashboardIcon,
+  ServerIcon,
+  ShieldIcon,
+} from "lucide-react";
+import { NavMain } from "~/components/nav-main";
+import { NavUser } from "~/components/nav-user";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from "~/components/ui/sidebar";
+import type { CurrentUser } from "~/lib/api";
+
+const navMain = [
+  {
+    title: "Dashboard",
+    url: "/",
+    icon: <LayoutDashboardIcon />,
+  },
+  {
+    title: "File manager",
+    url: "/files",
+    icon: <FolderIcon />,
+  },
+  {
+    title: "Servizi",
+    url: "#",
+    icon: <GlobeIcon />,
+    items: [
+      { title: "Web server", url: "#" },
+      { title: "Cron", url: "#" },
+    ],
+  },
+  {
+    title: "Database",
+    url: "#",
+    icon: <DatabaseIcon />,
+    items: [
+      { title: "Istanze", url: "#" },
+      { title: "Backup", url: "#" },
+    ],
+  },
+  {
+    title: "Sicurezza",
+    url: "#",
+    icon: <ShieldIcon />,
+    items: [
+      { title: "Firewall", url: "#" },
+      { title: "Certificati SSL", url: "#" },
+    ],
+  },
+];
+
+export function AppSidebar({
+  user,
+  ...props
+}: React.ComponentProps<typeof Sidebar> & { user: CurrentUser }) {
+  return (
+    <Sidebar collapsible="icon" {...props}>
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild>
+              <Link to="/">
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                  <ServerIcon className="size-4" />
+                </div>
+                <div className="grid flex-1 text-left text-sm leading-tight">
+                  <span className="truncate font-medium">Nyra</span>
+                  <span className="truncate text-xs">Pannello server</span>
+                </div>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        <NavMain items={navMain} />
+      </SidebarContent>
+      <SidebarFooter>
+        <NavUser user={user} />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
+}

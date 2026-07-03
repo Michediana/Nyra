@@ -1,7 +1,6 @@
 import { redirect } from "react-router";
-import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
-import { Label } from "~/components/ui/label";
+import { ServerIcon } from "lucide-react";
+import { LoginForm } from "~/components/login-form";
 import { apiFetch, forwardSetCookie, getCurrentUser } from "~/lib/api";
 import type { Route } from "./+types/login";
 
@@ -46,32 +45,16 @@ export async function action({ request }: Route.ActionArgs) {
 
 export default function Login({ actionData }: Route.ComponentProps) {
   return (
-    <main className="flex min-h-svh flex-col items-center justify-center gap-4">
-      <form method="post" className="flex w-full max-w-sm flex-col gap-4">
-        <h1 className="text-2xl font-semibold">Accedi a Nyra</h1>
-        {actionData?.error && <p className="text-sm text-destructive">{actionData.error}</p>}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="username">Username</Label>
-          <Input id="username" name="username" required autoComplete="username" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="password">Password</Label>
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            required
-            autoComplete="current-password"
-          />
-        </div>
-        {actionData?.totpRequired && (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="totpCode">Codice 2FA (o recovery code)</Label>
-            <Input id="totpCode" name="totpCode" autoComplete="one-time-code" />
-          </div>
-        )}
-        <Button type="submit">Accedi</Button>
-      </form>
-    </main>
+    <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
+      <div className="flex w-full max-w-sm flex-col gap-6">
+        <span className="flex items-center gap-2 self-center font-medium">
+          <span className="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <ServerIcon className="size-4" />
+          </span>
+          Nyra
+        </span>
+        <LoginForm error={actionData?.error} totpRequired={actionData?.totpRequired} />
+      </div>
+    </div>
   );
 }

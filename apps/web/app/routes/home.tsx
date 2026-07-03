@@ -1,14 +1,14 @@
-import { Form, redirect } from "react-router";
-import { Button } from "~/components/ui/button";
-import { getCurrentUser } from "~/lib/api";
+import { ActivityIcon, DatabaseIcon, HardDriveIcon } from "lucide-react";
+import { Badge } from "~/components/ui/badge";
+import {
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
 import type { Route } from "./+types/home";
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const user = await getCurrentUser(request);
-  if (!user) {
-    return redirect("/login");
-  }
-
+export async function loader() {
   const serverUrl = process.env.NYRA_SERVER_URL ?? "http://localhost:4000";
   let serverStatus = "unreachable";
   try {
@@ -19,26 +19,54 @@ export async function loader({ request }: Route.LoaderArgs) {
     // resta "unreachable"
   }
 
-  return { user, serverUrl, serverStatus };
+  return { serverUrl, serverStatus };
 }
 
 export default function Home({ loaderData }: Route.ComponentProps) {
-  const { user, serverUrl, serverStatus } = loaderData;
+  const { serverUrl, serverStatus } = loaderData;
+  const serverOk = serverStatus === "ok";
 
   return (
-    <main className="flex min-h-svh flex-col items-center justify-center gap-4">
-      <h1 className="text-2xl font-semibold">Nyra</h1>
-      <p className="text-muted-foreground">
-        Accesso effettuato come <strong>{user.username}</strong> ({user.role})
-      </p>
-      <p className="text-muted-foreground">
-        apps/server ({serverUrl}): <strong>{serverStatus}</strong>
-      </p>
-      <Form method="post" action="/logout">
-        <Button type="submit" variant="outline">
-          Esci
-        </Button>
-      </Form>
-    </main>
+    <div className="flex flex-1 flex-col gap-4">
+      <div className="grid auto-rows-min gap-4 md:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ActivityIcon className="size-4" />
+              Server API
+              <Badge variant={serverOk ? "secondary" : "destructive"} className="ml-auto">
+                {serverOk ? "online" : "offline"}
+              </Badge>
+            </CardTitle>
+            <CardDescription>{serverUrl}</CardDescription>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <DatabaseIcon className="size-4" />
+              Database
+              <Badge variant="secondary" className="ml-auto">
+                SQLite
+              </Badge>
+            </CardTitle>
+            <CardDescription>Drizzle ORM, migrazioni applicate</CardDescription>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <HardDriveIcon className="size-4" />
+              System agent
+              <Badge variant="outline" className="ml-auto">
+                socket unix
+              </Badge>
+            </CardTitle>
+            <CardDescription>Operazioni privilegiate via @nyra/protocol</CardDescription>
+          </CardHeader>
+        </Card>
+      </div>
+      <div className="min-h-64 flex-1 rounded-xl bg-muted/50" />
+    </div>
   );
 }
