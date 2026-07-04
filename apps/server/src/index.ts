@@ -14,6 +14,7 @@ import { DrizzleSessionStore } from "./auth/session-store.js";
 import { loadCurrentUser, requireAuth } from "./auth/current-user.js";
 import { runMigrations } from "./db/migrate.js";
 import { authRoutes } from "./routes/auth.js";
+import { filesRoutes } from "./routes/files.js";
 import { setupRoutes } from "./routes/setup.js";
 
 runMigrations();
@@ -40,6 +41,7 @@ app.addHook("onRequest", loadCurrentUser);
 
 await app.register(setupRoutes);
 await app.register(authRoutes);
+await app.register(filesRoutes);
 
 app.get("/health", async () => ({ status: "ok" }));
 

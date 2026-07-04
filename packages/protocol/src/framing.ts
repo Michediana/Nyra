@@ -1,8 +1,9 @@
 const LENGTH_PREFIX_BYTES = 4;
 
 /** Upper bound on a single frame's payload, to keep a malformed or malicious
- * peer from making the receiver allocate unbounded memory. */
-export const MAX_FRAME_LENGTH = 1024 * 1024;
+ * peer from making the receiver allocate unbounded memory. Sized to fit
+ * MAX_FS_FILE_BYTES of base64 content plus the JSON envelope. */
+export const MAX_FRAME_LENGTH = 8 * 1024 * 1024;
 
 export function encodeFrame(message: unknown): Buffer {
   const payload = Buffer.from(JSON.stringify(message), "utf8");

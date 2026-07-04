@@ -46,15 +46,24 @@ Responsabilità:
 
 ### `apps/agent`
 
-Processo separato, gira con privilegi elevati (root o capability specifiche). È l'unico componente autorizzato a toccare il sistema operativo.
+Processo separato, gira con privilegi elevati (root o capability specifiche su Unix, servizio con account privilegiato su Windows Server). È l'unico componente autorizzato a toccare il sistema operativo.
 
 Responsabilità:
-- Ascolta su `/run/nyra/agent.sock` (permessi `0660`, owner `root:nyra`)
+- Ascolta su `/run/nyra/agent.sock` (permessi `0660`, owner `root:nyra`) su Unix, sulla named pipe `\\.\pipe\nyra-agent` su Windows
 - Riceve richieste framed (`[4 byte length][JSON payload]`) e le valida con lo schema `Operation` di `@nyra/protocol`
 - **Non esegue mai comandi arbitrari**: ogni operazione è un caso esplicito e tipato (es. `service.restart`, `user.create`, `firewall.rule.add`), mai un campo `command: string` passato a una shell
 - Usa `execFile` (mai `exec`) per invocare i binari di sistema (`systemctl`, `useradd`, ecc.), evitando shell injection
 - Scrive l'audit log in autonomia (non si fida di log scritti dal server) — timestamp, operazione, esito, identità dell'utente che ha originato la richiesta
 - Supporta risposte in streaming (chunk) per operazioni lunghe, propagate dal server al frontend via WebSocket
+
+#### Layer di compatibilità OS (`src/adapters/`)
+
+L'agent non invoca mai binari di sistema direttamente: ogni operazione passa da un **Agent Adapter**, l'interfaccia tipata (`agent-adapter.ts`) che fa da confine tra il protocollo e l'OS. La factory `createAgentAdapter()` seleziona l'implementazione in base a `process.platform`:
+
+- `unix-adapter.ts` — Linux/Unix: `systemctl`, `useradd`, ecc.
+- `windows-adapter.ts` — Windows Server: PowerShell (`Restart-Service`), `netsh`, ecc.
+
+Aggiungere il supporto a una nuova operazione significa dichiararla in `@nyra/protocol`, aggiungere il metodo all'interfaccia `AgentAdapter` e implementarlo (o marcarlo `not implemented`) in ogni adapter.
 
 ### `packages/protocol`
 
@@ -66,7 +75,7 @@ Ogni nuova capability dell'agent deve essere dichiarata esplicitamente qui prima
 
 ## Comunicazione server ↔ agent
 
-- **Trasporto**: Unix socket locale (`/run/nyra/agent.sock`), nessuna porta di rete esposta
+- **Trasporto**: Unix socket locale (`/run/nyra/agent.sock`) su Unix, named pipe (`\\.\pipe\nyra-agent`) su Windows — stessa API `net` di Node, nessuna porta di rete esposta. Il path è centralizzato in `@nyra/protocol` (`defaultSocketPath()`, override con `NYRA_AGENT_SOCKET_PATH`)
 - **Framing**: length-prefixed (4 byte big-endian + payload JSON), per gestire payload multilinea/binari e multiplexare più richieste concorrenti sulla stessa connessione tramite `id` di correlazione
 - **Sicurezza**: privilege separation netta — se il server viene compromesso, l'attaccante ottiene solo accesso al socket (operazioni whitelisted e validate), non una shell root
 

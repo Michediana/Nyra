@@ -6,14 +6,22 @@ import {
   FrameDecoder,
   encodeFrame,
   defaultSocketPath,
+  isNamedPipePath,
   type AgentResponse,
+  type Operation,
 } from "@nyra/protocol";
 import { recordAudit } from "./audit.js";
-import { handleServiceRestart } from "./handlers/serviceRestart.js";
+import { createAgentAdapter, type AdapterOutcome } from "./adapters/agent-adapter.js";
 
+const adapter = createAgentAdapter();
 const socketPath = defaultSocketPath();
-mkdirSync(dirname(socketPath), { recursive: true });
-rmSync(socketPath, { force: true });
+
+// Le named pipe di Windows vivono nel namespace kernel, non sul filesystem:
+// solo i socket Unix hanno una directory da creare e un file stale da rimuovere.
+if (!isNamedPipePath(socketPath)) {
+  mkdirSync(dirname(socketPath), { recursive: true });
+  rmSync(socketPath, { force: true });
+}
 
 const server = createServer((socket) => {
   const decoder = new FrameDecoder();
@@ -51,6 +59,33 @@ const server = createServer((socket) => {
   });
 });
 
+function dispatch(operation: Operation): Promise<AdapterOutcome> {
+  switch (operation.type) {
+    case "service.restart":
+      return adapter.restartService(operation);
+    case "user.create":
+      return adapter.createUser(operation);
+    case "firewall.rule.add":
+      return adapter.addFirewallRule(operation);
+    case "fs.list":
+      return adapter.listFiles(operation);
+    case "fs.mkdir":
+      return adapter.makeDirectory(operation);
+    case "fs.rename":
+      return adapter.renameEntry(operation);
+    case "fs.delete":
+      return adapter.deleteEntry(operation);
+    case "fs.read":
+      return adapter.readFile(operation);
+    case "fs.write":
+      return adapter.writeFile(operation);
+    case "fs.copy":
+      return adapter.copyEntry(operation);
+    case "fs.move":
+      return adapter.moveEntry(operation);
+  }
+}
+
 async function handleMessage(raw: unknown): Promise<AgentResponse> {
   const parsed = AgentRequest.safeParse(raw);
   if (!parsed.success) {
@@ -58,35 +93,21 @@ async function handleMessage(raw: unknown): Promise<AgentResponse> {
   }
 
   const { id, identity, operation } = parsed.data;
+  const outcome = await dispatch(operation);
 
-  switch (operation.type) {
-    case "service.restart": {
-      const outcome = await handleServiceRestart(operation);
-      recordAudit({
-        requestId: id,
-        operation,
-        identity,
-        outcome: outcome.ok ? "success" : "error",
-        detail: outcome.ok ? undefined : outcome.error,
-      });
-      return outcome.ok
-        ? { id, ok: true, result: outcome.result }
-        : { id, ok: false, error: outcome.error };
-    }
-    case "user.create":
-    case "firewall.rule.add": {
-      recordAudit({
-        requestId: id,
-        operation,
-        identity,
-        outcome: "error",
-        detail: "not implemented",
-      });
-      return { id, ok: false, error: "not implemented" };
-    }
-  }
+  recordAudit({
+    requestId: id,
+    operation,
+    identity,
+    outcome: outcome.ok ? "success" : "error",
+    detail: outcome.ok ? undefined : outcome.error,
+  });
+
+  return outcome.ok
+    ? { id, ok: true, result: outcome.result }
+    : { id, ok: false, error: outcome.error };
 }
 
 server.listen(socketPath, () => {
-  console.log(`[agent] listening on ${socketPath}`);
+  console.log(`[agent] listening on ${socketPath} (adapter: ${adapter.platform})`);
 });
