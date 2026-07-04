@@ -47,6 +47,48 @@ function parentDir(filePath: string): string {
   return separator <= 0 ? "/" : filePath.slice(0, separator);
 }
 
+function TreeFile({
+  name,
+  path,
+  isActive,
+  onOpenFile,
+}: {
+  name: string;
+  path: string;
+  isActive: boolean;
+  onOpenFile: (file: WorkbenchFile) => void;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  // Scrolla in vista solo quando il file DIVENTA attivo (apertura iniziale),
+  // mai sui semplici re-render: una callback ref inline si riaggancerebbe a
+  // ogni cambio di stato dei fetcher dell'albero, riportando lo scroll della
+  // sidebar sul file attivo mentre l'utente sta esplorando altre cartelle.
+  useEffect(() => {
+    if (isActive) {
+      buttonRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [isActive]);
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      onClick={() => onOpenFile({ path, name })}
+      className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${
+        isActive ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : ""
+      }`}
+    >
+      {fileKind(name) === "image" ? (
+        <ImageIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      ) : (
+        <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      )}
+      <span className="truncate">{name}</span>
+    </button>
+  );
+}
+
 function TreeFolder({
   path,
   name,
@@ -109,34 +151,15 @@ function TreeFolder({
             ))}
           </Accordion>
         ) : null}
-        {files.map((file) => {
-          const filePath = entryPath(path, file.name);
-          const isActive = activePath === filePath;
-          return (
-            <button
-              key={file.name}
-              type="button"
-              ref={
-                isActive
-                  ? (node) => {
-                      node?.scrollIntoView({ block: "nearest" });
-                    }
-                  : undefined
-              }
-              onClick={() => onOpenFile({ path: filePath, name: file.name })}
-              className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${
-                isActive ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : ""
-              }`}
-            >
-              {fileKind(file.name) === "image" ? (
-                <ImageIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              ) : (
-                <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              )}
-              <span className="truncate">{file.name}</span>
-            </button>
-          );
-        })}
+        {files.map((file) => (
+          <TreeFile
+            key={file.name}
+            name={file.name}
+            path={entryPath(path, file.name)}
+            isActive={activePath === entryPath(path, file.name)}
+            onOpenFile={onOpenFile}
+          />
+        ))}
       </>
     );
 
