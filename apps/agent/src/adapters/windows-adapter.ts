@@ -1,5 +1,7 @@
 import { notImplemented, runCommand, type AgentAdapter } from "./agent-adapter.js";
 import { fsAdapterMethods } from "./fs-operations.js";
+import { pkgAdapterMethods } from "../pkg/manager.js";
+import { dockerAdapterMethods } from "../docker.js";
 
 export const windowsAdapter: AgentAdapter = {
   platform: "windows",
@@ -28,5 +30,10 @@ export const windowsAdapter: AgentAdapter = {
     return notImplemented("firewall.rule.add", this.platform);
   },
 
+  // Su Windows pkgAdapterMethods usa il gestore simulato (nessun apt):
+  // utile in sviluppo, mai operazioni reali sul sistema.
   ...fsAdapterMethods,
+  ...pkgAdapterMethods,
+  // il CLI docker è identico su ogni piattaforma: metodi condivisi
+  ...dockerAdapterMethods,
 };

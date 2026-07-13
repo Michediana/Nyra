@@ -1,5 +1,30 @@
 import { execFile } from "node:child_process";
 import type {
+  ComposeListResult,
+  ComposeReadResult,
+  DockerComposeActionOperation,
+  DockerComposeDeleteOperation,
+  DockerComposeListOperation,
+  DockerComposeReadOperation,
+  DockerComposeWriteOperation,
+  DockerContainerActionOperation,
+  DockerContainerListOperation,
+  DockerContainerListResult,
+  DockerContainerLogsOperation,
+  DockerContainerLogsResult,
+  DockerImageListOperation,
+  DockerImageListResult,
+  DockerImagePullOperation,
+  DockerImageRemoveOperation,
+  DockerInfoOperation,
+  DockerInfoResult,
+  DockerJob,
+  DockerJobOperation,
+  DockerJobStartResult,
+  DockerVolumeCreateOperation,
+  DockerVolumeListOperation,
+  DockerVolumeListResult,
+  DockerVolumeRemoveOperation,
   FirewallRuleAddOperation,
   FsCopyOperation,
   FsDeleteOperation,
@@ -11,6 +36,13 @@ import type {
   FsReadResult,
   FsRenameOperation,
   FsWriteOperation,
+  PkgApplyOperation,
+  PkgApplyResult,
+  PkgJob,
+  PkgJobOperation,
+  PkgServiceRestartOperation,
+  PkgStatusOperation,
+  PkgStatusResult,
   ServiceRestartOperation,
   UserCreateOperation,
 } from "@nyra/protocol";
@@ -42,6 +74,44 @@ export interface AgentAdapter {
   writeFile(operation: FsWriteOperation): Promise<AdapterOutcome<null>>;
   copyEntry(operation: FsCopyOperation): Promise<AdapterOutcome<null>>;
   moveEntry(operation: FsMoveOperation): Promise<AdapterOutcome<null>>;
+  pkgStatus(operation: PkgStatusOperation): Promise<AdapterOutcome<PkgStatusResult>>;
+  pkgApply(operation: PkgApplyOperation): Promise<AdapterOutcome<PkgApplyResult>>;
+  pkgJob(operation: PkgJobOperation): Promise<AdapterOutcome<PkgJob>>;
+  pkgServiceRestart(operation: PkgServiceRestartOperation): Promise<AdapterOutcome<null>>;
+  dockerInfo(operation: DockerInfoOperation): Promise<AdapterOutcome<DockerInfoResult>>;
+  dockerContainerList(
+    operation: DockerContainerListOperation,
+  ): Promise<AdapterOutcome<DockerContainerListResult>>;
+  dockerContainerAction(
+    operation: DockerContainerActionOperation,
+  ): Promise<AdapterOutcome<null>>;
+  dockerContainerLogs(
+    operation: DockerContainerLogsOperation,
+  ): Promise<AdapterOutcome<DockerContainerLogsResult>>;
+  dockerImageList(
+    operation: DockerImageListOperation,
+  ): Promise<AdapterOutcome<DockerImageListResult>>;
+  dockerImagePull(
+    operation: DockerImagePullOperation,
+  ): Promise<AdapterOutcome<DockerJobStartResult>>;
+  dockerImageRemove(operation: DockerImageRemoveOperation): Promise<AdapterOutcome<null>>;
+  dockerVolumeList(
+    operation: DockerVolumeListOperation,
+  ): Promise<AdapterOutcome<DockerVolumeListResult>>;
+  dockerVolumeCreate(operation: DockerVolumeCreateOperation): Promise<AdapterOutcome<null>>;
+  dockerVolumeRemove(operation: DockerVolumeRemoveOperation): Promise<AdapterOutcome<null>>;
+  dockerComposeList(
+    operation: DockerComposeListOperation,
+  ): Promise<AdapterOutcome<ComposeListResult>>;
+  dockerComposeRead(
+    operation: DockerComposeReadOperation,
+  ): Promise<AdapterOutcome<ComposeReadResult>>;
+  dockerComposeWrite(operation: DockerComposeWriteOperation): Promise<AdapterOutcome<null>>;
+  dockerComposeDelete(operation: DockerComposeDeleteOperation): Promise<AdapterOutcome<null>>;
+  dockerComposeAction(
+    operation: DockerComposeActionOperation,
+  ): Promise<AdapterOutcome<DockerJobStartResult>>;
+  dockerJob(operation: DockerJobOperation): Promise<AdapterOutcome<DockerJob>>;
 }
 
 export function createAgentAdapter(

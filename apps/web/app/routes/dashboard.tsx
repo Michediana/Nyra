@@ -16,6 +16,11 @@ import type { Route } from "./+types/dashboard";
 const pageTitles: Record<string, string> = {
   "/": "Dashboard",
   "/files": "File manager",
+  "/apps": "App Store",
+  "/docker/containers": "Docker — Container",
+  "/docker/images": "Docker — Immagini",
+  "/docker/volumes": "Docker — Volumi",
+  "/docker/compose": "Docker — Compose",
 };
 
 export async function loader({ request }: Route.LoaderArgs) {

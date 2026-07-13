@@ -1,0 +1,451 @@
+import { useEffect, useRef, useState } from "react";
+import { useFetcher, useRevalidator, useRouteLoaderData } from "react-router";
+import {
+  DownloadIcon,
+  InfoIcon,
+  PackageIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  Trash2Icon,
+} from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
+import { apiFetch } from "~/lib/api";
+import type { loader as dashboardLoader } from "./dashboard";
+import type { Route } from "./+types/apps";
+
+// Tipi speculari a @nyra/protocol (catalog.ts): duplicati qui per non
+// trascinare zod nel bundle client, come già fatto dal file manager.
+type AppCategory = "webserver" | "php" | "database";
+
+type CatalogEntry = {
+  id: string;
+  name: string;
+  description: string;
+  category: AppCategory;
+  serviceName: string | null;
+};
+
+type AppStatus = {
+  id: string;
+  available: boolean;
+  installed: boolean;
+  installedVersion: string | null;
+  candidateVersion: string | null;
+  updateAvailable: boolean;
+  serviceState: "active" | "inactive" | "failed" | "unknown" | null;
+};
+
+type PkgAction = "install" | "upgrade" | "remove";
+
+type PkgJob = {
+  id: string;
+  appId: string;
+  action: PkgAction;
+  state: "running" | "success" | "error";
+  log: string;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+};
+
+const CATEGORY_TITLES: Record<AppCategory, string> = {
+  webserver: "Web server",
+  php: "Versioni PHP",
+  database: "Database",
+};
+
+const CATEGORY_ORDER: AppCategory[] = ["webserver", "php", "database"];
+
+const ACTION_TITLES: Record<PkgAction, string> = {
+  install: "Installazione",
+  upgrade: "Aggiornamento",
+  remove: "Rimozione",
+};
+
+export async function loader({ request }: Route.LoaderArgs) {
+  const response = await apiFetch(request, "/api/apps");
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    return {
+      catalog: [] as CatalogEntry[],
+      apps: [] as AppStatus[],
+      supported: false,
+      platformMessage: null as string | null,
+      error: body?.error ?? `impossibile leggere lo stato delle app (HTTP ${response.status})`,
+    };
+  }
+  const data = (await response.json()) as {
+    catalog: CatalogEntry[];
+    apps: AppStatus[];
+    supported: boolean;
+    platformMessage: string | null;
+  };
+  return { ...data, error: null };
+}
+
+export async function action({ request }: Route.ActionArgs) {
+  const formData = await request.formData();
+  const intent = formData.get("intent");
+  const appId = String(formData.get("appId") ?? "");
+
+  switch (intent) {
+    case "apply": {
+      const pkgAction = String(formData.get("pkgAction") ?? "") as PkgAction;
+      const response = await apiFetch(request, "/api/apps/apply", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ appId, action: pkgAction }),
+      });
+      const body = (await response.json().catch(() => null)) as
+        | { jobId?: string; error?: string }
+        | null;
+      if (!response.ok || !body?.jobId) {
+        return { error: body?.error ?? `operazione fallita (HTTP ${response.status})` };
+      }
+      return { ok: true as const, jobId: body.jobId, error: null };
+    }
+    case "restart": {
+      const response = await apiFetch(request, "/api/apps/service-restart", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ appId }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        return { error: body?.error ?? `riavvio fallito (HTTP ${response.status})` };
+      }
+      return { ok: true as const, error: null };
+    }
+    default:
+      return { error: "azione sconosciuta" };
+  }
+}
+
+function StatusBadges({ status }: { status: AppStatus | undefined }) {
+  if (status && !status.available) {
+    return <Badge variant="outline">Non disponibile su questa piattaforma</Badge>;
+  }
+  if (!status?.installed) {
+    return <Badge variant="outline">Non installato</Badge>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <Badge variant="secondary">Installato {status.installedVersion ?? ""}</Badge>
+      {status.updateAvailable ? <Badge>Aggiornamento disponibile</Badge> : null}
+      {status.serviceState === "active" ? (
+        <Badge variant="secondary" className="text-emerald-600 dark:text-emerald-400">
+          servizio attivo
+        </Badge>
+      ) : status.serviceState === "failed" ? (
+        <Badge variant="destructive">servizio in errore</Badge>
+      ) : status.serviceState === "inactive" ? (
+        <Badge variant="outline">servizio fermo</Badge>
+      ) : null}
+    </div>
+  );
+}
+
+export default function Apps({ loaderData }: Route.ComponentProps) {
+  const { catalog, apps, supported, platformMessage, error } = loaderData;
+
+  const dashboardData = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard");
+  const role = dashboardData?.user.role;
+  const isAdmin = role === "admin";
+  const canRestart = role === "admin" || role === "operator";
+
+  const applyFetcher = useFetcher<typeof action>();
+  const restartFetcher = useFetcher<typeof action>();
+  const revalidator = useRevalidator();
+
+  const [job, setJob] = useState<PkgJob | null>(null);
+  const [jobDialogOpen, setJobDialogOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<CatalogEntry | null>(null);
+  const seenJobIdRef = useRef<string | null>(null);
+  const logRef = useRef<HTMLPreElement>(null);
+
+  const statusOf = (appId: string) => apps.find((status) => status.id === appId);
+
+  // un'apply riuscita restituisce il jobId: da lì in poi si fa polling
+  useEffect(() => {
+    const jobId = applyFetcher.data && "jobId" in applyFetcher.data ? applyFetcher.data.jobId : null;
+    if (applyFetcher.state === "idle" && jobId && jobId !== seenJobIdRef.current) {
+      seenJobIdRef.current = jobId;
+      setJob(null);
+      setJobDialogOpen(true);
+    }
+  }, [applyFetcher.state, applyFetcher.data]);
+
+  useEffect(() => {
+    const jobId = seenJobIdRef.current;
+    if (!jobDialogOpen || !jobId) return;
+    if (job && job.state !== "running") return;
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const response = await fetch(`/apps/job?id=${encodeURIComponent(jobId)}`);
+        if (!response.ok || cancelled) return;
+        const next = (await response.json()) as PkgJob;
+        if (cancelled || !next?.id) return;
+        setJob(next);
+        if (next.state !== "running") {
+          // stato dei pacchetti cambiato: ricarica le card
+          revalidator.revalidate();
+        }
+      } catch {
+        // errore transitorio di rete: si ritenta al prossimo giro
+      }
+    };
+    void poll();
+    const interval = setInterval(poll, 1500);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [jobDialogOpen, job, revalidator]);
+
+  // il log del job cresce: tieni la vista ancorata in fondo
+  useEffect(() => {
+    if (logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight;
+    }
+  }, [job?.log]);
+
+  const startApply = (appId: string, pkgAction: PkgAction) => {
+    applyFetcher.submit({ intent: "apply", appId, pkgAction }, { method: "post" });
+  };
+
+  const applyBusy = applyFetcher.state !== "idle" || job?.state === "running";
+  const restartingAppId =
+    restartFetcher.state !== "idle" ? String(restartFetcher.formData?.get("appId") ?? "") : null;
+
+  const bannerError =
+    error ??
+    applyFetcher.data?.error ??
+    restartFetcher.data?.error ??
+    null;
+
+  const jobCatalogEntry = job ? catalog.find((entry) => entry.id === job.appId) : null;
+
+  return (
+    <div className="flex flex-1 flex-col gap-4">
+      {platformMessage ? (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+          <InfoIcon className="mt-0.5 size-4 shrink-0" />
+          {platformMessage}
+        </div>
+      ) : null}
+
+      {bannerError ? (
+        <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {bannerError}
+        </div>
+      ) : null}
+
+      {!supported && !error ? (
+        <Empty className="flex-1 rounded-xl border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <PackageIcon />
+            </EmptyMedia>
+            <EmptyTitle>App Store non disponibile</EmptyTitle>
+            <EmptyDescription>
+              {platformMessage ?? "il gestore pacchetti di questa piattaforma non è supportato"}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        CATEGORY_ORDER.map((category) => {
+          const entries = catalog.filter((entry) => entry.category === category);
+          if (entries.length === 0) return null;
+          return (
+            <section key={category} className="flex flex-col gap-3">
+              <h2 className="text-lg font-semibold">{CATEGORY_TITLES[category]}</h2>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {entries.map((entry) => {
+                  const status = statusOf(entry.id);
+                  const installed = status?.installed ?? false;
+                  const available = status?.available ?? true;
+                  return (
+                    <Card key={entry.id} className="flex flex-col">
+                      <CardHeader>
+                        <CardTitle>{entry.name}</CardTitle>
+                        <CardDescription>{entry.description}</CardDescription>
+                      </CardHeader>
+                      <CardContent className="flex-1">
+                        <StatusBadges status={status} />
+                        {status?.updateAvailable && status.candidateVersion ? (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            Nuova versione: {status.candidateVersion}
+                          </p>
+                        ) : null}
+                      </CardContent>
+                      <CardFooter className="flex flex-wrap gap-2">
+                        {!available ? null : !installed ? (
+                          <Button
+                            size="sm"
+                            disabled={!isAdmin || applyBusy}
+                            onClick={() => startApply(entry.id, "install")}
+                          >
+                            <DownloadIcon data-icon="inline-start" />
+                            Installa
+                          </Button>
+                        ) : (
+                          <>
+                            {status?.updateAvailable ? (
+                              <Button
+                                size="sm"
+                                disabled={!isAdmin || applyBusy}
+                                onClick={() => startApply(entry.id, "upgrade")}
+                              >
+                                <RefreshCwIcon data-icon="inline-start" />
+                                Aggiorna
+                              </Button>
+                            ) : null}
+                            {entry.serviceName ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={!canRestart || restartingAppId !== null}
+                                onClick={() =>
+                                  restartFetcher.submit(
+                                    { intent: "restart", appId: entry.id },
+                                    { method: "post" },
+                                  )
+                                }
+                              >
+                                <RotateCcwIcon data-icon="inline-start" />
+                                {restartingAppId === entry.id ? "Riavvio…" : "Riavvia"}
+                              </Button>
+                            ) : null}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-destructive"
+                              disabled={!isAdmin || applyBusy}
+                              onClick={() => setRemoveTarget(entry)}
+                            >
+                              <Trash2Icon data-icon="inline-start" />
+                              Rimuovi
+                            </Button>
+                          </>
+                        )}
+                      </CardFooter>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })
+      )}
+
+      <Dialog
+        open={jobDialogOpen}
+        onOpenChange={(open) => {
+          setJobDialogOpen(open);
+          if (!open) {
+            setJob(null);
+            revalidator.revalidate();
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {job ? ACTION_TITLES[job.action] : "Operazione"} — {jobCatalogEntry?.name ?? "…"}
+            </DialogTitle>
+            <DialogDescription>
+              {!job || job.state === "running"
+                ? "Operazione in corso: puoi chiudere questa finestra, il job continua sul server."
+                : job.state === "success"
+                  ? "Operazione completata."
+                  : `Operazione fallita: ${job.error ?? "errore sconosciuto"}`}
+            </DialogDescription>
+          </DialogHeader>
+          <pre
+            ref={logRef}
+            className="max-h-80 min-h-40 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap"
+          >
+            {job?.log || "In attesa dell'output…"}
+          </pre>
+          <DialogFooter>
+            {job && job.state !== "running" ? (
+              <Badge variant={job.state === "success" ? "secondary" : "destructive"}>
+                {job.state === "success" ? "completato" : "errore"}
+              </Badge>
+            ) : null}
+            <Button variant="outline" onClick={() => setJobDialogOpen(false)}>
+              Chiudi
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={removeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoveTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Rimuovere {removeTarget?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Il pacchetto verrà disinstallato dal sistema. I file di configurazione e i dati
+              dei siti non vengono toccati, ma i servizi collegati smetteranno di funzionare.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (removeTarget) {
+                  startApply(removeTarget.id, "remove");
+                  setRemoveTarget(null);
+                }
+              }}
+            >
+              Rimuovi
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

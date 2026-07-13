@@ -1,3 +1,5 @@
+export * from "./catalog.js";
+export * from "./docker.js";
 export * from "./operations.js";
 export * from "./messages.js";
 export * from "./framing.js";

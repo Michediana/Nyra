@@ -1,10 +1,12 @@
 import * as React from "react";
 import { Link } from "react-router";
 import {
+  ContainerIcon,
   DatabaseIcon,
   FolderIcon,
   GlobeIcon,
   LayoutDashboardIcon,
+  PackageIcon,
   ServerIcon,
   ShieldIcon,
 } from "lucide-react";
@@ -34,11 +36,27 @@ const navMain = [
     icon: <FolderIcon />,
   },
   {
+    title: "App Store",
+    url: "/apps",
+    icon: <PackageIcon />,
+  },
+  {
+    title: "Docker",
+    url: "#",
+    icon: <ContainerIcon />,
+    items: [
+      { title: "Container", url: "/docker/containers" },
+      { title: "Immagini", url: "/docker/images" },
+      { title: "Volumi", url: "/docker/volumes" },
+      { title: "Compose", url: "/docker/compose" },
+    ],
+  },
+  {
     title: "Servizi",
     url: "#",
     icon: <GlobeIcon />,
     items: [
-      { title: "Web server", url: "#" },
+      { title: "Web server", url: "/apps" },
       { title: "Cron", url: "#" },
     ],
   },

@@ -1,4 +1,13 @@
 import { z } from "zod";
+import { AppId, PkgAction, PkgJobId } from "./catalog.js";
+import {
+  ComposeAction,
+  ComposeProjectName,
+  DockerContainerAction,
+  DockerImageRef,
+  DockerName,
+  MAX_COMPOSE_FILE_BYTES,
+} from "./docker.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
  * singolo frame fs.read / fs.write: il framing ha MAX_FRAME_LENGTH = 8 MiB e
@@ -143,8 +152,168 @@ const FirewallRuleAddOperation = z.object({
   }),
 });
 
+const PkgStatusOperation = z.object({
+  type: z.literal("pkg.status"),
+  payload: z.object({}),
+});
+
+/** Installazione/aggiornamento/rimozione: partono come job asincrono
+ * nell'agent (apt può impiegare minuti) e restituiscono subito un jobId. */
+const PkgApplyOperation = z.object({
+  type: z.literal("pkg.apply"),
+  payload: z.object({
+    appId: AppId,
+    action: PkgAction,
+  }),
+});
+
+const PkgJobOperation = z.object({
+  type: z.literal("pkg.job"),
+  payload: z.object({
+    jobId: PkgJobId,
+  }),
+});
+
+/** Riavvio del servizio di un'app di catalogo: passa dal gestore pacchetti
+ * perché il meccanismo dipende dalla piattaforma (systemctl su Linux,
+ * brew services su macOS). */
+const PkgServiceRestartOperation = z.object({
+  type: z.literal("pkg.service.restart"),
+  payload: z.object({
+    appId: AppId,
+  }),
+});
+
+const DockerInfoOperation = z.object({
+  type: z.literal("docker.info"),
+  payload: z.object({}),
+});
+
+const DockerContainerListOperation = z.object({
+  type: z.literal("docker.container.list"),
+  payload: z.object({}),
+});
+
+const DockerContainerActionOperation = z.object({
+  type: z.literal("docker.container.action"),
+  payload: z.object({
+    id: DockerName,
+    action: DockerContainerAction,
+  }),
+});
+
+const DockerContainerLogsOperation = z.object({
+  type: z.literal("docker.container.logs"),
+  payload: z.object({
+    id: DockerName,
+    tail: z.number().int().min(1).max(5000).default(200),
+  }),
+});
+
+const DockerImageListOperation = z.object({
+  type: z.literal("docker.image.list"),
+  payload: z.object({}),
+});
+
+/** Il pull può richiedere minuti: parte come job asincrono (docker.job). */
+const DockerImagePullOperation = z.object({
+  type: z.literal("docker.image.pull"),
+  payload: z.object({
+    reference: DockerImageRef,
+  }),
+});
+
+const DockerImageRemoveOperation = z.object({
+  type: z.literal("docker.image.remove"),
+  payload: z.object({
+    reference: DockerImageRef,
+  }),
+});
+
+const DockerVolumeListOperation = z.object({
+  type: z.literal("docker.volume.list"),
+  payload: z.object({}),
+});
+
+const DockerVolumeCreateOperation = z.object({
+  type: z.literal("docker.volume.create"),
+  payload: z.object({
+    name: DockerName,
+  }),
+});
+
+const DockerVolumeRemoveOperation = z.object({
+  type: z.literal("docker.volume.remove"),
+  payload: z.object({
+    name: DockerName,
+  }),
+});
+
+const DockerComposeListOperation = z.object({
+  type: z.literal("docker.compose.list"),
+  payload: z.object({}),
+});
+
+const DockerComposeReadOperation = z.object({
+  type: z.literal("docker.compose.read"),
+  payload: z.object({
+    name: ComposeProjectName,
+  }),
+});
+
+const DockerComposeWriteOperation = z.object({
+  type: z.literal("docker.compose.write"),
+  payload: z.object({
+    name: ComposeProjectName,
+    content: z.string().min(1).max(MAX_COMPOSE_FILE_BYTES),
+  }),
+});
+
+const DockerComposeDeleteOperation = z.object({
+  type: z.literal("docker.compose.delete"),
+  payload: z.object({
+    name: ComposeProjectName,
+  }),
+});
+
+/** up/down/restart/pull di un progetto compose: job asincrono (docker.job). */
+const DockerComposeActionOperation = z.object({
+  type: z.literal("docker.compose.action"),
+  payload: z.object({
+    name: ComposeProjectName,
+    action: ComposeAction,
+  }),
+});
+
+const DockerJobOperation = z.object({
+  type: z.literal("docker.job"),
+  payload: z.object({
+    jobId: PkgJobId,
+  }),
+});
+
 export const Operation = z.discriminatedUnion("type", [
   ServiceRestartOperation,
+  PkgStatusOperation,
+  PkgApplyOperation,
+  PkgJobOperation,
+  PkgServiceRestartOperation,
+  DockerInfoOperation,
+  DockerContainerListOperation,
+  DockerContainerActionOperation,
+  DockerContainerLogsOperation,
+  DockerImageListOperation,
+  DockerImagePullOperation,
+  DockerImageRemoveOperation,
+  DockerVolumeListOperation,
+  DockerVolumeCreateOperation,
+  DockerVolumeRemoveOperation,
+  DockerComposeListOperation,
+  DockerComposeReadOperation,
+  DockerComposeWriteOperation,
+  DockerComposeDeleteOperation,
+  DockerComposeActionOperation,
+  DockerJobOperation,
   UserCreateOperation,
   FirewallRuleAddOperation,
   FsListOperation,
@@ -159,6 +328,26 @@ export const Operation = z.discriminatedUnion("type", [
 
 export type Operation = z.infer<typeof Operation>;
 export type ServiceRestartOperation = z.infer<typeof ServiceRestartOperation>;
+export type PkgStatusOperation = z.infer<typeof PkgStatusOperation>;
+export type PkgApplyOperation = z.infer<typeof PkgApplyOperation>;
+export type PkgJobOperation = z.infer<typeof PkgJobOperation>;
+export type PkgServiceRestartOperation = z.infer<typeof PkgServiceRestartOperation>;
+export type DockerInfoOperation = z.infer<typeof DockerInfoOperation>;
+export type DockerContainerListOperation = z.infer<typeof DockerContainerListOperation>;
+export type DockerContainerActionOperation = z.infer<typeof DockerContainerActionOperation>;
+export type DockerContainerLogsOperation = z.infer<typeof DockerContainerLogsOperation>;
+export type DockerImageListOperation = z.infer<typeof DockerImageListOperation>;
+export type DockerImagePullOperation = z.infer<typeof DockerImagePullOperation>;
+export type DockerImageRemoveOperation = z.infer<typeof DockerImageRemoveOperation>;
+export type DockerVolumeListOperation = z.infer<typeof DockerVolumeListOperation>;
+export type DockerVolumeCreateOperation = z.infer<typeof DockerVolumeCreateOperation>;
+export type DockerVolumeRemoveOperation = z.infer<typeof DockerVolumeRemoveOperation>;
+export type DockerComposeListOperation = z.infer<typeof DockerComposeListOperation>;
+export type DockerComposeReadOperation = z.infer<typeof DockerComposeReadOperation>;
+export type DockerComposeWriteOperation = z.infer<typeof DockerComposeWriteOperation>;
+export type DockerComposeDeleteOperation = z.infer<typeof DockerComposeDeleteOperation>;
+export type DockerComposeActionOperation = z.infer<typeof DockerComposeActionOperation>;
+export type DockerJobOperation = z.infer<typeof DockerJobOperation>;
 export type UserCreateOperation = z.infer<typeof UserCreateOperation>;
 export type FirewallRuleAddOperation = z.infer<typeof FirewallRuleAddOperation>;
 export type FsListOperation = z.infer<typeof FsListOperation>;

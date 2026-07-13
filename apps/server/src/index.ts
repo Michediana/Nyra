@@ -13,7 +13,9 @@ import { getSessionSecret } from "./auth/session-secret.js";
 import { DrizzleSessionStore } from "./auth/session-store.js";
 import { loadCurrentUser, requireAuth } from "./auth/current-user.js";
 import { runMigrations } from "./db/migrate.js";
+import { appsRoutes } from "./routes/apps.js";
 import { authRoutes } from "./routes/auth.js";
+import { dockerRoutes } from "./routes/docker.js";
 import { filesRoutes } from "./routes/files.js";
 import { setupRoutes } from "./routes/setup.js";
 
@@ -42,6 +44,8 @@ app.addHook("onRequest", loadCurrentUser);
 await app.register(setupRoutes);
 await app.register(authRoutes);
 await app.register(filesRoutes);
+await app.register(appsRoutes);
+await app.register(dockerRoutes);
 
 app.get("/health", async () => ({ status: "ok" }));
 

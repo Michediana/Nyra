@@ -83,6 +83,46 @@ function dispatch(operation: Operation): Promise<AdapterOutcome> {
       return adapter.copyEntry(operation);
     case "fs.move":
       return adapter.moveEntry(operation);
+    case "pkg.status":
+      return adapter.pkgStatus(operation);
+    case "pkg.apply":
+      return adapter.pkgApply(operation);
+    case "pkg.job":
+      return adapter.pkgJob(operation);
+    case "pkg.service.restart":
+      return adapter.pkgServiceRestart(operation);
+    case "docker.info":
+      return adapter.dockerInfo(operation);
+    case "docker.container.list":
+      return adapter.dockerContainerList(operation);
+    case "docker.container.action":
+      return adapter.dockerContainerAction(operation);
+    case "docker.container.logs":
+      return adapter.dockerContainerLogs(operation);
+    case "docker.image.list":
+      return adapter.dockerImageList(operation);
+    case "docker.image.pull":
+      return adapter.dockerImagePull(operation);
+    case "docker.image.remove":
+      return adapter.dockerImageRemove(operation);
+    case "docker.volume.list":
+      return adapter.dockerVolumeList(operation);
+    case "docker.volume.create":
+      return adapter.dockerVolumeCreate(operation);
+    case "docker.volume.remove":
+      return adapter.dockerVolumeRemove(operation);
+    case "docker.compose.list":
+      return adapter.dockerComposeList(operation);
+    case "docker.compose.read":
+      return adapter.dockerComposeRead(operation);
+    case "docker.compose.write":
+      return adapter.dockerComposeWrite(operation);
+    case "docker.compose.delete":
+      return adapter.dockerComposeDelete(operation);
+    case "docker.compose.action":
+      return adapter.dockerComposeAction(operation);
+    case "docker.job":
+      return adapter.dockerJob(operation);
   }
 }
 
