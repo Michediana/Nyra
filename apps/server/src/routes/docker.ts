@@ -15,6 +15,8 @@ import {
   DockerJob,
   DockerJobStartResult,
   DockerName,
+  DockerNetworkListResult,
+  DockerStatsResult,
   DockerVolumeListResult,
   MAX_COMPOSE_FILE_BYTES,
   PkgJobId,
@@ -134,6 +136,111 @@ export const dockerRoutes: FastifyPluginAsyncZod = async (app) => {
     return DockerImageListResult.parse(result);
   });
 
+  app.get(
+    "/api/docker/hub/search",
+    {
+      preHandler: requireAuth,
+      schema: {
+        querystring: z.object({ q: z.string().trim().min(1).max(128) }),
+      },
+    },
+    async (request, reply) => {
+      // Proxy verso il Docker Hub: il browser non può chiamarlo direttamente (CORS)
+      // e così evitiamo anche di esporre l'endpoint esterno al client.
+      const url = new URL("https://hub.docker.com/v2/search/repositories");
+      url.searchParams.set("query", request.query.q);
+      url.searchParams.set("page_size", "25");
+      let response: Response;
+      try {
+        response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      } catch {
+        return reply.code(502).send({ error: "Docker Hub non raggiungibile" });
+      }
+      if (!response.ok) {
+        return reply
+          .code(502)
+          .send({ error: `Docker Hub ha risposto HTTP ${response.status}` });
+      }
+      const body = (await response.json().catch(() => null)) as {
+        results?: Array<{
+          repo_name?: string;
+          short_description?: string;
+          star_count?: number;
+          pull_count?: number;
+          is_official?: boolean;
+        }>;
+      } | null;
+      const results = (body?.results ?? []).flatMap((item) =>
+        item.repo_name
+          ? [
+              {
+                name: item.repo_name,
+                description: item.short_description ?? "",
+                stars: item.star_count ?? 0,
+                pulls: item.pull_count ?? 0,
+                official: item.is_official ?? false,
+              },
+            ]
+          : [],
+      );
+      return { results };
+    },
+  );
+
+  app.get(
+    "/api/docker/hub/tags",
+    {
+      preHandler: requireAuth,
+      schema: {
+        querystring: z.object({
+          // repository come lo restituisce la ricerca: "nginx" (ufficiale) o "utente/repo"
+          name: z
+            .string()
+            .trim()
+            .min(1)
+            .max(255)
+            .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$/),
+          // filtro sul nome del tag: il Docker Hub lo applica lato suo, così
+          // qualunque versione è raggiungibile anche oltre la prima pagina
+          q: z.string().trim().max(128).optional(),
+        }),
+      },
+    },
+    async (request, reply) => {
+      // Le immagini ufficiali vivono sotto il namespace implicito "library".
+      const repo = request.query.name.includes("/")
+        ? request.query.name
+        : `library/${request.query.name}`;
+      const url = new URL(
+        `https://hub.docker.com/v2/repositories/${repo}/tags`,
+      );
+      url.searchParams.set("page_size", "50");
+      if (request.query.q) {
+        url.searchParams.set("name", request.query.q);
+      }
+      let response: Response;
+      try {
+        response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      } catch {
+        return reply.code(502).send({ error: "Docker Hub non raggiungibile" });
+      }
+      if (!response.ok) {
+        return reply
+          .code(502)
+          .send({ error: `Docker Hub ha risposto HTTP ${response.status}` });
+      }
+      const body = (await response.json().catch(() => null)) as {
+        results?: Array<{ name?: string }>;
+      } | null;
+      // Esclude gli artefatti di firma (cosign) tipo "sha256-<digest>.sig":
+      // non sono versioni scaricabili sensate per l'utente.
+      const tags = (body?.results ?? []).flatMap((item) =>
+        item.name && !item.name.startsWith("sha256-") ? [item.name] : [],
+      );
+      return { tags };
+    },
+  );
+
   app.post(
     "/api/docker/images/pull",
     {
@@ -163,6 +270,60 @@ export const dockerRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       await runDockerOperation(request, reply, {
         type: "docker.image.remove",
+        payload: request.body,
+      });
+      if (reply.sent) return;
+      return { ok: true };
+    },
+  );
+
+  app.get("/api/docker/stats", { preHandler: requireAuth }, async (request, reply) => {
+    const result = await runDockerOperation(request, reply, {
+      type: "docker.stats",
+      payload: {},
+    });
+    if (reply.sent) return;
+    return DockerStatsResult.parse(result);
+  });
+
+  app.get("/api/docker/networks", { preHandler: requireAuth }, async (request, reply) => {
+    const result = await runDockerOperation(request, reply, {
+      type: "docker.network.list",
+      payload: {},
+    });
+    if (reply.sent) return;
+    return DockerNetworkListResult.parse(result);
+  });
+
+  app.post(
+    "/api/docker/networks/create",
+    {
+      preHandler: [requireAuth, requireOperatorRole],
+      schema: {
+        body: z.object({ name: DockerName }),
+      },
+    },
+    async (request, reply) => {
+      await runDockerOperation(request, reply, {
+        type: "docker.network.create",
+        payload: request.body,
+      });
+      if (reply.sent) return;
+      return { ok: true };
+    },
+  );
+
+  app.post(
+    "/api/docker/networks/remove",
+    {
+      preHandler: [requireAuth, requireAdminRole],
+      schema: {
+        body: z.object({ name: DockerName }),
+      },
+    },
+    async (request, reply) => {
+      await runDockerOperation(request, reply, {
+        type: "docker.network.remove",
         payload: request.body,
       });
       if (reply.sent) return;

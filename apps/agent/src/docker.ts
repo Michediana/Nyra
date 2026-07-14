@@ -23,6 +23,12 @@ import type {
   DockerJob,
   DockerJobOperation,
   DockerJobStartResult,
+  DockerNetworkCreateOperation,
+  DockerNetworkListOperation,
+  DockerNetworkListResult,
+  DockerNetworkRemoveOperation,
+  DockerStatsOperation,
+  DockerStatsResult,
   DockerVolumeCreateOperation,
   DockerVolumeListOperation,
   DockerVolumeListResult,
@@ -92,6 +98,7 @@ export const dockerAdapterMethods = {
           version: null,
           composeAvailable: false,
           message: "Docker non risulta installato su questo sistema",
+          registries: [],
         },
       };
     }
@@ -109,6 +116,28 @@ export const dockerAdapterMethods = {
     }
     const daemonRunning = version.code === 0 && serverVersion !== null;
     const compose = await docker(["compose", "version", "--short"]);
+
+    // I registry configurati (index config) escono da `docker info`; il
+    // daemon deve essere attivo, altrimenti la lista resta vuota.
+    let registries: string[] = [];
+    if (daemonRunning) {
+      const info = await docker([
+        "info",
+        "--format",
+        "{{json .RegistryConfig.IndexConfigs}}",
+      ]);
+      if (info.code === 0) {
+        try {
+          const parsed = JSON.parse(info.stdout) as Record<string, unknown> | null;
+          if (parsed && typeof parsed === "object") {
+            registries = Object.keys(parsed).sort();
+          }
+        } catch {
+          // output inatteso: nessun registry riportato
+        }
+      }
+    }
+
     return {
       ok: true,
       result: {
@@ -119,6 +148,7 @@ export const dockerAdapterMethods = {
         message: daemonRunning
           ? null
           : "Docker è installato ma il daemon non è in esecuzione",
+        registries,
       },
     };
   },
@@ -236,6 +266,66 @@ export const dockerAdapterMethods = {
     return result.code === 0
       ? { ok: true, result: null }
       : { ok: false, error: dockerUnavailableError(result.stderr) };
+  },
+
+  async dockerNetworkList(
+    _operation: DockerNetworkListOperation,
+  ): Promise<AdapterOutcome<DockerNetworkListResult>> {
+    const result = await docker(["network", "ls", "--format", "{{json .}}"]);
+    if (result.code !== 0) {
+      return { ok: false, error: dockerUnavailableError(result.stderr) };
+    }
+    const networks = parseJsonLines(result.stdout).map((item) => {
+      const name = str(item.Name);
+      return {
+        id: str(item.ID),
+        name,
+        driver: str(item.Driver),
+        scope: str(item.Scope),
+        builtin: name === "bridge" || name === "host" || name === "none",
+      };
+    });
+    return { ok: true, result: { networks } };
+  },
+
+  async dockerNetworkCreate(
+    operation: DockerNetworkCreateOperation,
+  ): Promise<AdapterOutcome<null>> {
+    const result = await docker(["network", "create", operation.payload.name]);
+    return result.code === 0
+      ? { ok: true, result: null }
+      : { ok: false, error: dockerUnavailableError(result.stderr) };
+  },
+
+  async dockerNetworkRemove(
+    operation: DockerNetworkRemoveOperation,
+  ): Promise<AdapterOutcome<null>> {
+    // docker rifiuta comunque le reti predefinite, ma il messaggio nostro è più chiaro
+    if (["bridge", "host", "none"].includes(operation.payload.name)) {
+      return { ok: false, error: "le reti predefinite non possono essere rimosse" };
+    }
+    const result = await docker(["network", "rm", operation.payload.name]);
+    return result.code === 0
+      ? { ok: true, result: null }
+      : { ok: false, error: dockerUnavailableError(result.stderr) };
+  },
+
+  async dockerStats(
+    _operation: DockerStatsOperation,
+  ): Promise<AdapterOutcome<DockerStatsResult>> {
+    // --no-stream: un solo campionamento; compaiono solo i container in esecuzione
+    const result = await docker(["stats", "--no-stream", "--format", "{{json .}}"]);
+    if (result.code !== 0) {
+      return { ok: false, error: dockerUnavailableError(result.stderr) };
+    }
+    const stats = parseJsonLines(result.stdout).map((item) => ({
+      id: str(item.ID).slice(0, 12),
+      name: str(item.Name),
+      cpuPercent: str(item.CPUPerc),
+      memUsage: str(item.MemUsage),
+      memPercent: str(item.MemPerc),
+    }));
+    return { ok: true, result: { stats } };
   },
 
   async dockerComposeList(

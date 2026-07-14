@@ -15,6 +15,17 @@ import {
   type FsWriteOperation,
 } from "@nyra/protocol";
 import type { AdapterOutcome, AgentAdapter } from "./agent-adapter.js";
+import {
+  deleteVolumeEntry,
+  listVolumeDirectory,
+  listVolumesAsEntries,
+  makeVolumeDirectory,
+  parseVolumePath,
+  readVolumeFile,
+  renameVolumeEntry,
+  transferVolumeEntry,
+  writeVolumeFile,
+} from "../docker-volume-fs.js";
 
 /** Root reale sotto cui vive tutto il filesystem visibile dal file manager.
  * I path del protocollo sono virtuali (POSIX, assoluti) e vengono risolti qui. */
@@ -84,6 +95,9 @@ function formatPermissions(stats: Stats, type: string): string {
 async function listDirectory(
   operation: FsListOperation,
 ): Promise<AdapterOutcome<FsListResult>> {
+  const volumePath = parseVolumePath(operation.payload.path);
+  if (volumePath === "volumes-root") return listVolumesAsEntries();
+  if (volumePath) return listVolumeDirectory(volumePath);
   try {
     const realPath = toRealPath(operation.payload.path);
     const dirents = await fs.readdir(realPath, { withFileTypes: true });
@@ -121,6 +135,11 @@ async function listDirectory(
 }
 
 async function makeDirectory(operation: FsMkdirOperation): Promise<AdapterOutcome<null>> {
+  const volumePath = parseVolumePath(operation.payload.path);
+  if (volumePath === "volumes-root") {
+    return { ok: false, error: "create volumes from the volumes page" };
+  }
+  if (volumePath) return makeVolumeDirectory(volumePath, operation.payload.name);
   try {
     const realPath = join(toRealPath(operation.payload.path), operation.payload.name);
     await fs.mkdir(realPath);
@@ -131,6 +150,11 @@ async function makeDirectory(operation: FsMkdirOperation): Promise<AdapterOutcom
 }
 
 async function renameEntry(operation: FsRenameOperation): Promise<AdapterOutcome<null>> {
+  const volumePath = parseVolumePath(operation.payload.path);
+  if (volumePath === "volumes-root") {
+    return { ok: false, error: "cannot rename the volumes root" };
+  }
+  if (volumePath) return renameVolumeEntry(volumePath, operation.payload.newName);
   try {
     const realPath = toRealPath(operation.payload.path);
     const target = join(dirname(realPath), operation.payload.newName);
@@ -149,6 +173,11 @@ async function renameEntry(operation: FsRenameOperation): Promise<AdapterOutcome
 }
 
 async function deleteEntry(operation: FsDeleteOperation): Promise<AdapterOutcome<null>> {
+  const volumePath = parseVolumePath(operation.payload.path);
+  if (volumePath === "volumes-root") {
+    return { ok: false, error: "cannot delete the volumes root" };
+  }
+  if (volumePath) return deleteVolumeEntry(volumePath);
   try {
     const realPath = toRealPath(operation.payload.path);
     if (realPath === FS_ROOT) {
@@ -171,6 +200,11 @@ async function deleteEntry(operation: FsDeleteOperation): Promise<AdapterOutcome
 async function readFileContent(
   operation: FsReadOperation,
 ): Promise<AdapterOutcome<FsReadResult>> {
+  const volumePath = parseVolumePath(operation.payload.path);
+  if (volumePath === "volumes-root") {
+    return { ok: false, error: "target is not a regular file" };
+  }
+  if (volumePath) return readVolumeFile(volumePath);
   try {
     const realPath = toRealPath(operation.payload.path);
     const stats = await fs.lstat(realPath);
@@ -192,11 +226,16 @@ async function readFileContent(
 }
 
 async function writeFileContent(operation: FsWriteOperation): Promise<AdapterOutcome<null>> {
+  const volumePath = parseVolumePath(operation.payload.path);
+  if (volumePath === "volumes-root") {
+    return { ok: false, error: "cannot upload into the volumes root" };
+  }
   try {
     const content = Buffer.from(operation.payload.contentBase64, "base64");
     if (content.length > MAX_FS_FILE_BYTES) {
       return { ok: false, error: `file is larger than ${MAX_FS_FILE_BYTES} bytes` };
     }
+    if (volumePath) return await writeVolumeFile(volumePath, operation.payload.name, content);
     const realPath = join(toRealPath(operation.payload.path), operation.payload.name);
     // Sovrascrivere un file esistente è il comportamento atteso di un upload,
     // ma mai sopra una directory.
@@ -248,7 +287,41 @@ async function transferTarget(
   return { realSource, realTarget };
 }
 
+/** Copy e move fra domini diversi (host↔volume, volume↔volume) richiederebbero
+ * di far transitare i dati per l'host: per ora sono supportati solo trasferimenti
+ * dentro lo stesso volume, il resto viene rifiutato con un errore chiaro. */
+function volumeTransfer(
+  source: string,
+  destinationDir: string,
+  mode: "copy" | "move",
+): Promise<AdapterOutcome<null>> | null {
+  const sourceVolume = parseVolumePath(source);
+  const destinationVolume = parseVolumePath(destinationDir);
+  if (!sourceVolume && !destinationVolume) return null;
+  if (sourceVolume === "volumes-root") {
+    return Promise.resolve({ ok: false, error: "cannot copy or move the volumes root" });
+  }
+  if (
+    !sourceVolume ||
+    !destinationVolume ||
+    destinationVolume === "volumes-root" ||
+    sourceVolume.volume !== destinationVolume.volume
+  ) {
+    return Promise.resolve({
+      ok: false,
+      error: "copying or moving between a volume and other locations is not supported",
+    });
+  }
+  return transferVolumeEntry(sourceVolume, destinationVolume, mode);
+}
+
 async function copyEntry(operation: FsCopyOperation): Promise<AdapterOutcome<null>> {
+  const viaVolume = volumeTransfer(
+    operation.payload.source,
+    operation.payload.destinationDir,
+    "copy",
+  );
+  if (viaVolume) return viaVolume;
   try {
     const target = await transferTarget(
       operation.payload.source,
@@ -269,6 +342,12 @@ async function copyEntry(operation: FsCopyOperation): Promise<AdapterOutcome<nul
 }
 
 async function moveEntry(operation: FsMoveOperation): Promise<AdapterOutcome<null>> {
+  const viaVolume = volumeTransfer(
+    operation.payload.source,
+    operation.payload.destinationDir,
+    "move",
+  );
+  if (viaVolume) return viaVolume;
   try {
     const target = await transferTarget(
       operation.payload.source,

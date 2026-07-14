@@ -105,6 +105,14 @@ function dispatch(operation: Operation): Promise<AdapterOutcome> {
       return adapter.dockerImagePull(operation);
     case "docker.image.remove":
       return adapter.dockerImageRemove(operation);
+    case "docker.network.list":
+      return adapter.dockerNetworkList(operation);
+    case "docker.network.create":
+      return adapter.dockerNetworkCreate(operation);
+    case "docker.network.remove":
+      return adapter.dockerNetworkRemove(operation);
+    case "docker.stats":
+      return adapter.dockerStats(operation);
     case "docker.volume.list":
       return adapter.dockerVolumeList(operation);
     case "docker.volume.create":

@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
-import { useFetcher, useRevalidator, useRouteLoaderData } from "react-router";
-import { DatabaseIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { Link, useFetcher, useRevalidator, useRouteLoaderData } from "react-router";
+import {
+  DatabaseIcon,
+  FolderOpenIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -152,7 +158,7 @@ export default function DockerVolumes({ loaderData }: Route.ComponentProps) {
                 <TableHead>Nome</TableHead>
                 <TableHead className="hidden sm:table-cell">Driver</TableHead>
                 <TableHead className="hidden lg:table-cell">Mountpoint</TableHead>
-                <TableHead className="w-12" />
+                <TableHead className="w-20" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -164,16 +170,26 @@ export default function DockerVolumes({ loaderData }: Route.ComponentProps) {
                     {volume.mountpoint || "—"}
                   </TableCell>
                   <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8 text-destructive"
-                      disabled={!isAdmin || removeFetcher.state !== "idle"}
-                      onClick={() => setRemoveTarget(volume)}
-                    >
-                      <Trash2Icon />
-                      <span className="sr-only">Rimuovi {volume.name}</span>
-                    </Button>
+                    <div className="flex items-center justify-end gap-1">
+                      <Button variant="ghost" size="icon" className="size-8" asChild>
+                        <Link
+                          to={`/files?path=${encodeURIComponent(`/@volumes/${volume.name}`)}`}
+                        >
+                          <FolderOpenIcon />
+                          <span className="sr-only">Apri i file di {volume.name}</span>
+                        </Link>
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 text-destructive"
+                        disabled={!isAdmin || removeFetcher.state !== "idle"}
+                        onClick={() => setRemoveTarget(volume)}
+                      >
+                        <Trash2Icon />
+                        <span className="sr-only">Rimuovi {volume.name}</span>
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}

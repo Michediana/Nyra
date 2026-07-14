@@ -230,6 +230,31 @@ const DockerImageRemoveOperation = z.object({
   }),
 });
 
+const DockerNetworkListOperation = z.object({
+  type: z.literal("docker.network.list"),
+  payload: z.object({}),
+});
+
+const DockerNetworkCreateOperation = z.object({
+  type: z.literal("docker.network.create"),
+  payload: z.object({
+    name: DockerName,
+  }),
+});
+
+const DockerNetworkRemoveOperation = z.object({
+  type: z.literal("docker.network.remove"),
+  payload: z.object({
+    name: DockerName,
+  }),
+});
+
+/** Statistiche istantanee (cpu/ram) dei container in esecuzione. */
+const DockerStatsOperation = z.object({
+  type: z.literal("docker.stats"),
+  payload: z.object({}),
+});
+
 const DockerVolumeListOperation = z.object({
   type: z.literal("docker.volume.list"),
   payload: z.object({}),
@@ -305,6 +330,10 @@ export const Operation = z.discriminatedUnion("type", [
   DockerImageListOperation,
   DockerImagePullOperation,
   DockerImageRemoveOperation,
+  DockerNetworkListOperation,
+  DockerNetworkCreateOperation,
+  DockerNetworkRemoveOperation,
+  DockerStatsOperation,
   DockerVolumeListOperation,
   DockerVolumeCreateOperation,
   DockerVolumeRemoveOperation,
@@ -339,6 +368,10 @@ export type DockerContainerLogsOperation = z.infer<typeof DockerContainerLogsOpe
 export type DockerImageListOperation = z.infer<typeof DockerImageListOperation>;
 export type DockerImagePullOperation = z.infer<typeof DockerImagePullOperation>;
 export type DockerImageRemoveOperation = z.infer<typeof DockerImageRemoveOperation>;
+export type DockerNetworkListOperation = z.infer<typeof DockerNetworkListOperation>;
+export type DockerNetworkCreateOperation = z.infer<typeof DockerNetworkCreateOperation>;
+export type DockerNetworkRemoveOperation = z.infer<typeof DockerNetworkRemoveOperation>;
+export type DockerStatsOperation = z.infer<typeof DockerStatsOperation>;
 export type DockerVolumeListOperation = z.infer<typeof DockerVolumeListOperation>;
 export type DockerVolumeCreateOperation = z.infer<typeof DockerVolumeCreateOperation>;
 export type DockerVolumeRemoveOperation = z.infer<typeof DockerVolumeRemoveOperation>;

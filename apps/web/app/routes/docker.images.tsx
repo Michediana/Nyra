@@ -19,7 +19,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
-import { Input } from "~/components/ui/input";
 import {
   Table,
   TableBody,
@@ -28,6 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
+import { DockerHubSearchDialog } from "~/components/docker-hub-search-dialog";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import { apiFetch } from "~/lib/api";
 import type { loader as dashboardLoader } from "./dashboard";
@@ -113,9 +113,9 @@ export default function DockerImages({ loaderData }: Route.ComponentProps) {
   const [pullJobId, setPullJobId] = useState<string | null>(null);
   const [pullJobTitle, setPullJobTitle] = useState("");
   const [jobDialogOpen, setJobDialogOpen] = useState(false);
+  const [hubDialogOpen, setHubDialogOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<DockerImage | null>(null);
   const seenJobIdRef = useRef<string | null>(null);
-  const pullInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const data = pullFetcher.data;
@@ -123,9 +123,9 @@ export default function DockerImages({ loaderData }: Route.ComponentProps) {
     if (pullFetcher.state === "idle" && jobId && jobId !== seenJobIdRef.current) {
       seenJobIdRef.current = jobId;
       setPullJobId(jobId);
-      setPullJobTitle(`Pull — ${"reference" in data ? data.reference : ""}`);
+      setPullJobTitle(`Pull — ${data && "reference" in data ? data.reference : ""}`);
+      setHubDialogOpen(false);
       setJobDialogOpen(true);
-      if (pullInputRef.current) pullInputRef.current.value = "";
     }
   }, [pullFetcher.state, pullFetcher.data]);
 
@@ -136,21 +136,10 @@ export default function DockerImages({ loaderData }: Route.ComponentProps) {
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-lg font-semibold">Immagini</h1>
         <div className="ml-auto flex items-center gap-2">
-          <pullFetcher.Form method="post" className="flex items-center gap-2">
-            <input type="hidden" name="intent" value="pull" />
-            <Input
-              ref={pullInputRef}
-              name="reference"
-              placeholder="es. nginx:latest"
-              autoComplete="off"
-              className="w-56"
-              disabled={!canPull}
-            />
-            <Button type="submit" size="sm" disabled={!canPull || pullFetcher.state !== "idle"}>
-              <DownloadIcon data-icon="inline-start" />
-              {pullFetcher.state !== "idle" ? "Avvio…" : "Scarica dall'Hub"}
-            </Button>
-          </pullFetcher.Form>
+          <Button size="sm" disabled={!canPull} onClick={() => setHubDialogOpen(true)}>
+            <DownloadIcon data-icon="inline-start" />
+            Scarica dall'Hub
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -179,7 +168,7 @@ export default function DockerImages({ loaderData }: Route.ComponentProps) {
             <EmptyDescription>
               {error
                 ? "Docker non è raggiungibile: controlla che sia installato e in esecuzione."
-                : "Scarica un'immagine dal Docker Hub con il campo qui sopra."}
+                : "Scarica un'immagine con il pulsante «Scarica dall'Hub» qui sopra."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -228,6 +217,16 @@ export default function DockerImages({ loaderData }: Route.ComponentProps) {
           </Table>
         </div>
       )}
+
+      <DockerHubSearchDialog
+        open={hubDialogOpen}
+        onOpenChange={setHubDialogOpen}
+        canPull={canPull}
+        pulling={pullFetcher.state !== "idle"}
+        onPull={(reference) => {
+          pullFetcher.submit({ intent: "pull", reference }, { method: "post" });
+        }}
+      />
 
       <JobLogDialog
         open={jobDialogOpen}

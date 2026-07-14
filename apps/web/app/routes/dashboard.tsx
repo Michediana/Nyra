@@ -17,8 +17,10 @@ const pageTitles: Record<string, string> = {
   "/": "Dashboard",
   "/files": "File manager",
   "/apps": "App Store",
+  "/docker": "Docker — Panoramica",
   "/docker/containers": "Docker — Container",
   "/docker/images": "Docker — Immagini",
+  "/docker/networks": "Docker — Network",
   "/docker/volumes": "Docker — Volumi",
   "/docker/compose": "Docker — Compose",
 };

@@ -45,8 +45,10 @@ const navMain = [
     url: "#",
     icon: <ContainerIcon />,
     items: [
+      { title: "Panoramica", url: "/docker" },
       { title: "Container", url: "/docker/containers" },
       { title: "Immagini", url: "/docker/images" },
+      { title: "Network", url: "/docker/networks" },
       { title: "Volumi", url: "/docker/volumes" },
       { title: "Compose", url: "/docker/compose" },
     ],

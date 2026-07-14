@@ -39,6 +39,8 @@ export const DockerInfoResult = z.object({
   version: z.string().nullable(),
   composeAvailable: z.boolean(),
   message: z.string().nullable(),
+  /** Registry configurati nel daemon (index config), es. "docker.io". */
+  registries: z.array(z.string()).default([]),
 });
 export type DockerInfoResult = z.infer<typeof DockerInfoResult>;
 
@@ -88,6 +90,36 @@ export const DockerVolumeListResult = z.object({
   volumes: z.array(DockerVolume),
 });
 export type DockerVolumeListResult = z.infer<typeof DockerVolumeListResult>;
+
+export const DockerNetwork = z.object({
+  id: z.string(),
+  name: z.string(),
+  driver: z.string(),
+  scope: z.string(),
+  /** Le reti predefinite (bridge, host, none) non sono rimovibili. */
+  builtin: z.boolean(),
+});
+export type DockerNetwork = z.infer<typeof DockerNetwork>;
+
+export const DockerNetworkListResult = z.object({
+  networks: z.array(DockerNetwork),
+});
+export type DockerNetworkListResult = z.infer<typeof DockerNetworkListResult>;
+
+/** Statistiche istantanee di un container in esecuzione (docker stats --no-stream). */
+export const DockerContainerStats = z.object({
+  id: z.string(),
+  name: z.string(),
+  cpuPercent: z.string(),
+  memUsage: z.string(),
+  memPercent: z.string(),
+});
+export type DockerContainerStats = z.infer<typeof DockerContainerStats>;
+
+export const DockerStatsResult = z.object({
+  stats: z.array(DockerContainerStats),
+});
+export type DockerStatsResult = z.infer<typeof DockerStatsResult>;
 
 export const ComposeProject = z.object({
   name: z.string(),

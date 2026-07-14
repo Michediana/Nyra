@@ -21,6 +21,12 @@ import type {
   DockerJob,
   DockerJobOperation,
   DockerJobStartResult,
+  DockerNetworkCreateOperation,
+  DockerNetworkListOperation,
+  DockerNetworkListResult,
+  DockerNetworkRemoveOperation,
+  DockerStatsOperation,
+  DockerStatsResult,
   DockerVolumeCreateOperation,
   DockerVolumeListOperation,
   DockerVolumeListResult,
@@ -95,6 +101,12 @@ export interface AgentAdapter {
     operation: DockerImagePullOperation,
   ): Promise<AdapterOutcome<DockerJobStartResult>>;
   dockerImageRemove(operation: DockerImageRemoveOperation): Promise<AdapterOutcome<null>>;
+  dockerNetworkList(
+    operation: DockerNetworkListOperation,
+  ): Promise<AdapterOutcome<DockerNetworkListResult>>;
+  dockerNetworkCreate(operation: DockerNetworkCreateOperation): Promise<AdapterOutcome<null>>;
+  dockerNetworkRemove(operation: DockerNetworkRemoveOperation): Promise<AdapterOutcome<null>>;
+  dockerStats(operation: DockerStatsOperation): Promise<AdapterOutcome<DockerStatsResult>>;
   dockerVolumeList(
     operation: DockerVolumeListOperation,
   ): Promise<AdapterOutcome<DockerVolumeListResult>>;
