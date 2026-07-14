@@ -11,6 +11,7 @@ export default [
     route("docker/networks", "routes/docker.networks.tsx"),
     route("docker/volumes", "routes/docker.volumes.tsx"),
     route("docker/compose", "routes/docker.compose.tsx"),
+    route("terminal", "routes/terminal.tsx"),
   ]),
   route("apps/job", "routes/apps.job.ts"),
   route("docker/job", "routes/docker.job.ts"),

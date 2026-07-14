@@ -9,6 +9,7 @@ import {
   PackageIcon,
   ServerIcon,
   ShieldIcon,
+  TerminalIcon,
 } from "lucide-react";
 import { NavMain } from "~/components/nav-main";
 import { NavUser } from "~/components/nav-user";
@@ -79,6 +80,11 @@ const navMain = [
       { title: "Firewall", url: "#" },
       { title: "Certificati SSL", url: "#" },
     ],
+  },
+  {
+    title: "Terminale",
+    url: "/terminal",
+    icon: <TerminalIcon />,
   },
 ];
 

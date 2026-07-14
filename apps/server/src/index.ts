@@ -1,6 +1,7 @@
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import session from "@fastify/session";
+import websocket from "@fastify/websocket";
 import Fastify from "fastify";
 import {
   serializerCompiler,
@@ -19,6 +20,7 @@ import { dockerRoutes } from "./routes/docker.js";
 import { filesRoutes } from "./routes/files.js";
 import { setupRoutes } from "./routes/setup.js";
 import { systemRoutes } from "./routes/system.js";
+import { terminalRoutes } from "./routes/terminal.js";
 
 runMigrations();
 
@@ -42,12 +44,15 @@ await app.register(session, {
 
 app.addHook("onRequest", loadCurrentUser);
 
+await app.register(websocket);
+
 await app.register(setupRoutes);
 await app.register(authRoutes);
 await app.register(filesRoutes);
 await app.register(appsRoutes);
 await app.register(dockerRoutes);
 await app.register(systemRoutes);
+await app.register(terminalRoutes);
 
 app.get("/health", async () => ({ status: "ok" }));
 

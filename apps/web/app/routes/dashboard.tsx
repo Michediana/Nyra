@@ -23,6 +23,7 @@ const pageTitles: Record<string, string> = {
   "/docker/networks": "Docker — Network",
   "/docker/volumes": "Docker — Volumi",
   "/docker/compose": "Docker — Compose",
+  "/terminal": "Terminale",
 };
 
 export async function loader({ request }: Route.LoaderArgs) {
