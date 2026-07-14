@@ -1,16 +1,47 @@
-import { ActivityIcon, DatabaseIcon, HardDriveIcon } from "lucide-react";
+import { useEffect } from "react";
+import { useRevalidator } from "react-router";
+import {
+  ActivityIcon,
+  CpuIcon,
+  DatabaseIcon,
+  GaugeIcon,
+  HardDriveIcon,
+  MemoryStickIcon,
+  ServerIcon,
+} from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import {
   Card,
+  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
+import { apiFetch } from "~/lib/api";
+import { cn } from "~/lib/utils";
 import type { Route } from "./+types/home";
 
-export async function loader() {
+type SystemMetrics = {
+  hostname: string;
+  platform: string;
+  uptimeSeconds: number;
+  loadAverage: { one: number; five: number; fifteen: number };
+  cpu: { usagePercent: number; cores: number; model: string };
+  memory: { totalBytes: number; freeBytes: number; usedBytes: number; usedPercent: number };
+  disks: Array<{
+    filesystem: string;
+    mountpoint: string;
+    totalBytes: number;
+    usedBytes: number;
+    availableBytes: number;
+    usedPercent: number;
+  }>;
+};
+
+export async function loader({ request }: Route.LoaderArgs) {
   const serverUrl = process.env.NYRA_SERVER_URL ?? "http://localhost:4000";
   let serverStatus = "unreachable";
+  let metrics: SystemMetrics | null = null;
   try {
     const response = await fetch(`${serverUrl}/health`);
     const data = (await response.json()) as { status: string };
@@ -18,55 +49,250 @@ export async function loader() {
   } catch {
     // resta "unreachable"
   }
+  try {
+    const response = await apiFetch(request, "/api/system/metrics");
+    if (response.ok) {
+      metrics = (await response.json()) as SystemMetrics;
+    }
+  } catch {
+    // resta null, la dashboard mostra i dati come non disponibili
+  }
 
-  return { serverUrl, serverStatus };
+  return { serverUrl, serverStatus, metrics };
+}
+
+function formatBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toLocaleString("it-IT", { maximumFractionDigits: 1 })} ${units[unit]}`;
+}
+
+function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}g ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+/**
+ * Barra d'uso: il riempimento porta la severità, la traccia resta uno step
+ * più chiaro della stessa tinta così lo stato si legge su tutta la barra.
+ */
+function UsageMeter({
+  percent,
+  criticalWhenLow = false,
+}: {
+  percent: number;
+  /** Per barre che mostrano spazio/risorse libere: l'allarme scatta quando il valore è basso. */
+  criticalWhenLow?: boolean;
+}) {
+  const clamped = Math.min(100, Math.max(0, percent));
+  const risk = criticalWhenLow ? 100 - clamped : clamped;
+  const severity = risk >= 90 ? "danger" : risk >= 75 ? "warning" : "ok";
+  return (
+    <div
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(clamped)}
+      className={cn(
+        "h-2 w-full overflow-hidden rounded-full",
+        severity === "danger" && "bg-red-600/20",
+        severity === "warning" && "bg-amber-500/20",
+        severity === "ok" && "bg-sky-600/20",
+      )}
+    >
+      <div
+        className={cn(
+          "h-full rounded-full",
+          severity === "danger" && "bg-red-600",
+          severity === "warning" && "bg-amber-500",
+          severity === "ok" && "bg-sky-600",
+        )}
+        style={{ width: `${clamped}%` }}
+      />
+    </div>
+  );
+}
+
+function formatPercent(percent: number): string {
+  return `${percent.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%`;
+}
+
+function formatLoad(load: number): string {
+  return load.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export default function Home({ loaderData }: Route.ComponentProps) {
-  const { serverUrl, serverStatus } = loaderData;
+  const { serverUrl, serverStatus, metrics } = loaderData;
   const serverOk = serverStatus === "ok";
+  const revalidator = useRevalidator();
+
+  // Aggiorna le metriche ogni secondo finché la pagina è visibile.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (!document.hidden && revalidator.state === "idle") {
+        revalidator.revalidate();
+      }
+    }, 1_000);
+    return () => clearInterval(interval);
+  }, [revalidator]);
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
-      <div className="grid auto-rows-min gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ActivityIcon className="size-4" />
-              Server API
-              <Badge variant={serverOk ? "secondary" : "destructive"} className="ml-auto">
-                {serverOk ? "online" : "offline"}
-              </Badge>
-            </CardTitle>
-            <CardDescription>{serverUrl}</CardDescription>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <DatabaseIcon className="size-4" />
-              Database
-              <Badge variant="secondary" className="ml-auto">
-                SQLite
-              </Badge>
-            </CardTitle>
-            <CardDescription>Drizzle ORM, migrazioni applicate</CardDescription>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <HardDriveIcon className="size-4" />
-              System agent
-              <Badge variant="outline" className="ml-auto">
-                socket unix
-              </Badge>
-            </CardTitle>
-            <CardDescription>Operazioni privilegiate via @nyra/protocol</CardDescription>
-          </CardHeader>
-        </Card>
-      </div>
-      <div className="min-h-64 flex-1 rounded-xl bg-muted/50" />
+    <div className="flex flex-1 flex-col gap-6">
+      <section className="flex flex-col gap-4">
+        <div className="flex items-baseline gap-2">
+          <h2 className="font-heading text-sm font-medium">Stato del server</h2>
+          {metrics && (
+            <span className="text-xs text-muted-foreground">
+              {metrics.hostname} · attivo da {formatUptime(metrics.uptimeSeconds)}
+            </span>
+          )}
+        </div>
+        {metrics ? (
+          <div className="grid auto-rows-min gap-4 md:grid-cols-2 l:grid-cols-3 xl:grid-cols-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <GaugeIcon className="size-4" />
+                  Carico di sistema
+                </CardTitle>
+                <CardDescription>Media su 1 / 5 / 15 minuti · {metrics.cpu.cores} core</CardDescription>
+              </CardHeader>
+              <CardContent className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["1 min", metrics.loadAverage.one],
+                    ["5 min", metrics.loadAverage.five],
+                    ["15 min", metrics.loadAverage.fifteen],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="flex flex-col gap-1">
+                    <span className="text-xs text-muted-foreground">{label}</span>
+                    <span className="text-xl font-semibold">{formatLoad(value)}</span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <CpuIcon className="size-4" />
+                  CPU
+                </CardTitle>
+                <CardDescription className="truncate" title={metrics.cpu.model}>
+                  {metrics.cpu.model} · {metrics.cpu.cores} core
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                <span className="text-xl font-semibold">
+                  {formatPercent(metrics.cpu.usagePercent)}
+                </span>
+                <UsageMeter percent={metrics.cpu.usagePercent} />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <MemoryStickIcon className="size-4" />
+                  RAM
+                </CardTitle>
+                <CardDescription>
+                  {formatBytes(metrics.memory.usedBytes)} usati su{" "}
+                  {formatBytes(metrics.memory.totalBytes)}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                <span className="text-xl font-semibold">
+                  {formatPercent(metrics.memory.usedPercent)}
+                </span>
+                <UsageMeter percent={metrics.memory.usedPercent} />
+              </CardContent>
+            </Card>
+            {metrics.disks.map((disk) => (
+              <Card key={disk.filesystem}>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <HardDriveIcon className="size-4" />
+                    Disco {disk.mountpoint}
+                  </CardTitle>
+                  <CardDescription>
+                    {disk.filesystem} · {formatBytes(disk.availableBytes)} liberi su{" "}
+                    {formatBytes(disk.totalBytes)}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  <span className="text-xl font-semibold">
+                    {formatPercent(100 - disk.usedPercent)}{" "}
+                    <span className="text-sm font-normal text-muted-foreground">liberi</span>
+                  </span>
+                  <UsageMeter percent={100 - disk.usedPercent} criticalWhenLow />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ServerIcon className="size-4" />
+                Metriche non disponibili
+              </CardTitle>
+              <CardDescription>
+                Impossibile leggere le metriche di sistema dal server API.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        )}
+      </section>
+      <section className="flex flex-col gap-4">
+        <h2 className="font-heading text-sm font-medium">Servizi</h2>
+        <div className="grid auto-rows-min gap-4 md:grid-cols-3">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ActivityIcon className="size-4" />
+                Server API
+                <Badge variant={serverOk ? "secondary" : "destructive"} className="ml-auto">
+                  {serverOk ? "online" : "offline"}
+                </Badge>
+              </CardTitle>
+              <CardDescription>{serverUrl}</CardDescription>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <DatabaseIcon className="size-4" />
+                Database
+                <Badge variant="secondary" className="ml-auto">
+                  SQLite
+                </Badge>
+              </CardTitle>
+              <CardDescription>Drizzle ORM, migrazioni applicate</CardDescription>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <HardDriveIcon className="size-4" />
+                System agent
+                <Badge variant="outline" className="ml-auto">
+                  socket unix
+                </Badge>
+              </CardTitle>
+              <CardDescription>Operazioni privilegiate via @nyra/protocol</CardDescription>
+            </CardHeader>
+          </Card>
+        </div>
+      </section>
     </div>
   );
 }

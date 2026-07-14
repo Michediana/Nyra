@@ -18,6 +18,7 @@ import { authRoutes } from "./routes/auth.js";
 import { dockerRoutes } from "./routes/docker.js";
 import { filesRoutes } from "./routes/files.js";
 import { setupRoutes } from "./routes/setup.js";
+import { systemRoutes } from "./routes/system.js";
 
 runMigrations();
 
@@ -46,6 +47,7 @@ await app.register(authRoutes);
 await app.register(filesRoutes);
 await app.register(appsRoutes);
 await app.register(dockerRoutes);
+await app.register(systemRoutes);
 
 app.get("/health", async () => ({ status: "ok" }));
 
