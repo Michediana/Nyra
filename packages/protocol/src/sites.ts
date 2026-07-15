@@ -1,0 +1,144 @@
+import { z } from "zod";
+import { PkgJobId, PkgJobState } from "./catalog.js";
+
+/** Dominio di un sito (anche il nome della directory di configurazione e il
+ * suffisso del file vhost): solo minuscole, cifre, "-" e ".", etichette non
+ * vuote. Niente slash o metacaratteri: il dominio finisce in path e file. */
+export const SiteDomain = z
+  .string()
+  .min(1)
+  .max(253)
+  .regex(
+    /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/,
+    "invalid domain",
+  );
+export type SiteDomain = z.infer<typeof SiteDomain>;
+
+export const MAX_SITE_ALIASES = 10;
+
+/** Come viene servito il sito: file statici, PHP via FPM (fastcgi) oppure
+ * reverse proxy verso un backend locale (es. Apache/OpenLiteSpeed o un'app). */
+export const SiteKind = z.enum(["static", "php", "proxy"]);
+export type SiteKind = z.infer<typeof SiteKind>;
+
+/** Versioni PHP del catalogo (php8.1..php8.4): il client non può indicare
+ * versioni arbitrarie, coerentemente con AppId. */
+export const SitePhpVersion = z.enum(["8.1", "8.2", "8.3", "8.4"]);
+export type SitePhpVersion = z.infer<typeof SitePhpVersion>;
+
+/** Che cosa c'è dietro un sito proxy. Il traffico va comunque a
+ * 127.0.0.1:proxyPort: apache/openlitespeed sono preset che documentano il
+ * backend scelto (e suggeriscono la porta nella UI). */
+export const SiteProxyTarget = z.enum(["custom", "apache", "openlitespeed"]);
+export type SiteProxyTarget = z.infer<typeof SiteProxyTarget>;
+
+export const SiteLetsencryptEmail = z
+  .string()
+  .max(255)
+  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "invalid email");
+
+export const SiteSslMode = z.enum(["none", "letsencrypt", "manual"]);
+export type SiteSslMode = z.infer<typeof SiteSslMode>;
+
+/** Configurazione TLS del sito. Con "letsencrypt" i percorsi vengono impostati
+ * dall'agent dopo l'emissione (site.ssl.issue); con "manual" li indica
+ * l'utente. Il vhost 443 viene generato solo quando i file esistono davvero. */
+export const SiteSsl = z.object({
+  mode: SiteSslMode.default("none"),
+  certPath: z.string().max(1024).nullable().default(null),
+  keyPath: z.string().max(1024).nullable().default(null),
+  /** Redirige tutto il traffico HTTP su HTTPS quando il certificato è attivo. */
+  redirectHttp: z.boolean().default(true),
+  letsencryptEmail: SiteLetsencryptEmail.nullable().default(null),
+});
+export type SiteSsl = z.infer<typeof SiteSsl>;
+
+const SSL_NONE: SiteSsl = {
+  mode: "none",
+  certPath: null,
+  keyPath: null,
+  redirectHttp: true,
+  letsencryptEmail: null,
+};
+
+/** Impostazioni modificabili di un sito (payload di site.create/site.update). */
+export const SiteSettings = z
+  .object({
+    domain: SiteDomain,
+    aliases: z.array(SiteDomain).max(MAX_SITE_ALIASES).default([]),
+    kind: SiteKind,
+    phpVersion: SitePhpVersion.nullable().default(null),
+    proxyPort: z.number().int().min(1).max(65535).nullable().default(null),
+    proxyTarget: SiteProxyTarget.default("custom"),
+    ssl: SiteSsl.default(() => ({ ...SSL_NONE })),
+  })
+  .refine((site) => site.kind !== "php" || site.phpVersion !== null, {
+    message: "phpVersion è obbligatorio per i siti PHP",
+  })
+  .refine((site) => site.kind !== "proxy" || site.proxyPort !== null, {
+    message: "proxyPort è obbligatorio per i siti proxy",
+  })
+  .refine(
+    (site) =>
+      site.ssl.mode !== "manual" ||
+      (site.ssl.certPath !== null && site.ssl.keyPath !== null),
+    { message: "certPath e keyPath sono obbligatori con SSL manuale" },
+  );
+export type SiteSettings = z.infer<typeof SiteSettings>;
+
+export const Site = z.object({
+  domain: SiteDomain,
+  aliases: z.array(SiteDomain),
+  kind: SiteKind,
+  phpVersion: SitePhpVersion.nullable(),
+  proxyPort: z.number().int().nullable(),
+  proxyTarget: SiteProxyTarget,
+  ssl: SiteSsl,
+  /** true quando i file del certificato esistono sul disco: solo allora il
+   * vhost espone anche la porta 443. */
+  certificateReady: z.boolean(),
+  /** Document root sul filesystem reale (informativo per la UI). */
+  root: z.string(),
+  /** true quando il vhost è linkato nella directory dei siti attivi di nginx. */
+  enabled: z.boolean(),
+  createdAt: z.string(),
+});
+export type Site = z.infer<typeof Site>;
+
+export const SiteListResult = z.object({
+  /** false quando la directory dei vhost nginx non è stata trovata
+   * (tipicamente nginx non è installato): le mutazioni verranno rifiutate. */
+  supported: z.boolean(),
+  message: z.string().nullable(),
+  sites: z.array(Site),
+});
+export type SiteListResult = z.infer<typeof SiteListResult>;
+
+/** Esito di una mutazione: warning non nullo quando la configurazione è stata
+ * scritta ma nginx non ha potuto ricaricarla (es. servizio fermo). */
+export const SiteMutateResult = z.object({
+  warning: z.string().nullable(),
+});
+export type SiteMutateResult = z.infer<typeof SiteMutateResult>;
+
+/** L'emissione di un certificato (certbot) può impiegare tempo: gira come job
+ * asincrono nell'agent con polling, come i job pkg e docker. */
+export const SiteJobKind = z.enum(["ssl.issue"]);
+export type SiteJobKind = z.infer<typeof SiteJobKind>;
+
+export const SiteJob = z.object({
+  id: PkgJobId,
+  kind: SiteJobKind,
+  domain: SiteDomain,
+  state: PkgJobState,
+  log: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type SiteJob = z.infer<typeof SiteJob>;
+
+export const SiteJobStartResult = z.object({
+  jobId: PkgJobId,
+});
+export type SiteJobStartResult = z.infer<typeof SiteJobStartResult>;

@@ -2,6 +2,7 @@ import { notImplemented, runCommand, type AgentAdapter } from "./agent-adapter.j
 import { fsAdapterMethods } from "./fs-operations.js";
 import { pkgAdapterMethods } from "../pkg/manager.js";
 import { dockerAdapterMethods } from "../docker.js";
+import { siteAdapterMethods } from "../sites.js";
 
 export const unixAdapter: AgentAdapter = {
   platform: "unix (systemd)",
@@ -22,4 +23,5 @@ export const unixAdapter: AgentAdapter = {
   ...pkgAdapterMethods,
   // il CLI docker è identico su ogni piattaforma: metodi condivisi
   ...dockerAdapterMethods,
+  ...siteAdapterMethods,
 };

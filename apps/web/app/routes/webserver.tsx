@@ -1,0 +1,830 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useFetcher, useRevalidator, useRouteLoaderData } from "react-router";
+import {
+  GlobeIcon,
+  LockIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  PlusIcon,
+  PowerIcon,
+  PowerOffIcon,
+  RefreshCwIcon,
+  ServerIcon,
+  SettingsIcon,
+  Trash2Icon,
+} from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
+import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "~/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { JobLogDialog } from "~/components/job-log-dialog";
+import { apiFetch } from "~/lib/api";
+import type { loader as dashboardLoader } from "./dashboard";
+import type { Route } from "./+types/webserver";
+
+// Tipi speculari a @nyra/protocol (sites.ts): duplicati qui per non
+// trascinare zod nel bundle client, come nelle altre pagine.
+type SiteKind = "static" | "php" | "proxy";
+type SiteProxyTarget = "custom" | "apache" | "openlitespeed";
+type SiteSslMode = "none" | "letsencrypt" | "manual";
+
+type SiteSsl = {
+  mode: SiteSslMode;
+  certPath: string | null;
+  keyPath: string | null;
+  redirectHttp: boolean;
+  letsencryptEmail: string | null;
+};
+
+type Site = {
+  domain: string;
+  aliases: string[];
+  kind: SiteKind;
+  phpVersion: string | null;
+  proxyPort: number | null;
+  proxyTarget: SiteProxyTarget;
+  ssl: SiteSsl;
+  certificateReady: boolean;
+  root: string;
+  enabled: boolean;
+  createdAt: string;
+};
+
+const PHP_VERSIONS = ["8.1", "8.2", "8.3", "8.4"] as const;
+
+/** Porte suggerite per i preset del reverse proxy: i backend vanno comunque
+ * configurati per ascoltare in locale su quella porta. */
+const PROXY_TARGETS: Array<{ value: SiteProxyTarget; label: string; port: number | null }> = [
+  { value: "custom", label: "Porta personalizzata", port: null },
+  { value: "apache", label: "Apache HTTP Server", port: 8080 },
+  { value: "openlitespeed", label: "OpenLiteSpeed", port: 8088 },
+];
+
+const PROXY_TARGET_LABELS: Record<SiteProxyTarget, string> = {
+  custom: "Proxy",
+  apache: "Apache",
+  openlitespeed: "OpenLiteSpeed",
+};
+
+const DOMAIN_PATTERN =
+  "[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*";
+
+/** Stesso stile di Input, per i <select> nativi (non c'è un componente select). */
+const SELECT_CLASS =
+  "border-input h-9 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30";
+
+export async function loader({ request }: Route.LoaderArgs) {
+  const response = await apiFetch(request, "/api/sites");
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    return {
+      sites: [] as Site[],
+      supported: false,
+      message: null as string | null,
+      error: body?.error ?? `impossibile leggere i siti (HTTP ${response.status})`,
+    };
+  }
+  const data = (await response.json()) as {
+    supported: boolean;
+    message: string | null;
+    sites: Site[];
+  };
+  return { ...data, error: null };
+}
+
+export async function action({ request }: Route.ActionArgs) {
+  const formData = await request.formData();
+  const intent = formData.get("intent");
+  const domain = String(formData.get("domain") ?? "").trim();
+  if (!domain) return { error: "il dominio è obbligatorio" };
+
+  const post = async (path: string, body: unknown) => {
+    const response = await apiFetch(request, path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const parsed = (await response.json().catch(() => null)) as
+      | { warning?: string | null; jobId?: string; error?: string }
+      | null;
+    if (!response.ok) {
+      return { error: parsed?.error ?? `operazione fallita (HTTP ${response.status})` };
+    }
+    return {
+      ok: true as const,
+      warning: parsed?.warning ?? null,
+      jobId: parsed?.jobId ?? null,
+      error: null,
+    };
+  };
+
+  switch (intent) {
+    case "create":
+    case "update": {
+      const kind = String(formData.get("kind") ?? "static") as SiteKind;
+      const aliases = String(formData.get("aliases") ?? "")
+        .split(/[\s,]+/)
+        .map((alias) => alias.trim())
+        .filter((alias) => alias.length > 0);
+      const sslMode = String(formData.get("sslMode") ?? "none") as SiteSslMode;
+      const certPath = String(formData.get("certPath") ?? "").trim();
+      const keyPath = String(formData.get("keyPath") ?? "").trim();
+      const letsencryptEmail = String(formData.get("letsencryptEmail") ?? "").trim();
+      return post(`/api/sites/${intent}`, {
+        domain,
+        aliases,
+        kind,
+        phpVersion: kind === "php" ? String(formData.get("phpVersion") ?? "") : null,
+        proxyPort: kind === "proxy" ? Number(formData.get("proxyPort") ?? 0) : null,
+        proxyTarget:
+          kind === "proxy"
+            ? (String(formData.get("proxyTarget") ?? "custom") as SiteProxyTarget)
+            : "custom",
+        ssl: {
+          mode: sslMode,
+          certPath: sslMode === "manual" && certPath ? certPath : null,
+          keyPath: sslMode === "manual" && keyPath ? keyPath : null,
+          redirectHttp: formData.get("redirectHttp") != null,
+          letsencryptEmail: letsencryptEmail || null,
+        },
+      });
+    }
+    case "ssl-issue": {
+      const email = String(formData.get("email") ?? "").trim();
+      return post("/api/sites/ssl-issue", { domain, email: email || null });
+    }
+    case "toggle":
+      return post("/api/sites/toggle", {
+        domain,
+        enabled: formData.get("enabled") === "true",
+      });
+    case "delete":
+      return post("/api/sites/delete", { domain });
+    default:
+      return { error: "azione sconosciuta" };
+  }
+}
+
+function kindBadge(site: Site): string {
+  if (site.kind === "php") return `PHP ${site.phpVersion}`;
+  if (site.kind === "proxy") {
+    return `${PROXY_TARGET_LABELS[site.proxyTarget]} → 127.0.0.1:${site.proxyPort}`;
+  }
+  return "Statico";
+}
+
+export default function Webserver({ loaderData }: Route.ComponentProps) {
+  const { sites, supported, message, error } = loaderData;
+
+  const dashboardData = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard");
+  const role = dashboardData?.user.role;
+  const canOperate = role === "admin" || role === "operator";
+  const isAdmin = role === "admin";
+
+  const saveFetcher = useFetcher<typeof action>();
+  const toggleFetcher = useFetcher<typeof action>();
+  const deleteFetcher = useFetcher<typeof action>();
+  const sslFetcher = useFetcher<typeof action>();
+  const revalidator = useRevalidator();
+
+  // editor: null = chiuso, "new" = nuovo sito, altrimenti il sito da modificare
+  const [editorSite, setEditorSite] = useState<Site | "new" | null>(null);
+  const [editorTab, setEditorTab] = useState("general");
+  const [editorKind, setEditorKind] = useState<SiteKind>("static");
+  const [editorProxyTarget, setEditorProxyTarget] = useState<SiteProxyTarget>("custom");
+  const [editorProxyPort, setEditorProxyPort] = useState("");
+  const [editorSslMode, setEditorSslMode] = useState<SiteSslMode>("none");
+  const [editorLeEmail, setEditorLeEmail] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<Site | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobTitle, setJobTitle] = useState("");
+  const [jobDialogOpen, setJobDialogOpen] = useState(false);
+  const seenJobIdRef = useRef<string | null>(null);
+
+  const isNewSite = editorSite === "new";
+  const editing = editorSite !== null && editorSite !== "new" ? editorSite : null;
+
+  const openEditor = (site: Site | "new") => {
+    setEditorTab("general");
+    setEditorKind(site === "new" ? "static" : site.kind);
+    setEditorProxyTarget(site === "new" ? "custom" : site.proxyTarget);
+    setEditorProxyPort(site === "new" ? "" : String(site.proxyPort ?? ""));
+    setEditorSslMode(site === "new" ? "none" : site.ssl.mode);
+    setEditorLeEmail(site === "new" ? "" : (site.ssl.letsencryptEmail ?? ""));
+    setEditorSite(site);
+  };
+
+  useEffect(() => {
+    if (saveFetcher.state === "idle" && saveFetcher.data && !saveFetcher.data.error) {
+      setEditorSite(null);
+      revalidator.revalidate();
+    }
+    // revalidator è stabile tra i render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveFetcher.state, saveFetcher.data]);
+
+  // l'emissione del certificato è un job asincrono: appena parte si apre il
+  // dialog con il log (stesso pattern dei job compose/pkg)
+  useEffect(() => {
+    const data = sslFetcher.data;
+    const newJobId = data && "jobId" in data ? data.jobId : null;
+    if (sslFetcher.state === "idle" && newJobId && newJobId !== seenJobIdRef.current) {
+      seenJobIdRef.current = newJobId;
+      setJobId(newJobId);
+      setJobDialogOpen(true);
+    }
+  }, [sslFetcher.state, sslFetcher.data]);
+
+  const issueCertificate = (domain: string) => {
+    setJobTitle(`Certificato Let's Encrypt — ${domain}`);
+    sslFetcher.submit(
+      { intent: "ssl-issue", domain, email: editorLeEmail.trim() },
+      { method: "post" },
+    );
+  };
+
+  const bannerError =
+    error ??
+    toggleFetcher.data?.error ??
+    deleteFetcher.data?.error ??
+    sslFetcher.data?.error ??
+    null;
+
+  // warning dell'agent (es. nginx fermo): la mutazione è riuscita comunque
+  const warning =
+    [saveFetcher.data, toggleFetcher.data, deleteFetcher.data]
+      .map((data) => (data && "warning" in data ? data.warning : null))
+      .find((value) => value != null) ?? null;
+
+  const busy = toggleFetcher.state !== "idle" || deleteFetcher.state !== "idle";
+
+  return (
+    <div className="flex flex-1 flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <h1 className="text-lg font-semibold">Siti web</h1>
+        <div className="ml-auto flex items-center gap-2">
+          <Button size="sm" disabled={!isAdmin || !supported} onClick={() => openEditor("new")}>
+            <PlusIcon data-icon="inline-start" />
+            Nuovo sito
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => revalidator.revalidate()}
+            disabled={revalidator.state !== "idle"}
+          >
+            <RefreshCwIcon data-icon="inline-start" />
+            Aggiorna
+          </Button>
+        </div>
+      </div>
+
+      {bannerError ? (
+        <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm whitespace-pre-wrap text-destructive">
+          {bannerError}
+        </div>
+      ) : null}
+
+      {warning ? (
+        <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+          {warning}
+        </div>
+      ) : null}
+
+      {!supported && message ? (
+        <div className="rounded-lg border px-4 py-3 text-sm text-muted-foreground">
+          {message}{" "}
+          <Link to="/apps" className="font-medium underline underline-offset-4">
+            Vai all&apos;App Store
+          </Link>
+        </div>
+      ) : null}
+
+      {sites.length === 0 ? (
+        <Empty className="flex-1 rounded-xl border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <GlobeIcon />
+            </EmptyMedia>
+            <EmptyTitle>Nessun sito configurato</EmptyTitle>
+            <EmptyDescription>
+              Crea un sito per generare il vhost nginx: statico, PHP via FPM oppure
+              reverse proxy verso un backend locale.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="rounded-xl border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Dominio</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>SSL</TableHead>
+                <TableHead className="hidden md:table-cell">Document root</TableHead>
+                <TableHead>Stato</TableHead>
+                <TableHead className="w-12" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sites.map((site) => (
+                <TableRow key={site.domain}>
+                  <TableCell>
+                    <div className="font-medium">{site.domain}</div>
+                    {site.aliases.length > 0 ? (
+                      <div className="text-xs text-muted-foreground">
+                        {site.aliases.join(", ")}
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline">{kindBadge(site)}</Badge>
+                  </TableCell>
+                  <TableCell>
+                    {site.certificateReady ? (
+                      <Badge
+                        variant="secondary"
+                        className="text-emerald-600 dark:text-emerald-400"
+                      >
+                        HTTPS
+                      </Badge>
+                    ) : site.ssl.mode !== "none" ? (
+                      <Badge
+                        variant="outline"
+                        className="text-amber-600 dark:text-amber-400"
+                      >
+                        cert mancante
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">HTTP</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">
+                    {site.kind === "proxy" ? "—" : site.root}
+                  </TableCell>
+                  <TableCell>
+                    {site.enabled ? (
+                      <Badge
+                        variant="secondary"
+                        className="text-emerald-600 dark:text-emerald-400"
+                      >
+                        attivo
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">disabilitato</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="size-8">
+                          <MoreHorizontalIcon />
+                          <span className="sr-only">Azioni per {site.domain}</span>
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          disabled={!canOperate || busy}
+                          onSelect={() =>
+                            toggleFetcher.submit(
+                              {
+                                intent: "toggle",
+                                domain: site.domain,
+                                enabled: String(!site.enabled),
+                              },
+                              { method: "post" },
+                            )
+                          }
+                        >
+                          {site.enabled ? <PowerOffIcon /> : <PowerIcon />}
+                          {site.enabled ? "Disabilita" : "Abilita"}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={!isAdmin}
+                          onSelect={() => openEditor(site)}
+                        >
+                          <PencilIcon />
+                          Modifica
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant="destructive"
+                          disabled={!isAdmin || busy}
+                          onSelect={() => setDeleteTarget(site)}
+                        >
+                          <Trash2Icon />
+                          Elimina
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      <Dialog
+        open={editorSite !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditorSite(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <saveFetcher.Form method="post" className="contents">
+            <DialogHeader>
+              <DialogTitle>
+                {isNewSite ? "Nuovo sito" : `Modifica — ${editing?.domain}`}
+              </DialogTitle>
+              <DialogDescription>
+                Il vhost nginx viene generato e ricaricato automaticamente
+                (dopo la verifica con nginx -t).
+              </DialogDescription>
+            </DialogHeader>
+            <input type="hidden" name="intent" value={isNewSite ? "create" : "update"} />
+
+            <Tabs
+              orientation="vertical"
+              value={editorTab}
+              onValueChange={setEditorTab}
+              className="min-h-72"
+            >
+              <TabsList className="w-40 shrink-0">
+                <TabsTrigger value="general">
+                  <SettingsIcon />
+                  Generale
+                </TabsTrigger>
+                <TabsTrigger value="backend">
+                  <ServerIcon />
+                  Backend
+                </TabsTrigger>
+                <TabsTrigger value="ssl">
+                  <LockIcon />
+                  SSL
+                </TabsTrigger>
+              </TabsList>
+
+              {/* forceMount + hidden: i campi dei tab inattivi restano montati,
+                  così il submit invia sempre il form completo */}
+              <TabsContent
+                value="general"
+                forceMount
+                className="flex flex-col gap-4 data-[state=inactive]:hidden"
+              >
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="site-domain">Dominio</Label>
+                  {isNewSite ? (
+                    <Input
+                      id="site-domain"
+                      name="domain"
+                      autoComplete="off"
+                      placeholder="es. miosito.it (minuscole, numeri, - e .)"
+                      pattern={DOMAIN_PATTERN}
+                      required
+                      onInvalid={() => setEditorTab("general")}
+                    />
+                  ) : (
+                    <>
+                      <Input id="site-domain" value={editing?.domain ?? ""} disabled />
+                      <input type="hidden" name="domain" value={editing?.domain ?? ""} />
+                    </>
+                  )}
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="site-aliases">Alias (opzionali, separati da spazi)</Label>
+                  <Input
+                    id="site-aliases"
+                    name="aliases"
+                    autoComplete="off"
+                    placeholder="es. www.miosito.it"
+                    defaultValue={editing?.aliases.join(" ") ?? ""}
+                  />
+                </div>
+                {editing ? (
+                  <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <span>Document root:</span>
+                    <span className="font-mono">{editing.root}</span>
+                  </div>
+                ) : null}
+              </TabsContent>
+
+              <TabsContent
+                value="backend"
+                forceMount
+                className="flex flex-col gap-4 data-[state=inactive]:hidden"
+              >
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="site-kind">Tipo di sito</Label>
+                  <select
+                    id="site-kind"
+                    name="kind"
+                    className={SELECT_CLASS}
+                    value={editorKind}
+                    onChange={(event) => setEditorKind(event.target.value as SiteKind)}
+                  >
+                    <option value="static">Statico (solo file)</option>
+                    <option value="php">PHP (FPM)</option>
+                    <option value="proxy">Reverse proxy</option>
+                  </select>
+                </div>
+                {editorKind === "php" ? (
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="site-php">Versione PHP</Label>
+                    <select
+                      id="site-php"
+                      name="phpVersion"
+                      className={SELECT_CLASS}
+                      defaultValue={editing?.phpVersion ?? "8.4"}
+                    >
+                      {PHP_VERSIONS.map((version) => (
+                        <option key={version} value={version}>
+                          PHP {version}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      La versione scelta deve essere installata dall&apos;App Store.
+                    </p>
+                  </div>
+                ) : null}
+                {editorKind === "proxy" ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="site-proxy-target">Backend</Label>
+                      <select
+                        id="site-proxy-target"
+                        name="proxyTarget"
+                        className={SELECT_CLASS}
+                        value={editorProxyTarget}
+                        onChange={(event) => {
+                          const target = event.target.value as SiteProxyTarget;
+                          setEditorProxyTarget(target);
+                          const preset = PROXY_TARGETS.find(
+                            (item) => item.value === target,
+                          )?.port;
+                          if (preset) setEditorProxyPort(String(preset));
+                        }}
+                      >
+                        {PROXY_TARGETS.map((target) => (
+                          <option key={target.value} value={target.value}>
+                            {target.label}
+                            {target.port ? ` (porta ${target.port})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-xs text-muted-foreground">
+                        Nginx resta il front-end: il backend deve ascoltare in locale
+                        sulla porta indicata (installalo dall&apos;App Store e
+                        configuralo su quella porta).
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="site-port">Porta del backend (su 127.0.0.1)</Label>
+                      <Input
+                        id="site-port"
+                        name="proxyPort"
+                        type="number"
+                        min={1}
+                        max={65535}
+                        placeholder="es. 8080"
+                        value={editorProxyPort}
+                        onChange={(event) => setEditorProxyPort(event.target.value)}
+                        required
+                        onInvalid={() => setEditorTab("backend")}
+                      />
+                    </div>
+                  </>
+                ) : null}
+              </TabsContent>
+
+              <TabsContent
+                value="ssl"
+                forceMount
+                className="flex flex-col gap-4 data-[state=inactive]:hidden"
+              >
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="site-ssl-mode">Certificato</Label>
+                  <select
+                    id="site-ssl-mode"
+                    name="sslMode"
+                    className={SELECT_CLASS}
+                    value={editorSslMode}
+                    onChange={(event) =>
+                      setEditorSslMode(event.target.value as SiteSslMode)
+                    }
+                  >
+                    <option value="none">Nessuno (solo HTTP)</option>
+                    <option value="letsencrypt">Let&apos;s Encrypt</option>
+                    <option value="manual">Manuale (percorsi cert/chiave)</option>
+                  </select>
+                </div>
+
+                {editorSslMode === "letsencrypt" ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="site-le-email">Email (avvisi di scadenza)</Label>
+                      <Input
+                        id="site-le-email"
+                        name="letsencryptEmail"
+                        type="email"
+                        autoComplete="off"
+                        placeholder="opzionale"
+                        value={editorLeEmail}
+                        onChange={(event) => setEditorLeEmail(event.target.value)}
+                      />
+                    </div>
+                    {editing ? (
+                      <div className="flex items-center gap-3">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={
+                            !isAdmin || !editing.enabled || sslFetcher.state !== "idle"
+                          }
+                          onClick={() => issueCertificate(editing.domain)}
+                        >
+                          <LockIcon data-icon="inline-start" />
+                          {editing.certificateReady
+                            ? "Rinnova certificato"
+                            : "Emetti certificato"}
+                        </Button>
+                        {editing.certificateReady ? (
+                          <Badge
+                            variant="secondary"
+                            className="text-emerald-600 dark:text-emerald-400"
+                          >
+                            certificato presente
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline">certificato non ancora emesso</Badge>
+                        )}
+                      </div>
+                    ) : null}
+                    <p className="text-xs text-muted-foreground">
+                      {editing
+                        ? editing.enabled
+                          ? "Il dominio deve puntare a questo server ed essere raggiungibile sulla porta 80 (validazione webroot)."
+                          : "Abilita il sito prima di emettere il certificato: la validazione passa dalla porta 80."
+                        : "Crea prima il sito, poi torna qui per emettere il certificato."}
+                    </p>
+                  </>
+                ) : null}
+
+                {editorSslMode === "manual" ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="site-cert">Percorso certificato (fullchain)</Label>
+                      <Input
+                        id="site-cert"
+                        name="certPath"
+                        autoComplete="off"
+                        placeholder="/percorso/fullchain.pem"
+                        defaultValue={
+                          editing?.ssl.mode === "manual" ? (editing.ssl.certPath ?? "") : ""
+                        }
+                        required
+                        onInvalid={() => setEditorTab("ssl")}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="site-key">Percorso chiave privata</Label>
+                      <Input
+                        id="site-key"
+                        name="keyPath"
+                        autoComplete="off"
+                        placeholder="/percorso/privkey.pem"
+                        defaultValue={
+                          editing?.ssl.mode === "manual" ? (editing.ssl.keyPath ?? "") : ""
+                        }
+                        required
+                        onInvalid={() => setEditorTab("ssl")}
+                      />
+                    </div>
+                  </>
+                ) : null}
+
+                {editorSslMode !== "none" ? (
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="site-redirect"
+                      name="redirectHttp"
+                      defaultChecked={editing ? editing.ssl.redirectHttp : true}
+                    />
+                    <Label htmlFor="site-redirect" className="font-normal">
+                      Reindirizza HTTP su HTTPS (quando il certificato è attivo)
+                    </Label>
+                  </div>
+                ) : null}
+              </TabsContent>
+            </Tabs>
+
+            {saveFetcher.data?.error ? (
+              <p className="text-sm whitespace-pre-wrap text-destructive">
+                {saveFetcher.data.error}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditorSite(null)}>
+                Annulla
+              </Button>
+              <Button type="submit" disabled={!isAdmin || saveFetcher.state !== "idle"}>
+                {saveFetcher.state !== "idle"
+                  ? "Salvataggio…"
+                  : isNewSite
+                    ? "Crea sito"
+                    : "Salva"}
+              </Button>
+            </DialogFooter>
+          </saveFetcher.Form>
+        </DialogContent>
+      </Dialog>
+
+      <JobLogDialog
+        open={jobDialogOpen}
+        onOpenChange={setJobDialogOpen}
+        jobId={jobId}
+        title={jobTitle}
+        pollPath="/webserver/job"
+        onSettled={() => revalidator.revalidate()}
+      />
+
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Eliminare {deleteTarget?.domain}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Il vhost nginx viene rimosso e la configurazione ricaricata. La
+              document root e i file del sito restano sul filesystem.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (deleteTarget) {
+                  deleteFetcher.submit(
+                    { intent: "delete", domain: deleteTarget.domain },
+                    { method: "post" },
+                  );
+                  setDeleteTarget(null);
+                }
+              }}
+            >
+              Elimina
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

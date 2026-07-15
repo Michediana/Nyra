@@ -6,6 +6,8 @@ import type {
   DockerJobKind,
   PkgAction,
   PkgJob,
+  SiteJob,
+  SiteJobKind,
 } from "@nyra/protocol";
 
 /** Passo di un job: un comando esterno (senza shell, come runCommand) oppure
@@ -151,6 +153,30 @@ export function startDockerJob(
       id: randomUUID(),
       kind,
       subject,
+      state: "running",
+      log: "",
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      error: null,
+    },
+    steps,
+  );
+}
+
+export const siteJobs = new JobRunner<SiteJob>(
+  "un'altra operazione sui siti è già in corso: attendi che finisca",
+);
+
+export function startSiteJob(
+  kind: SiteJobKind,
+  domain: string,
+  steps: JobStep[],
+): { ok: true; jobId: string } | { ok: false; error: string } {
+  return siteJobs.start(
+    {
+      id: randomUUID(),
+      kind,
+      domain,
       state: "running",
       log: "",
       startedAt: new Date().toISOString(),

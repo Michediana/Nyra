@@ -59,7 +59,7 @@ const navMain = [
     url: "#",
     icon: <GlobeIcon />,
     items: [
-      { title: "Web server", url: "/apps" },
+      { title: "Web server", url: "/webserver" },
       { title: "Cron", url: "#" },
     ],
   },

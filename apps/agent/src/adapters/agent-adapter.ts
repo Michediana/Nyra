@@ -50,6 +50,17 @@ import type {
   PkgStatusOperation,
   PkgStatusResult,
   ServiceRestartOperation,
+  SiteCreateOperation,
+  SiteDeleteOperation,
+  SiteJob,
+  SiteJobOperation,
+  SiteJobStartResult,
+  SiteListOperation,
+  SiteListResult,
+  SiteMutateResult,
+  SiteSslIssueOperation,
+  SiteToggleOperation,
+  SiteUpdateOperation,
   UserCreateOperation,
 } from "@nyra/protocol";
 import { unixAdapter } from "./unix-adapter.js";
@@ -124,6 +135,13 @@ export interface AgentAdapter {
     operation: DockerComposeActionOperation,
   ): Promise<AdapterOutcome<DockerJobStartResult>>;
   dockerJob(operation: DockerJobOperation): Promise<AdapterOutcome<DockerJob>>;
+  siteList(operation: SiteListOperation): Promise<AdapterOutcome<SiteListResult>>;
+  siteCreate(operation: SiteCreateOperation): Promise<AdapterOutcome<SiteMutateResult>>;
+  siteUpdate(operation: SiteUpdateOperation): Promise<AdapterOutcome<SiteMutateResult>>;
+  siteToggle(operation: SiteToggleOperation): Promise<AdapterOutcome<SiteMutateResult>>;
+  siteDelete(operation: SiteDeleteOperation): Promise<AdapterOutcome<SiteMutateResult>>;
+  siteSslIssue(operation: SiteSslIssueOperation): Promise<AdapterOutcome<SiteJobStartResult>>;
+  siteJob(operation: SiteJobOperation): Promise<AdapterOutcome<SiteJob>>;
 }
 
 export function createAgentAdapter(

@@ -8,6 +8,7 @@ import {
   DockerName,
   MAX_COMPOSE_FILE_BYTES,
 } from "./docker.js";
+import { SiteDomain, SiteLetsencryptEmail, SiteSettings } from "./sites.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
  * singolo frame fs.read / fs.write: il framing ha MAX_FRAME_LENGTH = 8 MiB e
@@ -310,6 +311,57 @@ const DockerComposeActionOperation = z.object({
   }),
 });
 
+const SiteListOperation = z.object({
+  type: z.literal("site.list"),
+  payload: z.object({}),
+});
+
+const SiteCreateOperation = z.object({
+  type: z.literal("site.create"),
+  payload: SiteSettings,
+});
+
+/** Aggiorna le impostazioni di un sito esistente (il dominio lo identifica);
+ * l'agent rigenera il vhost nginx e lo ricarica. */
+const SiteUpdateOperation = z.object({
+  type: z.literal("site.update"),
+  payload: SiteSettings,
+});
+
+/** Abilita/disabilita il vhost (link nella directory dei siti attivi). */
+const SiteToggleOperation = z.object({
+  type: z.literal("site.toggle"),
+  payload: z.object({
+    domain: SiteDomain,
+    enabled: z.boolean(),
+  }),
+});
+
+/** Rimuove il sito dal pannello; la document root resta sul filesystem. */
+const SiteDeleteOperation = z.object({
+  type: z.literal("site.delete"),
+  payload: z.object({
+    domain: SiteDomain,
+  }),
+});
+
+/** Emissione certificato Let's Encrypt via certbot (webroot): parte come job
+ * asincrono nell'agent e restituisce subito un jobId (site.job). */
+const SiteSslIssueOperation = z.object({
+  type: z.literal("site.ssl.issue"),
+  payload: z.object({
+    domain: SiteDomain,
+    email: SiteLetsencryptEmail.nullable().default(null),
+  }),
+});
+
+const SiteJobOperation = z.object({
+  type: z.literal("site.job"),
+  payload: z.object({
+    jobId: PkgJobId,
+  }),
+});
+
 const DockerJobOperation = z.object({
   type: z.literal("docker.job"),
   payload: z.object({
@@ -343,6 +395,13 @@ export const Operation = z.discriminatedUnion("type", [
   DockerComposeDeleteOperation,
   DockerComposeActionOperation,
   DockerJobOperation,
+  SiteListOperation,
+  SiteCreateOperation,
+  SiteUpdateOperation,
+  SiteToggleOperation,
+  SiteDeleteOperation,
+  SiteSslIssueOperation,
+  SiteJobOperation,
   UserCreateOperation,
   FirewallRuleAddOperation,
   FsListOperation,
@@ -381,6 +440,13 @@ export type DockerComposeWriteOperation = z.infer<typeof DockerComposeWriteOpera
 export type DockerComposeDeleteOperation = z.infer<typeof DockerComposeDeleteOperation>;
 export type DockerComposeActionOperation = z.infer<typeof DockerComposeActionOperation>;
 export type DockerJobOperation = z.infer<typeof DockerJobOperation>;
+export type SiteListOperation = z.infer<typeof SiteListOperation>;
+export type SiteCreateOperation = z.infer<typeof SiteCreateOperation>;
+export type SiteUpdateOperation = z.infer<typeof SiteUpdateOperation>;
+export type SiteToggleOperation = z.infer<typeof SiteToggleOperation>;
+export type SiteDeleteOperation = z.infer<typeof SiteDeleteOperation>;
+export type SiteSslIssueOperation = z.infer<typeof SiteSslIssueOperation>;
+export type SiteJobOperation = z.infer<typeof SiteJobOperation>;
 export type UserCreateOperation = z.infer<typeof UserCreateOperation>;
 export type FirewallRuleAddOperation = z.infer<typeof FirewallRuleAddOperation>;
 export type FsListOperation = z.infer<typeof FsListOperation>;

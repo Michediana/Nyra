@@ -131,6 +131,20 @@ function dispatch(operation: Operation): Promise<AdapterOutcome> {
       return adapter.dockerComposeAction(operation);
     case "docker.job":
       return adapter.dockerJob(operation);
+    case "site.list":
+      return adapter.siteList(operation);
+    case "site.create":
+      return adapter.siteCreate(operation);
+    case "site.update":
+      return adapter.siteUpdate(operation);
+    case "site.toggle":
+      return adapter.siteToggle(operation);
+    case "site.delete":
+      return adapter.siteDelete(operation);
+    case "site.ssl.issue":
+      return adapter.siteSslIssue(operation);
+    case "site.job":
+      return adapter.siteJob(operation);
   }
 }
 
