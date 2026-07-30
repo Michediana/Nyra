@@ -9,6 +9,13 @@ import { startPkgJob, type JobStep } from "../jobs.js";
 import { aptRecipeFor, readOsRelease, type OsRelease } from "./recipes.js";
 import type { PackageManager } from "./manager.js";
 
+/** Le versioni Debian possono portare un epoch ("1:11.4.5+maria~deb12"):
+ * va scartato prima di confrontare col prefisso della recipe. */
+function matchesVersionPrefix(version: string | null, prefix: string | undefined): boolean {
+  if (!prefix) return true;
+  return version !== null && version.replace(/^\d+:/, "").startsWith(prefix);
+}
+
 async function appStatus(entry: AppCatalogEntry, os: OsRelease): Promise<AppStatus> {
   const recipe = aptRecipeFor(entry.id);
   const { statusPackage } = recipe;
@@ -29,10 +36,23 @@ async function appStatus(entry: AppCatalogEntry, os: OsRelease): Promise<AppStat
     }
   }
 
+  // Più voci di catalogo possono condividere lo stesso pacchetto (mariadb-server
+  // per 10.11 e 11.4): la versione installata decide a quale voce appartiene.
+  if (installed && !matchesVersionPrefix(installedVersion, recipe.versionPrefix)) {
+    installed = false;
+    installedVersion = null;
+  }
+
   const policy = await query("apt-cache", ["policy", statusPackage]);
   const candidateMatch = policy.stdout.match(/Candidate:\s*(\S+)/);
   const rawCandidate = candidateMatch?.[1] ?? null;
-  const candidateVersion = rawCandidate && rawCandidate !== "(none)" ? rawCandidate : null;
+  let candidateVersion = rawCandidate && rawCandidate !== "(none)" ? rawCandidate : null;
+  // Il candidato apt riflette i repository configurati ora: se appartiene a
+  // un'altra serie (es. 10.11 dai repo Debian per la voce 11.4) non è "questa"
+  // versione — il repository giusto verrà aggiunto dai repoSteps all'install.
+  if (!matchesVersionPrefix(candidateVersion, recipe.versionPrefix)) {
+    candidateVersion = null;
+  }
 
   let serviceState: AppStatus["serviceState"] = null;
   if (installed && entry.serviceName) {
@@ -76,13 +96,17 @@ export const aptPackageManager: PackageManager = {
 
     const steps: JobStep[] = [];
     switch (action) {
-      case "install":
+      case "install": {
+        const pinned = recipe.packages.map((pkg) =>
+          recipe.installVersionGlob ? `${pkg}=${recipe.installVersionGlob}` : pkg,
+        );
         steps.push(...recipe.repoSteps(readOsRelease()), update, {
-          label: `apt-get install ${recipe.packages.join(" ")}`,
+          label: `apt-get install ${pinned.join(" ")}`,
           binary: "apt-get",
-          args: ["install", "-y", ...recipe.packages],
+          args: ["install", "-y", ...pinned],
         });
         break;
+      }
       case "upgrade":
         steps.push(update, {
           label: `apt-get install --only-upgrade ${recipe.packages.join(" ")}`,
@@ -91,11 +115,20 @@ export const aptPackageManager: PackageManager = {
         });
         break;
       case "remove":
-        steps.push({
-          label: `apt-get remove ${recipe.packages.join(" ")}`,
-          binary: "apt-get",
-          args: ["remove", "-y", ...recipe.packages],
-        });
+        steps.push(
+          {
+            label: `apt-get remove ${recipe.packages.join(" ")}`,
+            binary: "apt-get",
+            args: ["remove", "-y", ...recipe.packages],
+          },
+          // le dipendenze trascinate dal pacchetto (es. mariadb-server-core)
+          // resterebbero installate e in conflitto con le app alternative
+          {
+            label: "apt-get autoremove",
+            binary: "apt-get",
+            args: ["autoremove", "-y"],
+          },
+        );
         break;
     }
 

@@ -68,7 +68,7 @@ const navMain = [
     url: "#",
     icon: <DatabaseIcon />,
     items: [
-      { title: "Istanze", url: "#" },
+      { title: "Istanze", url: "/database" },
       { title: "Backup", url: "#" },
     ],
   },

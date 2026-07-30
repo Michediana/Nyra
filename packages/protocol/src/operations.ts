@@ -185,6 +185,12 @@ const PkgServiceRestartOperation = z.object({
   }),
 });
 
+/** Elenco degli engine database installati con i rispettivi database. */
+const DbInstancesOperation = z.object({
+  type: z.literal("db.instances"),
+  payload: z.object({}),
+});
+
 const DockerInfoOperation = z.object({
   type: z.literal("docker.info"),
   payload: z.object({}),
@@ -375,6 +381,7 @@ export const Operation = z.discriminatedUnion("type", [
   PkgApplyOperation,
   PkgJobOperation,
   PkgServiceRestartOperation,
+  DbInstancesOperation,
   DockerInfoOperation,
   DockerContainerListOperation,
   DockerContainerActionOperation,
@@ -420,6 +427,7 @@ export type PkgStatusOperation = z.infer<typeof PkgStatusOperation>;
 export type PkgApplyOperation = z.infer<typeof PkgApplyOperation>;
 export type PkgJobOperation = z.infer<typeof PkgJobOperation>;
 export type PkgServiceRestartOperation = z.infer<typeof PkgServiceRestartOperation>;
+export type DbInstancesOperation = z.infer<typeof DbInstancesOperation>;
 export type DockerInfoOperation = z.infer<typeof DockerInfoOperation>;
 export type DockerContainerListOperation = z.infer<typeof DockerContainerListOperation>;
 export type DockerContainerActionOperation = z.infer<typeof DockerContainerActionOperation>;

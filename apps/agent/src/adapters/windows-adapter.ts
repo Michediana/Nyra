@@ -1,6 +1,7 @@
 import { notImplemented, runCommand, type AgentAdapter } from "./agent-adapter.js";
 import { fsAdapterMethods } from "./fs-operations.js";
 import { pkgAdapterMethods } from "../pkg/manager.js";
+import { dbAdapterMethods } from "../db-instances.js";
 import { dockerAdapterMethods } from "../docker.js";
 import { siteAdapterMethods } from "../sites.js";
 
@@ -35,6 +36,7 @@ export const windowsAdapter: AgentAdapter = {
   // utile in sviluppo, mai operazioni reali sul sistema.
   ...fsAdapterMethods,
   ...pkgAdapterMethods,
+  ...dbAdapterMethods,
   // il CLI docker è identico su ogni piattaforma: metodi condivisi
   ...dockerAdapterMethods,
   // su Windows non c'è una directory vhost nginx: la lista risulta

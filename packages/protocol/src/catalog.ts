@@ -11,10 +11,14 @@ export const APP_IDS = [
   "php8.2",
   "php8.3",
   "php8.4",
-  "mysql",
-  "mariadb",
+  "mysql8.0",
+  "mysql8.4",
+  "mariadb10.11",
+  "mariadb11.4",
+  "mariadb11.8",
   "redis",
-  "mongodb",
+  "mongodb7.0",
+  "mongodb8.0",
 ] as const;
 
 export const AppId = z.enum(APP_IDS);
@@ -26,18 +30,86 @@ export type AppCategory = z.infer<typeof AppCategory>;
 export type AppCatalogEntry = {
   id: AppId;
   name: string;
+  /** Gruppo di appartenenza: le voci con la stessa family sono versioni
+   * alternative della stessa applicazione (es. "php", "mariadb"). */
+  family: string;
+  /** Nome del gruppo mostrato sulla card (es. "PHP (FPM)", "MariaDB"). */
+  familyName: string;
+  /** Etichetta mostrata nel selettore versioni (null per app mono-versione). */
+  versionLabel: string | null;
   description: string;
   category: AppCategory;
   /** Unit systemd associata (null per app senza servizio gestibile). */
   serviceName: string | null;
 };
 
+function phpEntry(version: "8.1" | "8.2" | "8.3" | "8.4"): AppCatalogEntry {
+  return {
+    id: `php${version}`,
+    name: `PHP ${version} (FPM)`,
+    family: "php",
+    familyName: "PHP (FPM)",
+    versionLabel: version,
+    description:
+      "Runtime PHP con FPM: più versioni possono convivere in parallelo sullo stesso server.",
+    category: "php",
+    serviceName: `php${version}-fpm`,
+  };
+}
+
+function mysqlEntry(version: "8.0" | "8.4", label: string): AppCatalogEntry {
+  return {
+    id: `mysql${version}`,
+    name: `MySQL ${label}`,
+    family: "mysql",
+    familyName: "MySQL",
+    versionLabel: label,
+    description:
+      "Database relazionale di Oracle, installato dal repository ufficiale repo.mysql.com. Alternativo a MariaDB: non installarli entrambi.",
+    category: "database",
+    serviceName: "mysql",
+  };
+}
+
+function mariadbEntry(version: "10.11" | "11.4" | "11.8", label: string): AppCatalogEntry {
+  return {
+    id: `mariadb${version}`,
+    name: `MariaDB ${label}`,
+    family: "mariadb",
+    familyName: "MariaDB",
+    versionLabel: label,
+    description:
+      "Fork community di MySQL, compatibile drop-in, installato dal repository ufficiale deb.mariadb.org. Alternativo a MySQL.",
+    category: "database",
+    serviceName: "mariadb",
+  };
+}
+
+function mongodbEntry(version: "7.0" | "8.0"): AppCatalogEntry {
+  return {
+    id: `mongodb${version}`,
+    name: `MongoDB ${version}`,
+    family: "mongodb",
+    familyName: "MongoDB",
+    versionLabel: version,
+    description:
+      "Database documentale NoSQL, installato dal repository ufficiale MongoDB (mongodb-org).",
+    category: "database",
+    serviceName: "mongod",
+  };
+}
+
 /** Catalogo statico condiviso: i metadati di presentazione vivono qui, le
- * recipe di installazione (pacchetti apt, repository) vivono nell'agent. */
+ * recipe di installazione (pacchetti apt, repository) vivono nell'agent.
+ * Le voci con la stessa family sono versioni alternative della stessa app:
+ * la UI le raggruppa in una card sola con un selettore di versione. */
 export const APP_CATALOG: readonly AppCatalogEntry[] = [
   {
     id: "nginx",
     name: "Nginx",
+    family: "nginx",
+    familyName: "Nginx",
+    versionLabel: null,
     description:
       "Reverse proxy e web server ad alte prestazioni. È il front-end consigliato davanti ad Apache o OpenLiteSpeed.",
     category: "webserver",
@@ -46,6 +118,9 @@ export const APP_CATALOG: readonly AppCatalogEntry[] = [
   {
     id: "apache",
     name: "Apache HTTP Server",
+    family: "apache",
+    familyName: "Apache HTTP Server",
+    versionLabel: null,
     description:
       "Web server versatile con supporto .htaccess, ideale come backend PHP dietro Nginx.",
     category: "webserver",
@@ -54,70 +129,35 @@ export const APP_CATALOG: readonly AppCatalogEntry[] = [
   {
     id: "openlitespeed",
     name: "OpenLiteSpeed",
+    family: "openlitespeed",
+    familyName: "OpenLiteSpeed",
+    versionLabel: null,
     description:
       "Web server event-driven con cache integrata (LSCache), alternativa ad Apache come backend PHP.",
     category: "webserver",
     serviceName: "lsws",
   },
-  {
-    id: "php8.1",
-    name: "PHP 8.1 (FPM)",
-    description: "Runtime PHP 8.1 con FPM, installabile in parallelo alle altre versioni.",
-    category: "php",
-    serviceName: "php8.1-fpm",
-  },
-  {
-    id: "php8.2",
-    name: "PHP 8.2 (FPM)",
-    description: "Runtime PHP 8.2 con FPM, installabile in parallelo alle altre versioni.",
-    category: "php",
-    serviceName: "php8.2-fpm",
-  },
-  {
-    id: "php8.3",
-    name: "PHP 8.3 (FPM)",
-    description: "Runtime PHP 8.3 con FPM, installabile in parallelo alle altre versioni.",
-    category: "php",
-    serviceName: "php8.3-fpm",
-  },
-  {
-    id: "php8.4",
-    name: "PHP 8.4 (FPM)",
-    description: "Runtime PHP 8.4 con FPM, installabile in parallelo alle altre versioni.",
-    category: "php",
-    serviceName: "php8.4-fpm",
-  },
-  {
-    id: "mysql",
-    name: "MySQL",
-    description:
-      "Database relazionale di Oracle. Alternativo a MariaDB: non installarli entrambi. Non disponibile nei repository Debian.",
-    category: "database",
-    serviceName: "mysql",
-  },
-  {
-    id: "mariadb",
-    name: "MariaDB",
-    description:
-      "Fork community di MySQL, compatibile drop-in ed è il default su Debian. Alternativo a MySQL.",
-    category: "database",
-    serviceName: "mariadb",
-  },
+  phpEntry("8.1"),
+  phpEntry("8.2"),
+  phpEntry("8.3"),
+  phpEntry("8.4"),
+  mysqlEntry("8.0", "8.0"),
+  mysqlEntry("8.4", "8.4 LTS"),
+  mariadbEntry("10.11", "10.11 LTS"),
+  mariadbEntry("11.4", "11.4 LTS"),
+  mariadbEntry("11.8", "11.8 LTS"),
   {
     id: "redis",
     name: "Redis",
+    family: "redis",
+    familyName: "Redis",
+    versionLabel: null,
     description: "Store chiave-valore in-memory per cache, code e sessioni.",
     category: "database",
     serviceName: "redis-server",
   },
-  {
-    id: "mongodb",
-    name: "MongoDB",
-    description:
-      "Database documentale NoSQL, installato dal repository ufficiale MongoDB (mongodb-org).",
-    category: "database",
-    serviceName: "mongod",
-  },
+  mongodbEntry("7.0"),
+  mongodbEntry("8.0"),
 ];
 
 export const PkgAction = z.enum(["install", "upgrade", "remove"]);

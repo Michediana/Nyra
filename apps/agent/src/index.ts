@@ -91,6 +91,8 @@ function dispatch(operation: Operation): Promise<AdapterOutcome> {
       return adapter.pkgJob(operation);
     case "pkg.service.restart":
       return adapter.pkgServiceRestart(operation);
+    case "db.instances":
+      return adapter.dbInstances(operation);
     case "docker.info":
       return adapter.dockerInfo(operation);
     case "docker.container.list":

@@ -1,0 +1,49 @@
+# Test dell'App Store su Ubuntu Server reale (apt + systemd).
+#
+#   cd docker/ubuntu-test
+#   docker compose up -d --build
+#   docker compose exec nyra pnpm install
+#   docker compose exec nyra pnpm dev
+#   → http://localhost:5173
+#
+# Il repo è montato dal Mac, ma i node_modules vivono in volumi dedicati:
+# i binari nativi (better-sqlite3, esbuild, node-pty) di macOS non sono
+# compatibili con Linux e viceversa.
+services:
+  nyra:
+    build: .
+    container_name: nyra-ubuntu-test
+    # Su Apple Silicon il repository apt di MySQL pubblica solo amd64:
+    # scommenta per testare MySQL (emulazione più lenta). MariaDB, MongoDB
+    # e Redis funzionano anche su arm64.
+    # platform: linux/amd64
+    privileged: true
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ../..:/workspace
+      - root_modules:/workspace/node_modules
+      - web_modules:/workspace/apps/web/node_modules
+      - server_modules:/workspace/apps/server/node_modules
+      - agent_modules:/workspace/apps/agent/node_modules
+      - protocol_modules:/workspace/packages/protocol/node_modules
+      - state:/var/lib/nyra
+    environment:
+      # il database del server resta nel container, non nel repo sul Mac
+      NYRA_DB_PATH: /var/lib/nyra/nyra.db
+      # espone il dev server vite fuori dal container
+      NYRA_DEV_HOST: "1"
+    ports:
+      - "5173:5173"
+      - "4000:4000"
+
+volumes:
+  root_modules:
+  web_modules:
+  server_modules:
+  agent_modules:
+  protocol_modules:
+  state:

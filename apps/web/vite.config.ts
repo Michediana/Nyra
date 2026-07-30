@@ -7,6 +7,9 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   server: {
+    // Nel container di test (docker/ubuntu-test) la UI deve essere
+    // raggiungibile dall'host: NYRA_DEV_HOST=1 fa ascoltare vite su 0.0.0.0.
+    host: process.env.NYRA_DEV_HOST === "1" ? true : undefined,
     proxy: {
       // In dev il WebSocket del terminale va inoltrato al server Fastify;
       // in produzione ci pensa il reverse proxy (nginx) davanti all'app.

@@ -2,6 +2,8 @@ import { execFile } from "node:child_process";
 import type {
   ComposeListResult,
   ComposeReadResult,
+  DbInstancesOperation,
+  DbInstancesResult,
   DockerComposeActionOperation,
   DockerComposeDeleteOperation,
   DockerComposeListOperation,
@@ -95,6 +97,7 @@ export interface AgentAdapter {
   pkgApply(operation: PkgApplyOperation): Promise<AdapterOutcome<PkgApplyResult>>;
   pkgJob(operation: PkgJobOperation): Promise<AdapterOutcome<PkgJob>>;
   pkgServiceRestart(operation: PkgServiceRestartOperation): Promise<AdapterOutcome<null>>;
+  dbInstances(operation: DbInstancesOperation): Promise<AdapterOutcome<DbInstancesResult>>;
   dockerInfo(operation: DockerInfoOperation): Promise<AdapterOutcome<DockerInfoResult>>;
   dockerContainerList(
     operation: DockerContainerListOperation,

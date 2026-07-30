@@ -18,10 +18,14 @@ const CANDIDATE_VERSIONS: Record<AppId, string> = {
   "php8.2": "8.2.27-1",
   "php8.3": "8.3.15-1",
   "php8.4": "8.4.2-1",
-  mysql: "8.4.3-1",
-  mariadb: "11.4.4-1",
+  "mysql8.0": "8.0.41-1",
+  "mysql8.4": "8.4.4-1",
+  "mariadb10.11": "10.11.11-1",
+  "mariadb11.4": "11.4.5-1",
+  "mariadb11.8": "11.8.2-1",
   redis: "7.4.2-1",
-  mongodb: "8.0.4-1",
+  "mongodb7.0": "7.0.16-1",
+  "mongodb8.0": "8.0.4-1",
 };
 
 function sleep(ms: number): Promise<void> {

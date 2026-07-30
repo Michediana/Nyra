@@ -44,6 +44,7 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { apiFetch } from "~/lib/api";
+import { cn } from "~/lib/utils";
 import type { loader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/apps";
 
@@ -54,10 +55,40 @@ type AppCategory = "webserver" | "php" | "database";
 type CatalogEntry = {
   id: string;
   name: string;
+  family: string;
+  familyName: string;
+  versionLabel: string | null;
   description: string;
   category: AppCategory;
   serviceName: string | null;
 };
+
+/** Voci della stessa family raggruppate in una card sola: la scelta della
+ * versione avviene nel dialog di installazione. */
+type FamilyGroup = {
+  id: string;
+  name: string;
+  description: string;
+  entries: CatalogEntry[];
+};
+
+function groupByFamily(entries: CatalogEntry[]): FamilyGroup[] {
+  const groups: FamilyGroup[] = [];
+  for (const entry of entries) {
+    const existing = groups.find((group) => group.id === entry.family);
+    if (existing) {
+      existing.entries.push(entry);
+    } else {
+      groups.push({
+        id: entry.family,
+        name: entry.familyName,
+        description: entry.description,
+        entries: [entry],
+      });
+    }
+  }
+  return groups;
+}
 
 type AppStatus = {
   id: string;
@@ -155,16 +186,13 @@ export async function action({ request }: Route.ActionArgs) {
   }
 }
 
-function StatusBadges({ status }: { status: AppStatus | undefined }) {
-  if (status && !status.available) {
-    return <Badge variant="outline">Non disponibile su questa piattaforma</Badge>;
-  }
-  if (!status?.installed) {
-    return <Badge variant="outline">Non installato</Badge>;
-  }
+function InstalledBadges({ entry, status }: { entry: CatalogEntry; status: AppStatus }) {
   return (
     <div className="flex flex-wrap gap-1.5">
-      <Badge variant="secondary">Installato {status.installedVersion ?? ""}</Badge>
+      <Badge variant="secondary">
+        {entry.versionLabel ? `${entry.versionLabel} · ` : ""}installato{" "}
+        {status.installedVersion ?? ""}
+      </Badge>
       {status.updateAvailable ? <Badge>Aggiornamento disponibile</Badge> : null}
       {status.serviceState === "active" ? (
         <Badge variant="secondary" className="text-emerald-600 dark:text-emerald-400">
@@ -194,6 +222,8 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
   const [job, setJob] = useState<PkgJob | null>(null);
   const [jobDialogOpen, setJobDialogOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<CatalogEntry | null>(null);
+  const [installTarget, setInstallTarget] = useState<FamilyGroup | null>(null);
+  const [installVersionId, setInstallVersionId] = useState<string | null>(null);
   const seenJobIdRef = useRef<string | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
 
@@ -296,75 +326,109 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
             <section key={category} className="flex flex-col gap-3">
               <h2 className="text-lg font-semibold">{CATEGORY_TITLES[category]}</h2>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {entries.map((entry) => {
-                  const status = statusOf(entry.id);
-                  const installed = status?.installed ?? false;
-                  const available = status?.available ?? true;
+                {groupByFamily(entries).map((family) => {
+                  const installedEntries = family.entries.filter(
+                    (entry) => statusOf(entry.id)?.installed,
+                  );
+                  const installableEntries = family.entries.filter((entry) => {
+                    const status = statusOf(entry.id);
+                    return (status?.available ?? true) && !status?.installed;
+                  });
+                  const anyAvailable = family.entries.some(
+                    (entry) => statusOf(entry.id)?.available ?? true,
+                  );
                   return (
-                    <Card key={entry.id} className="flex flex-col">
+                    <Card key={family.id} className="flex flex-col">
                       <CardHeader>
-                        <CardTitle>{entry.name}</CardTitle>
-                        <CardDescription>{entry.description}</CardDescription>
+                        <CardTitle>{family.name}</CardTitle>
+                        <CardDescription>{family.description}</CardDescription>
                       </CardHeader>
-                      <CardContent className="flex-1">
-                        <StatusBadges status={status} />
-                        {status?.updateAvailable && status.candidateVersion ? (
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            Nuova versione: {status.candidateVersion}
-                          </p>
-                        ) : null}
+                      <CardContent className="flex flex-1 flex-col gap-3">
+                        {!anyAvailable ? (
+                          <Badge variant="outline" className="self-start">
+                            Non disponibile su questa piattaforma
+                          </Badge>
+                        ) : installedEntries.length === 0 ? (
+                          <Badge variant="outline" className="self-start">
+                            Non installato
+                          </Badge>
+                        ) : (
+                          installedEntries.map((entry) => {
+                            const status = statusOf(entry.id)!;
+                            return (
+                              <div key={entry.id} className="flex flex-col gap-1.5">
+                                <InstalledBadges entry={entry} status={status} />
+                                {status.updateAvailable && status.candidateVersion ? (
+                                  <p className="text-xs text-muted-foreground">
+                                    Nuova versione: {status.candidateVersion}
+                                  </p>
+                                ) : null}
+                                <div className="flex flex-wrap gap-2">
+                                  {status.updateAvailable ? (
+                                    <Button
+                                      size="sm"
+                                      disabled={!isAdmin || applyBusy}
+                                      onClick={() => startApply(entry.id, "upgrade")}
+                                    >
+                                      <RefreshCwIcon data-icon="inline-start" />
+                                      Aggiorna
+                                    </Button>
+                                  ) : null}
+                                  {entry.serviceName ? (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={!canRestart || restartingAppId !== null}
+                                      onClick={() =>
+                                        restartFetcher.submit(
+                                          { intent: "restart", appId: entry.id },
+                                          { method: "post" },
+                                        )
+                                      }
+                                    >
+                                      <RotateCcwIcon data-icon="inline-start" />
+                                      {restartingAppId === entry.id ? "Riavvio…" : "Riavvia"}
+                                    </Button>
+                                  ) : null}
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="text-destructive"
+                                    disabled={!isAdmin || applyBusy}
+                                    onClick={() => setRemoveTarget(entry)}
+                                  >
+                                    <Trash2Icon data-icon="inline-start" />
+                                    Rimuovi
+                                  </Button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
                       </CardContent>
-                      <CardFooter className="flex flex-wrap gap-2">
-                        {!available ? null : !installed ? (
+                      {installableEntries.length > 0 ? (
+                        <CardFooter>
                           <Button
                             size="sm"
                             disabled={!isAdmin || applyBusy}
-                            onClick={() => startApply(entry.id, "install")}
+                            onClick={() => {
+                              const first = installableEntries[0];
+                              if (!first) return;
+                              // i webserver sono mono-versione: si installano al
+                              // volo; PHP e database chiedono prima la versione
+                              if (category === "webserver") {
+                                startApply(first.id, "install");
+                              } else {
+                                setInstallTarget(family);
+                                setInstallVersionId(first.id);
+                              }
+                            }}
                           >
                             <DownloadIcon data-icon="inline-start" />
-                            Installa
+                            {installedEntries.length > 0 ? "Installa altra versione" : "Installa"}
                           </Button>
-                        ) : (
-                          <>
-                            {status?.updateAvailable ? (
-                              <Button
-                                size="sm"
-                                disabled={!isAdmin || applyBusy}
-                                onClick={() => startApply(entry.id, "upgrade")}
-                              >
-                                <RefreshCwIcon data-icon="inline-start" />
-                                Aggiorna
-                              </Button>
-                            ) : null}
-                            {entry.serviceName ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={!canRestart || restartingAppId !== null}
-                                onClick={() =>
-                                  restartFetcher.submit(
-                                    { intent: "restart", appId: entry.id },
-                                    { method: "post" },
-                                  )
-                                }
-                              >
-                                <RotateCcwIcon data-icon="inline-start" />
-                                {restartingAppId === entry.id ? "Riavvio…" : "Riavvia"}
-                              </Button>
-                            ) : null}
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="text-destructive"
-                              disabled={!isAdmin || applyBusy}
-                              onClick={() => setRemoveTarget(entry)}
-                            >
-                              <Trash2Icon data-icon="inline-start" />
-                              Rimuovi
-                            </Button>
-                          </>
-                        )}
-                      </CardFooter>
+                        </CardFooter>
+                      ) : null}
                     </Card>
                   );
                 })}
@@ -373,6 +437,84 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
           );
         })
       )}
+
+      <Dialog
+        open={installTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setInstallTarget(null);
+            setInstallVersionId(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Installa {installTarget?.name}</DialogTitle>
+            <DialogDescription>
+              Scegli la versione da installare, poi conferma per avviare l&apos;installazione.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2" role="radiogroup">
+            {installTarget?.entries.map((entry) => {
+              const status = statusOf(entry.id);
+              const available = status?.available ?? true;
+              const alreadyInstalled = status?.installed ?? false;
+              const selectable = available && !alreadyInstalled;
+              const selected = installVersionId === entry.id;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={!selectable}
+                  onClick={() => setInstallVersionId(entry.id)}
+                  className={cn(
+                    "rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+                    selected ? "border-primary bg-primary/5" : "hover:bg-muted",
+                    !selectable && "cursor-not-allowed opacity-50 hover:bg-transparent",
+                  )}
+                >
+                  <span className="font-medium">{entry.versionLabel ?? entry.name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {alreadyInstalled
+                      ? `già installata (${status?.installedVersion ?? ""})`
+                      : !available
+                        ? "non disponibile su questa piattaforma"
+                        : status?.candidateVersion
+                          ? `pacchetto ${status.candidateVersion}`
+                          : "dal repository ufficiale"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setInstallTarget(null);
+                setInstallVersionId(null);
+              }}
+            >
+              Annulla
+            </Button>
+            <Button
+              disabled={!installVersionId || applyBusy}
+              onClick={() => {
+                if (installVersionId) {
+                  startApply(installVersionId, "install");
+                  setInstallTarget(null);
+                  setInstallVersionId(null);
+                }
+              }}
+            >
+              <DownloadIcon data-icon="inline-start" />
+              Installa
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={jobDialogOpen}

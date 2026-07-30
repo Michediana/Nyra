@@ -1,6 +1,7 @@
 import { notImplemented, runCommand, type AgentAdapter } from "./agent-adapter.js";
 import { fsAdapterMethods } from "./fs-operations.js";
 import { pkgAdapterMethods } from "../pkg/manager.js";
+import { dbAdapterMethods } from "../db-instances.js";
 import { dockerAdapterMethods } from "../docker.js";
 import { siteAdapterMethods } from "../sites.js";
 
@@ -21,6 +22,7 @@ export const unixAdapter: AgentAdapter = {
 
   ...fsAdapterMethods,
   ...pkgAdapterMethods,
+  ...dbAdapterMethods,
   // il CLI docker è identico su ogni piattaforma: metodi condivisi
   ...dockerAdapterMethods,
   ...siteAdapterMethods,

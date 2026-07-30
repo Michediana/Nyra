@@ -51,14 +51,45 @@ const BREW_RECIPES: Record<AppId, BrewRecipe | null> = {
   "php8.2": phpBrewRecipe("8.2"),
   "php8.3": phpBrewRecipe("8.3"),
   "php8.4": phpBrewRecipe("8.4"),
-  mysql: { formula: "mysql", installName: "mysql", tap: null, serviceName: "mysql" },
-  mariadb: { formula: "mariadb", installName: "mariadb", tap: null, serviceName: "mariadb" },
+  "mysql8.0": {
+    formula: "mysql@8.0",
+    installName: "mysql@8.0",
+    tap: null,
+    serviceName: "mysql@8.0",
+  },
+  "mysql8.4": {
+    formula: "mysql@8.4",
+    installName: "mysql@8.4",
+    tap: null,
+    serviceName: "mysql@8.4",
+  },
+  "mariadb10.11": {
+    formula: "mariadb@10.11",
+    installName: "mariadb@10.11",
+    tap: null,
+    serviceName: "mariadb@10.11",
+  },
+  "mariadb11.4": {
+    formula: "mariadb@11.4",
+    installName: "mariadb@11.4",
+    tap: null,
+    serviceName: "mariadb@11.4",
+  },
+  // homebrew-core non ha una formula mariadb@11.8: "mariadb" segue l'ultima
+  // serie stabile, che oggi è la 11.8.
+  "mariadb11.8": { formula: "mariadb", installName: "mariadb", tap: null, serviceName: "mariadb" },
   redis: { formula: "redis", installName: "redis", tap: null, serviceName: "redis" },
-  mongodb: {
-    formula: "mongodb-community",
-    installName: "mongodb/brew/mongodb-community",
+  "mongodb7.0": {
+    formula: "mongodb-community@7.0",
+    installName: "mongodb/brew/mongodb-community@7.0",
     tap: "mongodb/brew",
-    serviceName: "mongodb-community",
+    serviceName: "mongodb-community@7.0",
+  },
+  "mongodb8.0": {
+    formula: "mongodb-community@8.0",
+    installName: "mongodb/brew/mongodb-community@8.0",
+    tap: "mongodb/brew",
+    serviceName: "mongodb-community@8.0",
   },
 };
 
