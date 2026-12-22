@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRevalidator } from "react-router";
 import {
   ActivityIcon,
@@ -9,6 +9,7 @@ import {
   MemoryStickIcon,
   ServerIcon,
 } from "lucide-react";
+import { ProcessesDialog } from "~/components/processes-dialog";
 import { Badge } from "~/components/ui/badge";
 import {
   Card,
@@ -18,6 +19,7 @@ import {
   CardTitle,
 } from "~/components/ui/card";
 import { apiFetch } from "~/lib/api";
+import { formatBytes, formatPercent } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import type { Route } from "./+types/home";
 
@@ -59,17 +61,6 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
 
   return { serverUrl, serverStatus, metrics };
-}
-
-function formatBytes(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toLocaleString("it-IT", { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 
 function formatUptime(seconds: number): string {
@@ -122,18 +113,20 @@ function UsageMeter({
   );
 }
 
-function formatPercent(percent: number): string {
-  return `${percent.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%`;
-}
-
 function formatLoad(load: number): string {
   return load.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+
+/** Card interamente cliccabile: il bottone nel titolo si estende su tutta l'area. */
+const CLICKABLE_CARD =
+  "relative transition-colors hover:bg-muted/50 has-focus-visible:ring-2 has-focus-visible:ring-ring";
+const CARD_BUTTON = "cursor-pointer outline-none after:absolute after:inset-0";
 
 export default function Home({ loaderData }: Route.ComponentProps) {
   const { serverUrl, serverStatus, metrics } = loaderData;
   const serverOk = serverStatus === "ok";
   const revalidator = useRevalidator();
+  const [processSort, setProcessSort] = useState<"cpuPercent" | "memoryBytes" | null>(null);
 
   // Aggiorna le metriche ogni secondo finché la pagina è visibile.
   useEffect(() => {
@@ -181,11 +174,19 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                 ))}
               </CardContent>
             </Card>
-            <Card>
+            <Card className={CLICKABLE_CARD}>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <CpuIcon className="size-4" />
-                  CPU
+                  <button
+                    type="button"
+                    className={CARD_BUTTON}
+                    aria-label="CPU: mostra i processi"
+                    aria-haspopup="dialog"
+                    onClick={() => setProcessSort("cpuPercent")}
+                  >
+                    CPU
+                  </button>
                 </CardTitle>
                 <CardDescription className="truncate" title={metrics.cpu.model}>
                   {metrics.cpu.model} · {metrics.cpu.cores} core
@@ -198,11 +199,19 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                 <UsageMeter percent={metrics.cpu.usagePercent} />
               </CardContent>
             </Card>
-            <Card>
+            <Card className={CLICKABLE_CARD}>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <MemoryStickIcon className="size-4" />
-                  RAM
+                  <button
+                    type="button"
+                    className={CARD_BUTTON}
+                    aria-label="RAM: mostra i processi"
+                    aria-haspopup="dialog"
+                    onClick={() => setProcessSort("memoryBytes")}
+                  >
+                    RAM
+                  </button>
                 </CardTitle>
                 <CardDescription>
                   {formatBytes(metrics.memory.usedBytes)} usati su{" "}
@@ -293,6 +302,16 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </Card>
         </div>
       </section>
+      {processSort && (
+        <ProcessesDialog
+          initialSort={processSort}
+          summary={
+            metrics &&
+            `CPU ${formatPercent(metrics.cpu.usagePercent)} · RAM ${formatPercent(metrics.memory.usedPercent)}`
+          }
+          onClose={() => setProcessSort(null)}
+        />
+      )}
     </div>
   );
 }

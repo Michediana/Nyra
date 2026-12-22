@@ -3,6 +3,7 @@ import os from "node:os";
 import { promisify } from "node:util";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { requireAuth } from "../auth/current-user.js";
+import { listProcesses } from "../processes.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -114,6 +115,14 @@ async function listDisks(): Promise<DiskMetrics[]> {
 }
 
 export const systemRoutes: FastifyPluginAsyncZod = async (app) => {
+  // Fuori dal rate limit: il polling si somma a quello delle metriche e insieme
+  // supererebbero la soglia globale. La lettura è condivisa tra i client.
+  app.get(
+    "/api/system/processes",
+    { preHandler: requireAuth, config: { rateLimit: false } },
+    async () => ({ processes: await listProcesses() }),
+  );
+
   app.get("/api/system/metrics", { preHandler: requireAuth }, async () => {
     const [cpuUsagePercent, disks] = await Promise.all([measureCpuUsage(), listDisks()]);
     const [one = 0, five = 0, fifteen = 0] = os.loadavg();

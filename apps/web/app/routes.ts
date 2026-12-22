@@ -22,6 +22,7 @@ export default [
   route("docker/hub-tags", "routes/docker.hub.tags.ts"),
   route("docker/logs", "routes/docker.logs.ts"),
   route("docker/compose-file", "routes/docker.compose.file.ts"),
+  route("system/processes", "routes/system.processes.ts"),
   route("files/download", "routes/files.download.ts"),
   route("files/content", "routes/files.content.ts"),
   route("login", "routes/login.tsx"),
