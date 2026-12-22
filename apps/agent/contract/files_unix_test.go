@@ -10,7 +10,6 @@ import (
 )
 
 func TestCopyDropsSetuid(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startFiles(t)
 	program := filepath.Join(f.root, "var/www/site/program")
@@ -26,7 +25,6 @@ func TestCopyDropsSetuid(t *testing.T) {
 
 // Una FIFO senza lettori bloccherebbe per sempre una open normale.
 func TestPipesDoNotBlock(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startFiles(t)
 	must(t, syscall.Mkfifo(filepath.Join(f.root, "var/www/pipe"), 0o666))

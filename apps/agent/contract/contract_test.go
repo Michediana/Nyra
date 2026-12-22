@@ -1,11 +1,8 @@
-// Package contract verifica il comportamento dell'agent visto dal socket. Gli
-// stessi test girano contro l'agent Go e quello Node:
+// Package contract verifica il comportamento dell'agent visto dal socket.
+// L'agent viene compilato e avviato dai test; per provarne uno già compilato
+// (i percorsi relativi partono da questa cartella):
 //
-//	NYRA_AGENT_CMD='["./nyra-agent"]' go test ./contract
-//	NYRA_AGENT_KIND=node NYRA_AGENT_CMD='["node","../../agent/dist/index.js"]' go test ./contract
-//
-// I percorsi relativi partono da apps/agent-go/contract. Senza la variabile
-// viene compilato e avviato l'agent Go.
+//	NYRA_AGENT_CMD='["../nyra-agent"]' go test ./contract
 package contract
 
 import (

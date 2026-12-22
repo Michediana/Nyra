@@ -20,7 +20,7 @@ type sslSettings struct {
 	LetsencryptEmail *string `json:"letsencryptEmail"`
 }
 
-// record è il contenuto di site.json, nello stesso formato dell'agent Node.
+// record è il contenuto di site.json.
 type record struct {
 	Domain      string       `json:"domain"`
 	Aliases     []string     `json:"aliases"`

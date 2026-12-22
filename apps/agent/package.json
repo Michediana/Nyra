@@ -1,22 +1,12 @@
 {
   "name": "@nyra/agent",
   "version": "0.0.1",
-  "description": "System agent privilegiato: unico componente autorizzato a toccare il sistema operativo",
+  "description": "System agent privilegiato in Go: unico componente autorizzato a toccare il sistema operativo",
   "private": true,
-  "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@nyra/protocol": "workspace:*",
-    "zod": "^4.4.3"
-  },
-  "devDependencies": {
-    "@types/node": "^25.9.4",
-    "tsx": "^4.22.4",
-    "typescript": "^5.9.3"
+    "dev": "go run .",
+    "build": "go build -trimpath -o dist/ .",
+    "test": "go test ./contract",
+    "typecheck": "go vet ./..."
   }
 }

@@ -8,8 +8,7 @@ import (
 )
 
 // DataDir restituisce il percorso indicato dalla variabile env, oppure quello
-// predefinito: linux su Linux, ~/.nyra/<name> altrove. Sono gli stessi default
-// dell'agent Node.
+// predefinito: linux su Linux, ~/.nyra/<name> altrove.
 func DataDir(env, linux, name string) string {
 	if value := os.Getenv(env); value != "" {
 		return value

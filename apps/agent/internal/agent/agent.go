@@ -31,8 +31,8 @@ type handler struct {
 	run  func(*protocol.Request) (any, error)
 }
 
-// handlers elenca le operazioni già portate da apps/agent. Le altre sono
-// riconosciute dallo schema ma rispondono "not implemented".
+// handlers elenca le operazioni disponibili. Le altre sono riconosciute dallo
+// schema ma rispondono "not implemented".
 var handlers = map[string]handler{
 	"service.restart": {"operator", func(r *protocol.Request) (any, error) {
 		return system.RestartService(r.Operation.Payload.String("service"))

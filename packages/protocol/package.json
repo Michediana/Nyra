@@ -1,7 +1,7 @@
 {
   "name": "@nyra/protocol",
   "version": "0.0.1",
-  "description": "Schemi Zod condivisi tra apps/server e apps/agent (Operation, Request, Response)",
+  "description": "Schemi Zod del protocollo tra apps/server e apps/agent (Operation, Request, Response)",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

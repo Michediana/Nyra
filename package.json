@@ -1,7 +1,7 @@
 {
   "name": "nyra",
   "version": "0.0.1",
-  "description": "Pannello di gestione server (stile Plesk / AAPanel) scritto in Node/TypeScript",
+  "description": "Pannello di gestione server (stile Plesk / AAPanel) scritto in TypeScript, con agent di sistema in Go",
   "private": true,
   "author": "MikeDag",
   "license": "",

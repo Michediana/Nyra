@@ -294,7 +294,6 @@ server {
 }
 
 func TestSiteCertificatePathsAreSafe(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	w := startSites(t)
 	for _, name := range []string{"c;return 200", "c\nd", "c d", "c$host", "c#", `c"`} {
@@ -314,7 +313,6 @@ func TestSiteCertificatePathsAreSafe(t *testing.T) {
 }
 
 func TestSiteRootSymlinkIsNotFollowed(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	w := startSites(t)
 	must(t, os.MkdirAll(filepath.Join(w.root, "outside"), 0o755))
@@ -325,7 +323,6 @@ func TestSiteRootSymlinkIsNotFollowed(t *testing.T) {
 }
 
 func TestRolesAreEnforced(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	w := startSites(t)
 	settings := object{"domain": "a.test", "kind": "static"}

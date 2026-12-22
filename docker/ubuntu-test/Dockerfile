@@ -17,6 +17,10 @@ RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && npm install -g pnpm@11 \
     && rm -rf /var/lib/apt/lists/*
 
+# Go per l'agent (stessa versione di apps/agent/go.mod)
+COPY --from=golang:1.27.5 /usr/local/go /usr/local/go
+ENV PATH="/usr/local/go/bin:${PATH}"
+
 # unit inutili (o dannose) dentro un container
 RUN systemctl mask \
       systemd-udevd.service \

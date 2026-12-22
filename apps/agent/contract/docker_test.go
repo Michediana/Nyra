@@ -185,7 +185,7 @@ func TestDockerNotInstalled(t *testing.T) {
 	if len(projects) != 2 || projects[0].(object)["name"] != "a" || projects[0].(object)["status"] != "inattivo" {
 		t.Errorf("unexpected projects: %v", projects)
 	}
-	if os.Getenv("NYRA_AGENT_KIND") != "node" && runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" {
 		info, err := os.Stat(filepath.Join(f.root, "compose/a/docker-compose.yml"))
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("compose files must be private: %v %v", info, err)
@@ -209,7 +209,6 @@ func TestDockerInvalidNames(t *testing.T) {
 
 // I nomi non esistono: se un controllo mancasse, non succederebbe comunque nulla.
 func TestDockerRoles(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startDocker(t)
 	name := object{"name": "nyra-test-missing"}

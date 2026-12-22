@@ -15,8 +15,7 @@ func DefaultPath() string {
 	return `\\.\pipe\nyra-agent`
 }
 
-// Listen apre la named pipe con i permessi predefiniti di Windows, come fa
-// l'agent Node.
+// Listen apre la named pipe con i permessi predefiniti di Windows.
 func Listen(path string) (net.Listener, error) {
 	return winio.ListenPipe(path, nil)
 }

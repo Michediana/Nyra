@@ -6,13 +6,13 @@
  *
  * ATTENZIONE: i `.refine()` di Zod non hanno un equivalente in JSON Schema e
  * qui vengono persi in silenzio (FsPath, FsName, SiteSettings): sono riscritti
- * a mano in apps/agent-go/internal/protocol/refine.go. */
+ * a mano in apps/agent/internal/protocol/refine.go. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { AgentRequest, APP_CATALOG } from "../dist/index.js";
 
-const root = new URL("../../../apps/agent-go/internal/", import.meta.url);
+const root = new URL("../../../apps/agent/internal/", import.meta.url);
 
 const files = {
   // io: "input" = la forma che arriva sul socket, prima dei .default()

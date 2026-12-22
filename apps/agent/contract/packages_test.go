@@ -58,7 +58,6 @@ func TestPackagesSimulated(t *testing.T) {
 }
 
 func TestPackageRoles(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startDocker(t, "NYRA_PKG_SIMULATE=1")
 	f.fails(t, "operator", "pkg.apply", object{"appId": "redis", "action": "install"}, "requires the admin role")
@@ -68,7 +67,6 @@ func TestPackageRoles(t *testing.T) {
 
 // Eliminare un progetto toglie il file compose ma non i dati accanto.
 func TestComposeDeleteKeepsData(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startDocker(t)
 	const project = "nyra-test-data"
@@ -179,7 +177,7 @@ func TestPackagesReal(t *testing.T) {
 				if db := find(instance, "databases", "name", name); db == nil || db["objectCount"] != 1.0 {
 					t.Errorf("unexpected database: %v", db)
 				}
-				if os.Getenv("NYRA_AGENT_KIND") != "node" && (engine == "mysql" || engine == "mariadb") {
+				if engine == "mysql" || engine == "mariadb" {
 					if db := find(instance, "databases", "name", "è vuoto"); db == nil || db["objectCount"] != 0.0 {
 						t.Errorf("unexpected empty database: %v", db)
 					}

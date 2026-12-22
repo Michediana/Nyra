@@ -121,12 +121,6 @@ func names(result any) string {
 
 func b64(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
 
-func skipOnNode(t *testing.T) {
-	if os.Getenv("NYRA_AGENT_KIND") == "node" {
-		t.Skip("role restrictions exist only in the Go agent")
-	}
-}
-
 func TestFilesAsAdmin(t *testing.T) {
 	t.Parallel()
 	f := startFiles(t)
@@ -226,7 +220,6 @@ func TestAdminFollowsSymlinks(t *testing.T) {
 }
 
 func TestRestrictedRolesInsideSitesFolder(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startFiles(t)
 	const role = "operator"
@@ -248,7 +241,6 @@ func TestRestrictedRolesInsideSitesFolder(t *testing.T) {
 }
 
 func TestRestrictedRolesCannotLeaveSitesFolder(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startFiles(t)
 	must(t, os.MkdirAll(filepath.Join(f.root, "var/www-private"), 0o755))
@@ -291,7 +283,6 @@ func (f filesystem) checkOperatorBlocked(t *testing.T, directory, want string) {
 }
 
 func TestRestrictedRolesCannotEscapeThroughSymlinks(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startFiles(t)
 	f.symlink(t, filepath.Join(f.root, "etc"), "var/www/absolute")
@@ -318,7 +309,6 @@ func TestRestrictedRolesCannotEscapeThroughSymlinks(t *testing.T) {
 }
 
 func TestCopyIntoItselfThroughSymlink(t *testing.T) {
-	skipOnNode(t)
 	t.Parallel()
 	f := startFiles(t)
 	f.symlink(t, filepath.Join("site", "sub"), "var/www/shortcut")

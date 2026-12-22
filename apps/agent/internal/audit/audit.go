@@ -1,5 +1,4 @@
-// Package audit scrive il registro delle operazioni, una riga JSON ciascuna,
-// nello stesso formato dell'agent Node.
+// Package audit scrive il registro delle operazioni, una riga JSON ciascuna.
 package audit
 
 import (

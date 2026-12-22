@@ -1,12 +1,13 @@
 # Nyra
 
-Pannello di gestione server (stile Plesk / AAPanel) scritto interamente in Node/TypeScript, con un system agent separato e privilegiato che comunica con il sistema operativo.
+Pannello di gestione server (stile Plesk / AAPanel) scritto in TypeScript, con un system agent in Go, separato e privilegiato, che comunica con il sistema operativo.
 
 ## Stack
 
 - **Frontend**: React Router v8 (framework mode, SSR)
 - **API server**: Fastify
-- **Validazione / tipi**: Zod, condiviso tra server e agent tramite `fastify-type-provider-zod`
+- **System agent**: Go (1.27.5 o successivo)
+- **Validazione / tipi**: Zod nel server; l'agent usa il JSON Schema generato dagli stessi schemi
 - **Persistenza**: SQLite + Drizzle ORM
 - **Job queue**: in-process, per operazioni lunghe (install pacchetti, backup, rinnovo certificati)
 - **Package manager**: pnpm (workspaces)
@@ -19,7 +20,7 @@ nyra/
 ├── apps/
 │   ├── web/               # Frontend React Router (SSR)
 │   ├── server/             # Fastify API — NON privilegiato
-│   └── agent/               # System agent — privilegiato, parla con l'OS
+│   └── agent/               # System agent in Go — privilegiato, parla con l'OS
 ├── packages/
 │   └── protocol/            # Schemi Zod condivisi (Operation, Request, Response)
 ├── package.json              # root, con script pnpm --filter
@@ -46,28 +47,26 @@ Responsabilità:
 
 ### `apps/agent`
 
-Processo separato, gira con privilegi elevati (root o capability specifiche su Unix, servizio con account privilegiato su Windows Server). È l'unico componente autorizzato a toccare il sistema operativo.
+Processo separato scritto in Go, gira con privilegi elevati (root o capability specifiche su Unix, servizio con account privilegiato su Windows Server). È l'unico componente autorizzato a toccare il sistema operativo.
 
 Responsabilità:
 - Ascolta su `/run/nyra/agent.sock` (permessi `0660`, owner `root:nyra`) su Unix, sulla named pipe `\\.\pipe\nyra-agent` su Windows
-- Riceve richieste framed (`[4 byte length][JSON payload]`) e le valida con lo schema `Operation` di `@nyra/protocol`
+- Riceve richieste framed (`[4 byte length][JSON payload]`) e le valida con il JSON Schema generato da `@nyra/protocol`
 - **Non esegue mai comandi arbitrari**: ogni operazione è un caso esplicito e tipato (es. `service.restart`, `user.create`, `firewall.rule.add`), mai un campo `command: string` passato a una shell
-- Usa `execFile` (mai `exec`) per invocare i binari di sistema (`systemctl`, `useradd`, ecc.), evitando shell injection
+- Usa `os/exec` con argomenti separati (mai una shell) per invocare i binari di sistema (`systemctl`, `useradd`, ecc.), evitando shell injection
 - Scrive l'audit log in autonomia (non si fida di log scritti dal server) — timestamp, operazione, esito, identità dell'utente che ha originato la richiesta
-- Supporta risposte in streaming (chunk) per operazioni lunghe, propagate dal server al frontend via WebSocket
+- Verifica anche il ruolo minimo richiesto da ogni operazione
+- Esegue le operazioni lunghe come job in background, di cui il pannello legge stato e log
 
-#### Layer di compatibilità OS (`src/adapters/`)
+#### Compatibilità tra sistemi operativi
 
-L'agent non invoca mai binari di sistema direttamente: ogni operazione passa da un **Agent Adapter**, l'interfaccia tipata (`agent-adapter.ts`) che fa da confine tra il protocollo e l'OS. La factory `createAgentAdapter()` seleziona l'implementazione in base a `process.platform`:
+Le differenze tra piattaforme stanno in file separati, scelti in compilazione: `*_unix.go` (`systemctl`, Unix socket) e `*_windows.go` (PowerShell, named pipe). Il gestore pacchetti è apt su Linux, Homebrew su macOS e simulato su Windows.
 
-- `unix-adapter.ts` — Linux/Unix: `systemctl`, `useradd`, ecc.
-- `windows-adapter.ts` — Windows Server: PowerShell (`Restart-Service`), `netsh`, ecc.
-
-Aggiungere il supporto a una nuova operazione significa dichiararla in `@nyra/protocol`, aggiungere il metodo all'interfaccia `AgentAdapter` e implementarlo (o marcarlo `not implemented`) in ogni adapter.
+Permessi, comandi e istruzioni per aggiungere un'operazione sono in [apps/agent/README.md](apps/agent/README.md).
 
 ### `packages/protocol`
 
-Package condiviso (`@nyra/protocol`) importato sia da `server` che da `agent`. Contiene:
+Package `@nyra/protocol`, importato da `server`. L'agent ne usa lo schema generato con `pnpm --filter @nyra/protocol schema`, da rieseguire dopo ogni modifica. Contiene:
 - `Operation`: discriminated union Zod di tutte le operazioni che l'agent sa eseguire, con payload tipati e validati (regex su username, range su porte, enum su protocolli, ecc.)
 - `Request` / `Response` / `StreamChunk`: tipi dei messaggi scambiati sul socket
 
@@ -75,7 +74,7 @@ Ogni nuova capability dell'agent deve essere dichiarata esplicitamente qui prima
 
 ## Comunicazione server ↔ agent
 
-- **Trasporto**: Unix socket locale (`/run/nyra/agent.sock`) su Unix, named pipe (`\\.\pipe\nyra-agent`) su Windows — stessa API `net` di Node, nessuna porta di rete esposta. Il path è centralizzato in `@nyra/protocol` (`defaultSocketPath()`, override con `NYRA_AGENT_SOCKET_PATH`)
+- **Trasporto**: Unix socket locale (`/run/nyra/agent.sock`) su Unix, named pipe (`\\.\pipe\nyra-agent`) su Windows, nessuna porta di rete esposta. Il path è centralizzato in `@nyra/protocol` (`defaultSocketPath()`) e replicato nell'agent (`internal/transport`), override con `NYRA_AGENT_SOCKET_PATH`
 - **Framing**: length-prefixed (4 byte big-endian + payload JSON), per gestire payload multilinea/binari e multiplexare più richieste concorrenti sulla stessa connessione tramite `id` di correlazione
 - **Sicurezza**: privilege separation netta — se il server viene compromesso, l'attaccante ottiene solo accesso al socket (operazioni whitelisted e validate), non una shell root
 
@@ -83,7 +82,7 @@ Ogni nuova capability dell'agent deve essere dichiarata esplicitamente qui prima
 
 1. **Privilege separation**: server non privilegiato, agent privilegiato, comunicazione solo tramite protocollo tipato
 2. **Whitelist esplicita**: l'agent esegue solo operazioni dichiarate nello schema `Operation`, mai comandi liberi
-3. **No shell injection**: uso sistematico di `execFile` con argomenti separati, mai interpolazione di stringhe in una shell
+3. **No shell injection**: comandi sempre lanciati con argomenti separati, mai interpolazione di stringhe in una shell
 4. **Audit log lato agent**: la fonte di verità sulle operazioni eseguite è l'agent stesso, non il server
 5. **Identità propagata**: ogni richiesta all'agent porta con sé l'identità dell'utente autenticato che l'ha originata, per un audit log accurato
 

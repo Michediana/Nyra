@@ -1,5 +1,5 @@
-// System agent privilegiato di Nyra, versione Go. Sostituirà apps/agent quando
-// tutte le operazioni saranno portate.
+// System agent privilegiato di Nyra: l'unico componente che tocca il sistema
+// operativo.
 package main
 
 import (
