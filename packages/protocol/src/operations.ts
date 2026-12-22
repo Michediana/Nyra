@@ -11,7 +11,7 @@ import {
 import { SiteDomain, SiteLetsencryptEmail, SiteSettings } from "./sites.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
- * singolo frame fs.read / fs.write: il framing ha MAX_FRAME_LENGTH = 8 MiB e
+ * singolo frame fs.read / fs.write: il framing ha un massimo di 8 MiB e
  * base64 gonfia di 4/3. File più grandi richiederanno il supporto streaming. */
 export const MAX_FS_FILE_BYTES = 5 * 1024 * 1024;
 

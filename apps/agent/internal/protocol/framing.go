@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-// MaxFrameLength deve restare allineato a MAX_FRAME_LENGTH in framing.ts.
+// MaxFrameLength deve restare allineato a maxFrameLength in internal/agentclient del server.
 const MaxFrameLength = 8 * 1024 * 1024
 
 // ReadFrame legge un frame [4 byte big-endian][payload]. Restituisce io.EOF

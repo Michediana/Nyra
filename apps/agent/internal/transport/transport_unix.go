@@ -14,7 +14,7 @@ import (
 	"syscall"
 )
 
-// DefaultPath replica defaultSocketPath() di @nyra/protocol, compreso
+// DefaultPath è replicato in internal/agentclient del server, compreso
 // l'ordine delle variabili usato da os.tmpdir() di Node.
 func DefaultPath() string {
 	if path := os.Getenv("NYRA_AGENT_SOCKET_PATH"); path != "" {

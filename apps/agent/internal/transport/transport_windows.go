@@ -7,7 +7,7 @@ import (
 	"github.com/Microsoft/go-winio"
 )
 
-// DefaultPath replica defaultSocketPath() di @nyra/protocol.
+// DefaultPath è replicato in internal/agentclient del server.
 func DefaultPath() string {
 	if path := os.Getenv("NYRA_AGENT_SOCKET_PATH"); path != "" {
 		return path
