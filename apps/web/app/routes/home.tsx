@@ -40,27 +40,19 @@ type SystemMetrics = {
   }>;
 };
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const serverUrl = process.env.NYRA_SERVER_URL ?? "http://localhost:4000";
-  let serverStatus = "unreachable";
+export async function clientLoader() {
+  let serverOnline = false;
   let metrics: SystemMetrics | null = null;
   try {
-    const response = await fetch(`${serverUrl}/health`);
-    const data = (await response.json()) as { status: string };
-    serverStatus = data.status;
-  } catch {
-    // resta "unreachable"
-  }
-  try {
-    const response = await apiFetch(request, "/api/system/metrics");
+    const response = await apiFetch("/api/system/metrics");
+    serverOnline = response.status < 500;
     if (response.ok) {
       metrics = (await response.json()) as SystemMetrics;
     }
   } catch {
-    // resta null, la dashboard mostra i dati come non disponibili
+    // server irraggiungibile: la dashboard mostra i dati come non disponibili
   }
-
-  return { serverUrl, serverStatus, metrics };
+  return { serverOnline, metrics };
 }
 
 function formatUptime(seconds: number): string {
@@ -123,8 +115,7 @@ const CLICKABLE_CARD =
 const CARD_BUTTON = "cursor-pointer outline-none after:absolute after:inset-0";
 
 export default function Home({ loaderData }: Route.ComponentProps) {
-  const { serverUrl, serverStatus, metrics } = loaderData;
-  const serverOk = serverStatus === "ok";
+  const { serverOnline, metrics } = loaderData;
   const revalidator = useRevalidator();
   const [processSort, setProcessSort] = useState<"cpuPercent" | "memoryBytes" | null>(null);
 
@@ -269,11 +260,11 @@ export default function Home({ loaderData }: Route.ComponentProps) {
               <CardTitle className="flex items-center gap-2">
                 <ActivityIcon className="size-4" />
                 Server API
-                <Badge variant={serverOk ? "secondary" : "destructive"} className="ml-auto">
-                  {serverOk ? "online" : "offline"}
+                <Badge variant={serverOnline ? "secondary" : "destructive"} className="ml-auto">
+                  {serverOnline ? "online" : "offline"}
                 </Badge>
               </CardTitle>
-              <CardDescription>{serverUrl}</CardDescription>
+              <CardDescription>API e interfaccia, senza privilegi</CardDescription>
             </CardHeader>
           </Card>
           <Card>
@@ -285,7 +276,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                   SQLite
                 </Badge>
               </CardTitle>
-              <CardDescription>Drizzle ORM, migrazioni applicate</CardDescription>
+              <CardDescription>Utenti e sessioni</CardDescription>
             </CardHeader>
           </Card>
           <Card>
@@ -294,7 +285,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                 <HardDriveIcon className="size-4" />
                 System agent
                 <Badge variant="outline" className="ml-auto">
-                  socket unix
+                  socket locale
                 </Badge>
               </CardTitle>
               <CardDescription>Operazioni privilegiate via @nyra/protocol</CardDescription>

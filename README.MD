@@ -1,15 +1,17 @@
 # Nyra
 
-Pannello di gestione server (stile Plesk / AAPanel) scritto in TypeScript, con un system agent in Go, separato e privilegiato, che comunica con il sistema operativo.
+Pannello di gestione server (stile Plesk / AAPanel): interfaccia in React, server e system agent in Go. L'agent è separato e privilegiato, ed è l'unico a modificare il sistema operativo.
+
+In produzione girano solo due processi Go, circa 30 MB in totale. Node serve soltanto per sviluppare e compilare l'interfaccia.
 
 ## Stack
 
-- **Frontend**: React Router v8 (framework mode, SSR)
-- **API server**: Fastify
-- **System agent**: Go (1.27.5 o successivo)
-- **Validazione / tipi**: Zod nel server; l'agent usa il JSON Schema generato dagli stessi schemi
-- **Persistenza**: SQLite + Drizzle ORM
-- **Job queue**: in-process, per operazioni lunghe (install pacchetti, backup, rinnovo certificati)
+- **Frontend**: React Router v8 (framework mode, SPA)
+- **API server**: Go (1.27.5 o successivo), `net/http`; serve anche la webapp
+- **System agent**: Go
+- **Validazione**: l'agent usa il JSON Schema generato dagli schemi Zod di `@nyra/protocol`
+- **Persistenza**: SQLite (driver in puro Go, senza compilatore C)
+- **Job queue**: nell'agent, per operazioni lunghe (install pacchetti, rinnovo certificati)
 - **Package manager**: pnpm (workspaces)
 - **Comunicazione server ↔ agent**: Unix socket, protocollo custom length-prefixed
 
@@ -18,8 +20,8 @@ Pannello di gestione server (stile Plesk / AAPanel) scritto in TypeScript, con u
 ```
 nyra/
 ├── apps/
-│   ├── web/               # Frontend React Router (SSR)
-│   ├── server/             # Fastify API — NON privilegiato
+│   ├── web/               # Frontend React Router (SPA)
+│   ├── server/             # API e webapp, in Go — NON privilegiato
 │   └── agent/               # System agent in Go — privilegiato, parla con l'OS
 ├── packages/
 │   └── protocol/            # Schemi Zod condivisi (Operation, Request, Response)
@@ -30,20 +32,34 @@ nyra/
 
 ### `apps/web`
 
-Frontend in React Router v8, framework mode (loader/action, SSR). Consuma le API REST esposte da `apps/server` e si collega via WebSocket per aggiornamenti in tempo reale (log streaming, stato risorse, progress di operazioni lunghe).
+SPA in React Router v8, framework mode (`clientLoader`/`clientAction`). La build produce solo file statici, che `apps/server` serve insieme alle API. In sviluppo la serve Vite, che inoltra `/api` al server (indirizzo diverso con `NYRA_SERVER_URL`).
 
 ### `apps/server`
 
-Cuore applicativo di Nyra. Gira come **utente non privilegiato**, appartenente al gruppo `nyra` (necessario solo per scrivere sul socket dell'agent, nient'altro).
+Scritto in Go. Gira come **utente non privilegiato**, appartenente al gruppo `nyra` (necessario solo per scrivere sul socket dell'agent, nient'altro).
 
 Responsabilità:
-- Espone le API REST e WebSocket verso `apps/web`
-- Valida ogni input con Zod (schemi condivisi da `@nyra/protocol` dove applicabile)
-- Gestisce autenticazione, sessioni, ruoli
-- Legge/scrive su SQLite tramite Drizzle (utenti, configurazioni, cronologia log)
-- Gestisce la job queue per operazioni asincrone
-- Inoltra le operazioni che richiedono privilegi di sistema all'agent, tramite Unix socket
-- **Non esegue mai comandi di sistema direttamente** — ogni azione privilegiata passa dall'agent
+- Serve la webapp, le API REST e il WebSocket del terminale, tutto sulla stessa porta
+- Gestisce autenticazione, 2FA, sessioni e ruoli, su SQLite
+- Legge metriche e processi della macchina
+- Inoltra all'agent le operazioni che richiedono privilegi: le route stanno in `agentRoutes` (`internal/api/agent.go`), ognuna con il ruolo minimo e i campi ammessi. I valori li valida l'agent
+- **Non esegue mai comandi privilegiati** — ogni azione di questo tipo passa dall'agent. Il terminale, riservato agli admin, apre una shell con l'utenza del server
+
+| Variabile | Predefinito | |
+|---|---|---|
+| `PORT` | `4000` | |
+| `NYRA_HOST` | `0.0.0.0` | `127.0.0.1` dietro un reverse proxy |
+| `NYRA_DB_PATH` | `./data/nyra.db` | |
+| `NYRA_WEB_DIR` | `../web/build/client` | cartella della webapp compilata |
+| `NYRA_AGENT_SOCKET_PATH` | come l'agent | |
+
+Un reverse proxy sulla stessa macchina deve inoltrare i WebSocket e questi header, usati per il controllo dell'origine, i limiti per client e il cookie `Secure`:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
 
 ### `apps/agent`
 
@@ -66,7 +82,7 @@ Permessi, comandi e istruzioni per aggiungere un'operazione sono in [apps/agent/
 
 ### `packages/protocol`
 
-Package `@nyra/protocol`, importato da `server`. L'agent ne usa lo schema generato con `pnpm --filter @nyra/protocol schema`, da rieseguire dopo ogni modifica. Contiene:
+Package `@nyra/protocol`, usato solo in sviluppo: `pnpm --filter @nyra/protocol schema` genera lo schema per l'agent e il catalogo delle app per agent e server. Va rieseguito dopo ogni modifica. Contiene:
 - `Operation`: discriminated union Zod di tutte le operazioni che l'agent sa eseguire, con payload tipati e validati (regex su username, range su porte, enum su protocolli, ecc.)
 - `Request` / `Response` / `StreamChunk`: tipi dei messaggi scambiati sul socket
 
@@ -74,7 +90,7 @@ Ogni nuova capability dell'agent deve essere dichiarata esplicitamente qui prima
 
 ## Comunicazione server ↔ agent
 
-- **Trasporto**: Unix socket locale (`/run/nyra/agent.sock`) su Unix, named pipe (`\\.\pipe\nyra-agent`) su Windows, nessuna porta di rete esposta. Il path è centralizzato in `@nyra/protocol` (`defaultSocketPath()`) e replicato nell'agent (`internal/transport`), override con `NYRA_AGENT_SOCKET_PATH`
+- **Trasporto**: Unix socket locale (`/run/nyra/agent.sock`) su Unix, named pipe (`\\.\pipe\nyra-agent`) su Windows, nessuna porta di rete esposta. Il path predefinito è definito nell'agent (`internal/transport`) e replicato nel server (`internal/agentclient`), override con `NYRA_AGENT_SOCKET_PATH`
 - **Framing**: length-prefixed (4 byte big-endian + payload JSON), per gestire payload multilinea/binari e multiplexare più richieste concorrenti sulla stessa connessione tramite `id` di correlazione
 - **Sicurezza**: privilege separation netta — se il server viene compromesso, l'attaccante ottiene solo accesso al socket (operazioni whitelisted e validate), non una shell root
 
@@ -104,5 +120,5 @@ Ogni nuova capability dell'agent deve essere dichiarata esplicitamente qui prima
 Setup iniziale del monorepo in corso. Prossimi step:
 - [x] Completare scaffold dei quattro package (`web`, `server`, `agent`, `protocol`)
 - [x] Definire `tsconfig.base.json` condiviso
-- [x] Primo schema Drizzle (utenti, sessioni, audit log)
+- [x] Primo schema del database (utenti, sessioni, audit log)
 - [x] Prima operazione end-to-end su `Operation` (es. `service.restart`) per validare il flusso client → server → agent → OS

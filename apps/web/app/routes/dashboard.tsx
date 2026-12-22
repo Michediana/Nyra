@@ -1,4 +1,4 @@
-import { Outlet, redirect, useLocation } from "react-router";
+import { Link, Outlet, redirect, useLocation } from "react-router";
 import { AppSidebar } from "~/components/app-sidebar";
 import {
   Breadcrumb,
@@ -26,8 +26,8 @@ const pageTitles: Record<string, string> = {
   "/terminal": "Terminale",
 };
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const user = await getCurrentUser(request);
+export async function clientLoader() {
+  const user = await getCurrentUser();
   if (!user) {
     return redirect("/login");
   }
@@ -53,7 +53,9 @@ export default function DashboardLayout({ loaderData }: Route.ComponentProps) {
             <Breadcrumb>
               <BreadcrumbList>
                 <BreadcrumbItem className="hidden md:block">
-                  <BreadcrumbLink href="/">Nyra</BreadcrumbLink>
+                  <BreadcrumbLink asChild>
+                    <Link to="/">Nyra</Link>
+                  </BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator className="hidden md:block" />
                 <BreadcrumbItem>

@@ -72,8 +72,8 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
-import { apiFetch } from "~/lib/api";
-import type { loader as dashboardLoader } from "./dashboard";
+import { apiFetch, toBase64 } from "~/lib/api";
+import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/files";
 
 type FileEntry = {
@@ -101,12 +101,10 @@ function entryPath(path: string, name: string): string {
   return path === "/" ? `/${name}` : `${path}/${name}`;
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
+export async function clientLoader({ request }: Route.ClientLoaderArgs) {
   const url = new URL(request.url);
   const path = normalizePath(url.searchParams.get("path"));
-  const response = await apiFetch(
-    request,
-    `/api/files/list?path=${encodeURIComponent(path)}`,
+  const response = await apiFetch(`/api/files/list?path=${encodeURIComponent(path)}`,
   );
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -128,7 +126,7 @@ function jsonPost(body: unknown): RequestInit {
   };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
   const intent = formData.get("intent");
   const path = normalizePath(
@@ -140,30 +138,28 @@ export async function action({ request }: Route.ActionArgs) {
     case "mkdir": {
       const name = String(formData.get("name") ?? "").trim();
       if (!name) return { error: "il nome della cartella è obbligatorio" };
-      response = await apiFetch(request, "/api/files/mkdir", jsonPost({ path, name }));
+      response = await apiFetch("/api/files/mkdir", jsonPost({ path, name }));
       break;
     }
     case "rename": {
       const target = String(formData.get("target") ?? "");
       const newName = String(formData.get("newName") ?? "").trim();
       if (!newName) return { error: "il nuovo nome è obbligatorio" };
-      response = await apiFetch(
-        request,
-        "/api/files/rename",
+      response = await apiFetch("/api/files/rename",
         jsonPost({ path: target, newName }),
       );
       break;
     }
     case "delete": {
       const target = String(formData.get("target") ?? "");
-      response = await apiFetch(request, "/api/files/delete", jsonPost({ path: target }));
+      response = await apiFetch("/api/files/delete", jsonPost({ path: target }));
       break;
     }
     case "bulk-delete": {
       const targets = JSON.parse(String(formData.get("targets") ?? "[]")) as string[];
       const errors: string[] = [];
       for (const target of targets) {
-        const res = await apiFetch(request, "/api/files/delete", jsonPost({ path: target }));
+        const res = await apiFetch("/api/files/delete", jsonPost({ path: target }));
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null;
           errors.push(`${target.split("/").at(-1)}: ${body?.error ?? `HTTP ${res.status}`}`);
@@ -179,9 +175,7 @@ export async function action({ request }: Route.ActionArgs) {
       const sources = JSON.parse(String(formData.get("sources") ?? "[]")) as string[];
       const errors: string[] = [];
       for (const source of sources) {
-        const res = await apiFetch(
-          request,
-          endpoint,
+        const res = await apiFetch(endpoint,
           jsonPost({ source, destinationDir: path }),
         );
         if (!res.ok) {
@@ -201,10 +195,8 @@ export async function action({ request }: Route.ActionArgs) {
       if (file.size > MAX_UPLOAD_BYTES) {
         return { error: `il file supera il limite di ${MAX_UPLOAD_BYTES / 1024} KB` };
       }
-      const contentBase64 = Buffer.from(await file.arrayBuffer()).toString("base64");
-      response = await apiFetch(
-        request,
-        "/api/files/upload",
+      const contentBase64 = await toBase64(file);
+      response = await apiFetch("/api/files/upload",
         jsonPost({ path, name: file.name, contentBase64 }),
       );
       break;
@@ -255,12 +247,12 @@ export default function Files({ loaderData }: Route.ComponentProps) {
   const role = dashboardData?.user.role;
   const canWrite = role === "admin" || role === "operator";
 
-  const mkdirFetcher = useFetcher<typeof action>();
-  const renameFetcher = useFetcher<typeof action>();
-  const deleteFetcher = useFetcher<typeof action>();
-  const uploadFetcher = useFetcher<typeof action>();
-  const bulkDeleteFetcher = useFetcher<typeof action>();
-  const pasteFetcher = useFetcher<typeof action>();
+  const mkdirFetcher = useFetcher<typeof clientAction>();
+  const renameFetcher = useFetcher<typeof clientAction>();
+  const deleteFetcher = useFetcher<typeof clientAction>();
+  const uploadFetcher = useFetcher<typeof clientAction>();
+  const bulkDeleteFetcher = useFetcher<typeof clientAction>();
+  const pasteFetcher = useFetcher<typeof clientAction>();
 
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<FileEntry | null>(null);
@@ -603,12 +595,7 @@ export default function Files({ loaderData }: Route.ComponentProps) {
                       formatSize(entry.size)
                     )}
                   </TableCell>
-                  {/* toLocaleString differisce tra Node (SSR) e browser: il
-                      mismatch di idratazione qui è atteso e innocuo */}
-                  <TableCell
-                    suppressHydrationWarning
-                    className="hidden text-muted-foreground lg:table-cell"
-                  >
+                  <TableCell className="hidden text-muted-foreground lg:table-cell">
                     {formatDate(entry.modifiedAt)}
                   </TableCell>
                   <TableCell>
@@ -624,7 +611,7 @@ export default function Files({ loaderData }: Route.ComponentProps) {
                           {entry.type === "file" ? (
                             <DropdownMenuItem asChild>
                               <a
-                                href={`/files/download?path=${encodeURIComponent(
+                                href={`/api/files/download?path=${encodeURIComponent(
                                   entryPath(path, entry.name),
                                 )}`}
                                 download={entry.name}

@@ -36,7 +36,7 @@ type HubImage = {
 
 const compactNumber = new Intl.NumberFormat("it", { notation: "compact" });
 
-/** Dialog di ricerca sul Docker Hub: interroga la resource route
+/** Dialog di ricerca sul Docker Hub: interroga la route
  * /docker/hub-search (debounced); scegliendo un risultato carica i tag
  * disponibili da /docker/hub-tags, selezionabili accanto al pulsante di pull. */
 export function DockerHubSearchDialog({

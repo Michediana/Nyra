@@ -61,7 +61,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import { apiFetch } from "~/lib/api";
-import type { loader as dashboardLoader } from "./dashboard";
+import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/webserver";
 
 // Tipi speculari a @nyra/protocol (sites.ts): duplicati qui per non
@@ -115,8 +115,8 @@ const DOMAIN_PATTERN =
 const SELECT_CLASS =
   "border-input h-9 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30";
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await apiFetch(request, "/api/sites");
+export async function clientLoader() {
+  const response = await apiFetch("/api/sites");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {
@@ -134,14 +134,14 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { ...data, error: null };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
   const intent = formData.get("intent");
   const domain = String(formData.get("domain") ?? "").trim();
   if (!domain) return { error: "il dominio è obbligatorio" };
 
   const post = async (path: string, body: unknown) => {
-    const response = await apiFetch(request, path, {
+    const response = await apiFetch(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -223,10 +223,10 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
   const canOperate = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
 
-  const saveFetcher = useFetcher<typeof action>();
-  const toggleFetcher = useFetcher<typeof action>();
-  const deleteFetcher = useFetcher<typeof action>();
-  const sslFetcher = useFetcher<typeof action>();
+  const saveFetcher = useFetcher<typeof clientAction>();
+  const toggleFetcher = useFetcher<typeof clientAction>();
+  const deleteFetcher = useFetcher<typeof clientAction>();
+  const sslFetcher = useFetcher<typeof clientAction>();
   const revalidator = useRevalidator();
 
   // editor: null = chiuso, "new" = nuovo sito, altrimenti il sito da modificare
@@ -788,7 +788,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
         onOpenChange={setJobDialogOpen}
         jobId={jobId}
         title={jobTitle}
-        pollPath="/webserver/job"
+        pollPath="/api/sites/job"
         onSettled={() => revalidator.revalidate()}
       />
 

@@ -1,39 +1,12 @@
 {
   "name": "@nyra/server",
   "version": "0.0.1",
-  "description": "API server Fastify, non privilegiato — inoltra le operazioni di sistema all'agent",
+  "description": "API server in Go, non privilegiato: serve la webapp e inoltra le operazioni di sistema all'agent",
   "private": true,
-  "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit",
-    "db:generate": "drizzle-kit generate",
-    "postinstall": "node scripts/fix-node-pty-perms.mjs"
-  },
-  "dependencies": {
-    "@fastify/cookie": "^11.0.2",
-    "@fastify/rate-limit": "^11.1.0",
-    "@fastify/session": "^11.1.1",
-    "@fastify/websocket": "^11.3.0",
-    "@node-rs/argon2": "^2.0.2",
-    "@nyra/protocol": "workspace:*",
-    "better-sqlite3": "^12.11.1",
-    "drizzle-orm": "^0.45.2",
-    "fastify": "^5.5.0",
-    "fastify-type-provider-zod": "^7.0.0",
-    "node-pty": "^1.1.0",
-    "otplib": "^13.4.1",
-    "qrcode": "^1.5.4",
-    "zod": "^4.4.3"
-  },
-  "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^25.9.4",
-    "@types/qrcode": "^1.5.6",
-    "drizzle-kit": "^0.31.10",
-    "tsx": "^4.22.4",
-    "typescript": "^5.9.3"
+    "dev": "go run .",
+    "build": "go build -trimpath -ldflags \"-s -w\" -o dist/ .",
+    "test": "go test ./...",
+    "typecheck": "go vet ./..."
   }
 }

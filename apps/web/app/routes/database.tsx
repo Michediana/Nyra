@@ -56,8 +56,8 @@ const OBJECT_LABELS: Record<DbEngine, string> = {
   mongodb: "Collezioni",
 };
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await apiFetch(request, "/api/db/instances");
+export async function clientLoader() {
+  const response = await apiFetch("/api/db/instances");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {

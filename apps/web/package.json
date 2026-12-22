@@ -1,20 +1,18 @@
 {
   "name": "@nyra/web",
   "version": "0.0.1",
-  "description": "Frontend React Router v8 (framework mode, SSR)",
+  "description": "Frontend React Router v8 (SPA), servito come file statici da apps/server",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "react-router dev",
-    "build": "react-router build",
-    "start": "react-router-serve ./build/server/index.js",
+    "build": "react-router build && node scripts/compress.mjs",
     "typecheck": "react-router typegen && tsc"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.9",
     "@monaco-editor/react": "^4.7.0",
     "@react-router/node": "^8.1.0",
-    "@react-router/serve": "^8.1.0",
     "@tailwindcss/vite": "^4.3.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",

@@ -1,18 +1,19 @@
-const SERVER_URL = process.env.NYRA_SERVER_URL ?? "http://localhost:4000";
-
-export function apiFetch(request: Request, path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers);
-  const cookie = request.headers.get("cookie");
-  if (cookie) {
-    headers.set("cookie", cookie);
-  }
-  return fetch(`${SERVER_URL}${path}`, { ...init, headers });
+/** Chiamata alle API di Nyra: stessa origine, il cookie di sessione lo aggiunge il browser. */
+export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(path, init);
 }
 
-export function forwardSetCookie(response: Response, headers: Headers): void {
-  for (const setCookie of response.headers.getSetCookie()) {
-    headers.append("set-cookie", setCookie);
-  }
+/** Codifica in base64 senza passare da stringhe intermedie. */
+export function toBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = reader.result as string; // data:<tipo>;base64,<contenuto>
+      resolve(url.slice(url.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 }
 
 export type CurrentUser = {
@@ -22,8 +23,8 @@ export type CurrentUser = {
   totpEnabled: boolean;
 };
 
-export async function getCurrentUser(request: Request): Promise<CurrentUser | null> {
-  const response = await apiFetch(request, "/api/auth/me");
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  const response = await apiFetch("/api/auth/me");
   if (!response.ok) {
     return null;
   }

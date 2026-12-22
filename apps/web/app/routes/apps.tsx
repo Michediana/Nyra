@@ -45,7 +45,7 @@ import {
 } from "~/components/ui/empty";
 import { apiFetch } from "~/lib/api";
 import { cn } from "~/lib/utils";
-import type { loader as dashboardLoader } from "./dashboard";
+import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/apps";
 
 // Tipi speculari a @nyra/protocol (catalog.ts): duplicati qui per non
@@ -127,8 +127,8 @@ const ACTION_TITLES: Record<PkgAction, string> = {
   remove: "Rimozione",
 };
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await apiFetch(request, "/api/apps");
+export async function clientLoader() {
+  const response = await apiFetch("/api/apps");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {
@@ -148,7 +148,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { ...data, error: null };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
   const intent = formData.get("intent");
   const appId = String(formData.get("appId") ?? "");
@@ -156,7 +156,7 @@ export async function action({ request }: Route.ActionArgs) {
   switch (intent) {
     case "apply": {
       const pkgAction = String(formData.get("pkgAction") ?? "") as PkgAction;
-      const response = await apiFetch(request, "/api/apps/apply", {
+      const response = await apiFetch("/api/apps/apply", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ appId, action: pkgAction }),
@@ -170,7 +170,7 @@ export async function action({ request }: Route.ActionArgs) {
       return { ok: true as const, jobId: body.jobId, error: null };
     }
     case "restart": {
-      const response = await apiFetch(request, "/api/apps/service-restart", {
+      const response = await apiFetch("/api/apps/service-restart", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ appId }),
@@ -215,8 +215,8 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
   const isAdmin = role === "admin";
   const canRestart = role === "admin" || role === "operator";
 
-  const applyFetcher = useFetcher<typeof action>();
-  const restartFetcher = useFetcher<typeof action>();
+  const applyFetcher = useFetcher<typeof clientAction>();
+  const restartFetcher = useFetcher<typeof clientAction>();
   const revalidator = useRevalidator();
 
   const [job, setJob] = useState<PkgJob | null>(null);
@@ -247,7 +247,7 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
     let cancelled = false;
     const poll = async () => {
       try {
-        const response = await fetch(`/apps/job?id=${encodeURIComponent(jobId)}`);
+        const response = await fetch(`/api/apps/job/${encodeURIComponent(jobId)}`);
         if (!response.ok || cancelled) return;
         const next = (await response.json()) as PkgJob;
         if (cancelled || !next?.id) return;

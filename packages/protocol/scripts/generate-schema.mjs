@@ -1,5 +1,5 @@
-/* Genera i file che l'agent Go prende da @nyra/protocol: lo schema delle
- * richieste e il catalogo delle applicazioni.
+/* Genera i file che agent e server Go prendono da @nyra/protocol: lo schema
+ * delle richieste e il catalogo delle applicazioni.
  *
  *   node scripts/generate-schema.mjs          scrive i file
  *   node scripts/generate-schema.mjs --check  fallisce se non sono aggiornati
@@ -12,21 +12,23 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { AgentRequest, APP_CATALOG } from "../dist/index.js";
 
-const root = new URL("../../../apps/agent/internal/", import.meta.url);
+const root = new URL("../../../apps/", import.meta.url);
 
 const files = {
   // io: "input" = la forma che arriva sul socket, prima dei .default()
-  "protocol/agent-request.schema.json": z.toJSONSchema(AgentRequest, {
+  "agent/internal/protocol/agent-request.schema.json": z.toJSONSchema(AgentRequest, {
     io: "input",
     target: "draft-2020-12",
   }),
-  "packages/catalog.json": APP_CATALOG.map(({ id, name, family, category, serviceName }) => ({
+  "agent/internal/packages/catalog.json": APP_CATALOG.map(({ id, name, family, category, serviceName }) => ({
     id,
     name,
     family,
     category,
     serviceName,
   })),
+  // con le descrizioni mostrate dalla UI
+  "server/internal/api/catalog.json": APP_CATALOG,
 };
 
 const check = process.argv.includes("--check");

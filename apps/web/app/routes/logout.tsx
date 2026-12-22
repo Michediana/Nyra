@@ -1,14 +1,11 @@
 import { redirect } from "react-router";
-import { apiFetch, forwardSetCookie } from "~/lib/api";
-import type { Route } from "./+types/logout";
+import { apiFetch } from "~/lib/api";
 
-export async function loader() {
+export async function clientLoader() {
   return redirect("/");
 }
 
-export async function action({ request }: Route.ActionArgs) {
-  const response = await apiFetch(request, "/api/auth/logout", { method: "POST" });
-  const headers = new Headers();
-  forwardSetCookie(response, headers);
-  return redirect("/login", { headers });
+export async function clientAction() {
+  await apiFetch("/api/auth/logout", { method: "POST" });
+  return redirect("/login");
 }

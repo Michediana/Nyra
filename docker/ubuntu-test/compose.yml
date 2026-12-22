@@ -7,7 +7,7 @@
 #   → http://localhost:5173
 #
 # Il repo è montato dal Mac, ma i node_modules vivono in volumi dedicati:
-# i binari nativi (better-sqlite3, esbuild, node-pty) di macOS non sono
+# i binari nativi (es. esbuild) di macOS non sono
 # compatibili con Linux e viceversa.
 services:
   nyra:
@@ -27,7 +27,6 @@ services:
       - ../..:/workspace
       - root_modules:/workspace/node_modules
       - web_modules:/workspace/apps/web/node_modules
-      - server_modules:/workspace/apps/server/node_modules
       - go_cache:/root/go
       - protocol_modules:/workspace/packages/protocol/node_modules
       - state:/var/lib/nyra
@@ -43,7 +42,6 @@ services:
 volumes:
   root_modules:
   web_modules:
-  server_modules:
   go_cache:
   protocol_modules:
   state:

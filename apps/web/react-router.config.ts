@@ -1,5 +1,6 @@
 import type { Config } from "@react-router/dev/config";
 
 export default {
-  ssr: true,
+  // SPA: la build produce solo file statici, serviti dal server Go
+  ssr: false,
 } satisfies Config;

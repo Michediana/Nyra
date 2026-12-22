@@ -1,17 +1,17 @@
 import { redirect } from "react-router";
 import { ServerIcon } from "lucide-react";
 import { LoginForm } from "~/components/login-form";
-import { apiFetch, forwardSetCookie, getCurrentUser } from "~/lib/api";
+import { apiFetch, getCurrentUser } from "~/lib/api";
 import type { Route } from "./+types/login";
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const statusResponse = await apiFetch(request, "/api/setup/status");
+export async function clientLoader() {
+  const statusResponse = await apiFetch("/api/setup/status");
   const { needsSetup } = (await statusResponse.json()) as { needsSetup: boolean };
   if (needsSetup) {
     return redirect("/setup");
   }
 
-  const user = await getCurrentUser(request);
+  const user = await getCurrentUser();
   if (user) {
     return redirect("/");
   }
@@ -19,11 +19,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   return null;
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
   const totpCode = formData.get("totpCode");
 
-  const response = await apiFetch(request, "/api/auth/login", {
+  const response = await apiFetch("/api/auth/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -38,9 +38,7 @@ export async function action({ request }: Route.ActionArgs) {
     return { error: data.error ?? "Errore imprevisto", totpRequired: data.totpRequired ?? false };
   }
 
-  const headers = new Headers();
-  forwardSetCookie(response, headers);
-  return redirect("/", { headers });
+  return redirect("/");
 }
 
 export default function Login({ actionData }: Route.ComponentProps) {

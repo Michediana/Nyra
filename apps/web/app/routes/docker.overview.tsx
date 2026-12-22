@@ -51,9 +51,9 @@ type DockerInfo = {
 };
 
 /** Ogni sorgente è indipendente: se una fallisce le altre restano visibili. */
-async function fetchJson<T>(request: Request, path: string): Promise<T | null> {
+async function fetchJson<T>(path: string): Promise<T | null> {
   try {
-    const response = await apiFetch(request, path);
+    const response = await apiFetch(path);
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {
@@ -61,15 +61,15 @@ async function fetchJson<T>(request: Request, path: string): Promise<T | null> {
   }
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
+export async function clientLoader() {
   const [info, containers, images, networks, volumes, compose, stats] = await Promise.all([
-    fetchJson<DockerInfo>(request, "/api/docker"),
-    fetchJson<{ containers: DockerContainer[] }>(request, "/api/docker/containers"),
-    fetchJson<{ images: unknown[] }>(request, "/api/docker/images"),
-    fetchJson<{ networks: unknown[] }>(request, "/api/docker/networks"),
-    fetchJson<{ volumes: unknown[] }>(request, "/api/docker/volumes"),
-    fetchJson<{ projects: unknown[] }>(request, "/api/docker/compose"),
-    fetchJson<{ stats: DockerContainerStats[] }>(request, "/api/docker/stats"),
+    fetchJson<DockerInfo>("/api/docker"),
+    fetchJson<{ containers: DockerContainer[] }>("/api/docker/containers"),
+    fetchJson<{ images: unknown[] }>("/api/docker/images"),
+    fetchJson<{ networks: unknown[] }>("/api/docker/networks"),
+    fetchJson<{ volumes: unknown[] }>("/api/docker/volumes"),
+    fetchJson<{ projects: unknown[] }>("/api/docker/compose"),
+    fetchJson<{ stats: DockerContainerStats[] }>("/api/docker/stats"),
   ]);
 
   return {

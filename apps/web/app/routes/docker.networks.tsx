@@ -39,7 +39,7 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { apiFetch } from "~/lib/api";
-import type { loader as dashboardLoader } from "./dashboard";
+import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/docker.networks";
 
 type DockerNetwork = {
@@ -50,8 +50,8 @@ type DockerNetwork = {
   builtin: boolean;
 };
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await apiFetch(request, "/api/docker/networks");
+export async function clientLoader() {
+  const response = await apiFetch("/api/docker/networks");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {
@@ -63,7 +63,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { networks, error: null };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
   const intent = formData.get("intent");
   const name = String(formData.get("name") ?? "").trim();
@@ -71,7 +71,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   const endpoint =
     intent === "create" ? "/api/docker/networks/create" : "/api/docker/networks/remove";
-  const response = await apiFetch(request, endpoint, {
+  const response = await apiFetch(endpoint, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name }),
@@ -91,8 +91,8 @@ export default function DockerNetworks({ loaderData }: Route.ComponentProps) {
   const canCreate = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
 
-  const createFetcher = useFetcher<typeof action>();
-  const removeFetcher = useFetcher<typeof action>();
+  const createFetcher = useFetcher<typeof clientAction>();
+  const removeFetcher = useFetcher<typeof clientAction>();
   const revalidator = useRevalidator();
 
   const [createOpen, setCreateOpen] = useState(false);

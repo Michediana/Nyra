@@ -59,7 +59,7 @@ import {
 import { Textarea } from "~/components/ui/textarea";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import { apiFetch } from "~/lib/api";
-import type { loader as dashboardLoader } from "./dashboard";
+import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/docker.compose";
 
 type ComposeProject = {
@@ -75,8 +75,8 @@ const COMPOSE_TEMPLATE = `services:
     restart: unless-stopped
 `;
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await apiFetch(request, "/api/docker/compose");
+export async function clientLoader() {
+  const response = await apiFetch("/api/docker/compose");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {
@@ -88,7 +88,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { projects, error: null };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
   const intent = formData.get("intent");
   const name = String(formData.get("name") ?? "").trim();
@@ -98,7 +98,7 @@ export async function action({ request }: Route.ActionArgs) {
     case "write": {
       const content = String(formData.get("content") ?? "");
       if (!content.trim()) return { error: "il file compose non può essere vuoto" };
-      const response = await apiFetch(request, "/api/docker/compose/file", {
+      const response = await apiFetch("/api/docker/compose/file", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name, content }),
@@ -110,7 +110,7 @@ export async function action({ request }: Route.ActionArgs) {
       return { ok: true as const, saved: name, error: null };
     }
     case "delete": {
-      const response = await apiFetch(request, "/api/docker/compose/delete", {
+      const response = await apiFetch("/api/docker/compose/delete", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name }),
@@ -123,7 +123,7 @@ export async function action({ request }: Route.ActionArgs) {
     }
     case "compose-action": {
       const composeAction = String(formData.get("action") ?? "");
-      const response = await apiFetch(request, "/api/docker/compose/action", {
+      const response = await apiFetch("/api/docker/compose/action", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name, action: composeAction }),
@@ -154,9 +154,9 @@ export default function DockerCompose({ loaderData }: Route.ComponentProps) {
   const canOperate = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
 
-  const writeFetcher = useFetcher<typeof action>();
-  const deleteFetcher = useFetcher<typeof action>();
-  const composeActionFetcher = useFetcher<typeof action>();
+  const writeFetcher = useFetcher<typeof clientAction>();
+  const deleteFetcher = useFetcher<typeof clientAction>();
+  const composeActionFetcher = useFetcher<typeof clientAction>();
   const revalidator = useRevalidator();
 
   // editor: null = chiuso, "" = nuovo progetto, altrimenti progetto esistente
@@ -180,7 +180,7 @@ export default function DockerCompose({ loaderData }: Route.ComponentProps) {
     setEditorLoading(true);
     setEditorContent("");
     try {
-      const response = await fetch(`/docker/compose-file?name=${encodeURIComponent(name)}`);
+      const response = await fetch(`/api/docker/compose/file?name=${encodeURIComponent(name)}`);
       const body = (await response.json()) as { content?: string; error?: string };
       setEditorContent(
         response.ok ? (body.content ?? "") : `# errore: ${body.error ?? response.status}`,
@@ -425,7 +425,7 @@ export default function DockerCompose({ loaderData }: Route.ComponentProps) {
         onOpenChange={setJobDialogOpen}
         jobId={jobId}
         title={jobTitle}
-        pollPath="/docker/job"
+        pollPath="/api/docker/job"
         onSettled={() => revalidator.revalidate()}
       />
 

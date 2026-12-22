@@ -7,8 +7,8 @@ export function meta() {
   return [{ title: "Terminale — Nyra" }];
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const user = await getCurrentUser(request);
+export async function clientLoader() {
+  const user = await getCurrentUser();
   if (!user) {
     return redirect("/login");
   }

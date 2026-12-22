@@ -11,9 +11,9 @@ export default defineConfig({
     // raggiungibile dall'host: NYRA_DEV_HOST=1 fa ascoltare vite su 0.0.0.0.
     host: process.env.NYRA_DEV_HOST === "1" ? true : undefined,
     proxy: {
-      // In dev il WebSocket del terminale va inoltrato al server Fastify;
-      // in produzione ci pensa il reverse proxy (nginx) davanti all'app.
-      "/api/terminal": {
+      // In produzione API e webapp stanno sullo stesso server Go; in dev la
+      // webapp la serve vite, che inoltra le API (WebSocket del terminale incluso).
+      "/api": {
         target: process.env.NYRA_SERVER_URL ?? "http://localhost:4000",
         ws: true,
       },

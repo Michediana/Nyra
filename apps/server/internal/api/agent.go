@@ -1,0 +1,188 @@
+package api
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"nyra/server/internal/agentclient"
+)
+
+// agentRoute inoltra una richiesta HTTP a un'operazione dell'agent. I valori
+// li valida l'agent, con lo schema di @nyra/protocol: qui si decide solo quali
+// campi passano.
+type agentRoute struct {
+	role      string
+	operation string
+	fields    []string // dal corpo JSON per i POST, dall'URL per i GET
+	result    bool     // false: risponde {"ok":true} al posto del risultato
+	bodyLimit int64
+}
+
+var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "proxyTarget", "ssl"}
+
+var agentRoutes = map[string]agentRoute{
+	"POST /api/system/service-restart": {role: "operator", operation: "service.restart", fields: []string{"service"}},
+
+	"GET /api/files/list":    {role: "viewer", operation: "fs.list", fields: []string{"path"}, result: true},
+	"POST /api/files/mkdir":  {role: "operator", operation: "fs.mkdir", fields: []string{"path", "name"}},
+	"POST /api/files/rename": {role: "operator", operation: "fs.rename", fields: []string{"path", "newName"}},
+	"POST /api/files/delete": {role: "operator", operation: "fs.delete", fields: []string{"path"}},
+	"POST /api/files/copy":   {role: "operator", operation: "fs.copy", fields: []string{"source", "destinationDir"}},
+	"POST /api/files/move":   {role: "operator", operation: "fs.move", fields: []string{"source", "destinationDir"}},
+	"POST /api/files/upload": {role: "operator", operation: "fs.write", fields: []string{"path", "name", "contentBase64"}, bodyLimit: 8 << 20},
+
+	"POST /api/apps/apply":           {role: "admin", operation: "pkg.apply", fields: []string{"appId", "action"}, result: true},
+	"GET /api/apps/job/{jobId}":      {role: "viewer", operation: "pkg.job", fields: []string{"jobId"}, result: true},
+	"POST /api/apps/service-restart": {role: "operator", operation: "pkg.service.restart", fields: []string{"appId"}},
+
+	"GET /api/db/instances": {role: "viewer", operation: "db.instances", result: true},
+
+	"GET /api/docker":                    {role: "viewer", operation: "docker.info", result: true},
+	"GET /api/docker/stats":              {role: "viewer", operation: "docker.stats", result: true},
+	"GET /api/docker/job/{jobId}":        {role: "viewer", operation: "docker.job", fields: []string{"jobId"}, result: true},
+	"GET /api/docker/containers":         {role: "viewer", operation: "docker.container.list", result: true},
+	"GET /api/docker/containers/logs":    {role: "viewer", operation: "docker.container.logs", fields: []string{"id", "tail"}, result: true},
+	"POST /api/docker/containers/action": {role: "operator", operation: "docker.container.action", fields: []string{"id", "action"}}, // "remove" solo admin: lo verifica l'agent
+	"GET /api/docker/images":             {role: "viewer", operation: "docker.image.list", result: true},
+	"POST /api/docker/images/pull":       {role: "operator", operation: "docker.image.pull", fields: []string{"reference"}, result: true},
+	"POST /api/docker/images/remove":     {role: "admin", operation: "docker.image.remove", fields: []string{"reference"}},
+	"GET /api/docker/networks":           {role: "viewer", operation: "docker.network.list", result: true},
+	"POST /api/docker/networks/create":   {role: "operator", operation: "docker.network.create", fields: []string{"name"}},
+	"POST /api/docker/networks/remove":   {role: "admin", operation: "docker.network.remove", fields: []string{"name"}},
+	"GET /api/docker/volumes":            {role: "viewer", operation: "docker.volume.list", result: true},
+	"POST /api/docker/volumes/create":    {role: "operator", operation: "docker.volume.create", fields: []string{"name"}},
+	"POST /api/docker/volumes/remove":    {role: "admin", operation: "docker.volume.remove", fields: []string{"name"}},
+	"GET /api/docker/compose":            {role: "viewer", operation: "docker.compose.list", result: true},
+	"GET /api/docker/compose/file":       {role: "operator", operation: "docker.compose.read", fields: []string{"name"}, result: true}, // contiene spesso password
+	"POST /api/docker/compose/file":      {role: "admin", operation: "docker.compose.write", fields: []string{"name", "content"}},
+	"POST /api/docker/compose/delete":    {role: "admin", operation: "docker.compose.delete", fields: []string{"name"}},
+	"POST /api/docker/compose/action":    {role: "operator", operation: "docker.compose.action", fields: []string{"name", "action"}, result: true},
+
+	"GET /api/sites":             {role: "viewer", operation: "site.list", result: true},
+	"GET /api/sites/job/{jobId}": {role: "viewer", operation: "site.job", fields: []string{"jobId"}, result: true},
+	"POST /api/sites/create":     {role: "admin", operation: "site.create", fields: siteFields, result: true},
+	"POST /api/sites/update":     {role: "admin", operation: "site.update", fields: siteFields, result: true},
+	"POST /api/sites/toggle":     {role: "operator", operation: "site.toggle", fields: []string{"domain", "enabled"}, result: true},
+	"POST /api/sites/ssl-issue":  {role: "admin", operation: "site.ssl.issue", fields: []string{"domain", "email"}, result: true},
+	"POST /api/sites/delete":     {role: "admin", operation: "site.delete", fields: []string{"domain"}, result: true},
+}
+
+func (s *server) forward(route agentRoute) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		payload := map[string]any{}
+		if r.Method == http.MethodPost {
+			body, ok := readObject(w, r, max(route.bodyLimit, defaultBodyLimit))
+			if !ok {
+				return
+			}
+			for _, field := range route.fields {
+				if value, ok := body[field]; ok {
+					payload[field] = value
+				}
+			}
+		} else {
+			query := r.URL.Query()
+			for _, field := range route.fields {
+				if value := r.PathValue(field); value != "" {
+					payload[field] = value
+				} else if query.Has(field) {
+					payload[field] = query.Get(field)
+				}
+			}
+			// l'unico parametro numerico negli URL
+			if tail, ok := payload["tail"].(string); ok {
+				lines, err := strconv.Atoi(tail)
+				if err != nil {
+					fail(w, http.StatusBadRequest, "tail deve essere un numero")
+					return
+				}
+				payload["tail"] = lines
+			}
+		}
+
+		result, ok := s.runOperation(w, r, route.operation, payload)
+		if !ok {
+			return
+		}
+		if route.result {
+			reply(w, result)
+		} else {
+			reply(w, map[string]bool{"ok": true})
+		}
+	}
+}
+
+// runOperation, se fallisce, ha già inviato la risposta di errore.
+func (s *server) runOperation(w http.ResponseWriter, r *http.Request, operation string, payload map[string]any) (json.RawMessage, bool) {
+	user := currentUser(r)
+	result, err := agentclient.Send(r.Context(),
+		agentclient.Identity{UserID: user.ID, Username: user.Username, Role: user.Role}, operation, payload)
+	if err == nil {
+		return result, true
+	}
+	var refused *agentclient.OperationError
+	switch {
+	case errors.As(err, &refused) && refused.Invalid:
+		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+		fail(w, http.StatusBadRequest, "dati non validi")
+	case errors.As(err, &refused):
+		message := refused.Message
+		if message == "" {
+			message = "operation failed"
+		}
+		fail(w, http.StatusBadRequest, message)
+	case errors.Is(err, agentclient.ErrTooLarge):
+		fail(w, http.StatusRequestEntityTooLarge, err.Error())
+	case r.Context().Err() != nil: // il browser ha annullato la richiesta
+	default:
+		log.Printf("%s %s: agent: %v", r.Method, r.URL.Path, err)
+		fail(w, http.StatusBadGateway, "il system agent non risponde")
+	}
+	return nil, false
+}
+
+// Generato da catalog.ts: `pnpm --filter @nyra/protocol schema`.
+//
+//go:embed catalog.json
+var catalog []byte
+
+func (s *server) apps(w http.ResponseWriter, r *http.Request) {
+	result, ok := s.runOperation(w, r, "pkg.status", map[string]any{})
+	if !ok {
+		return
+	}
+	var status map[string]json.RawMessage
+	if err := json.Unmarshal(result, &status); err != nil {
+		internalError(w, r, err)
+		return
+	}
+	status["catalog"] = catalog
+	reply(w, status)
+}
+
+func (s *server) download(w http.ResponseWriter, r *http.Request) {
+	result, ok := s.runOperation(w, r, "fs.read", map[string]any{"path": r.URL.Query().Get("path")})
+	if !ok {
+		return
+	}
+	var file struct {
+		Name    string `json:"name"`
+		Content []byte `json:"contentBase64"`
+	}
+	if err := json.Unmarshal(result, &file); err != nil {
+		internalError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", strconv.Itoa(len(file.Content)))
+	w.Header().Set("Content-Disposition",
+		"attachment; filename*=UTF-8''"+strings.ReplaceAll(url.QueryEscape(file.Name), "+", "%20"))
+	w.Write(file.Content)
+}

@@ -38,6 +38,16 @@ export default function App() {
   );
 }
 
+/** Mostrato mentre si scarica il codice e si leggono i primi dati. */
+export function HydrateFallback() {
+  return (
+    <div role="status" className="flex min-h-svh items-center justify-center">
+      <span className="size-6 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
+      <span className="sr-only">Caricamento…</span>
+    </div>
+  );
+}
+
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   let message = "Oops!";
   let details = "Si è verificato un errore inatteso.";

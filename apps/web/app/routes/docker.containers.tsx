@@ -53,7 +53,7 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { apiFetch } from "~/lib/api";
-import type { loader as dashboardLoader } from "./dashboard";
+import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/docker.containers";
 
 type DockerContainer = {
@@ -66,8 +66,8 @@ type DockerContainer = {
   createdAt: string;
 };
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await apiFetch(request, "/api/docker/containers");
+export async function clientLoader() {
+  const response = await apiFetch("/api/docker/containers");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {
@@ -79,11 +79,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { containers, error: null };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
   const id = String(formData.get("id") ?? "");
   const containerAction = String(formData.get("action") ?? "");
-  const response = await apiFetch(request, "/api/docker/containers/action", {
+  const response = await apiFetch("/api/docker/containers/action", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ id, action: containerAction }),
@@ -120,7 +120,7 @@ export default function DockerContainers({ loaderData }: Route.ComponentProps) {
   const canOperate = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
 
-  const actionFetcher = useFetcher<typeof action>();
+  const actionFetcher = useFetcher<typeof clientAction>();
   const revalidator = useRevalidator();
 
   const [removeTarget, setRemoveTarget] = useState<DockerContainer | null>(null);
@@ -143,7 +143,7 @@ export default function DockerContainers({ loaderData }: Route.ComponentProps) {
     void (async () => {
       try {
         const response = await fetch(
-          `/docker/logs?id=${encodeURIComponent(logsTarget.id)}&tail=500`,
+          `/api/docker/containers/logs?id=${encodeURIComponent(logsTarget.id)}&tail=500`,
         );
         const body = (await response.json()) as { logs?: string; error?: string };
         if (!cancelled) {

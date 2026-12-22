@@ -1,12 +1,12 @@
-import { redirect } from "react-router";
+import { Form, redirect } from "react-router";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { apiFetch, forwardSetCookie } from "~/lib/api";
+import { apiFetch } from "~/lib/api";
 import type { Route } from "./+types/setup";
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await apiFetch(request, "/api/setup/status");
+export async function clientLoader() {
+  const response = await apiFetch("/api/setup/status");
   const { needsSetup } = (await response.json()) as { needsSetup: boolean };
   if (!needsSetup) {
     return redirect("/login");
@@ -14,9 +14,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   return null;
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
-  const response = await apiFetch(request, "/api/setup", {
+  const response = await apiFetch("/api/setup", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -30,15 +30,13 @@ export async function action({ request }: Route.ActionArgs) {
     return { error: data.error ?? "Errore imprevisto" };
   }
 
-  const headers = new Headers();
-  forwardSetCookie(response, headers);
-  return redirect("/", { headers });
+  return redirect("/");
 }
 
 export default function Setup({ actionData }: Route.ComponentProps) {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-4">
-      <form method="post" className="flex w-full max-w-sm flex-col gap-4">
+      <Form method="post" className="flex w-full max-w-sm flex-col gap-4">
         <h1 className="text-2xl font-semibold">Crea il primo account admin</h1>
         {actionData?.error && <p className="text-sm text-destructive">{actionData.error}</p>}
         <div className="flex flex-col gap-1.5">
@@ -57,7 +55,7 @@ export default function Setup({ actionData }: Route.ComponentProps) {
           />
         </div>
         <Button type="submit">Crea admin</Button>
-      </form>
+      </Form>
     </main>
   );
 }

@@ -30,7 +30,7 @@ import {
 import { DockerHubSearchDialog } from "~/components/docker-hub-search-dialog";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import { apiFetch } from "~/lib/api";
-import type { loader as dashboardLoader } from "./dashboard";
+import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/docker.images";
 
 type DockerImage = {
@@ -41,8 +41,8 @@ type DockerImage = {
   createdSince: string;
 };
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await apiFetch(request, "/api/docker/images");
+export async function clientLoader() {
+  const response = await apiFetch("/api/docker/images");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {
@@ -54,7 +54,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { images, error: null };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function clientAction({ request }: Route.ClientActionArgs) {
   const formData = await request.formData();
   const intent = formData.get("intent");
 
@@ -62,7 +62,7 @@ export async function action({ request }: Route.ActionArgs) {
     case "pull": {
       const reference = String(formData.get("reference") ?? "").trim();
       if (!reference) return { error: "indica un'immagine (es. nginx:latest)" };
-      const response = await apiFetch(request, "/api/docker/images/pull", {
+      const response = await apiFetch("/api/docker/images/pull", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ reference }),
@@ -77,7 +77,7 @@ export async function action({ request }: Route.ActionArgs) {
     }
     case "remove": {
       const reference = String(formData.get("reference") ?? "");
-      const response = await apiFetch(request, "/api/docker/images/remove", {
+      const response = await apiFetch("/api/docker/images/remove", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ reference }),
@@ -106,8 +106,8 @@ export default function DockerImages({ loaderData }: Route.ComponentProps) {
   const canPull = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
 
-  const pullFetcher = useFetcher<typeof action>();
-  const removeFetcher = useFetcher<typeof action>();
+  const pullFetcher = useFetcher<typeof clientAction>();
+  const removeFetcher = useFetcher<typeof clientAction>();
   const revalidator = useRevalidator();
 
   const [pullJobId, setPullJobId] = useState<string | null>(null);
@@ -233,7 +233,7 @@ export default function DockerImages({ loaderData }: Route.ComponentProps) {
         onOpenChange={setJobDialogOpen}
         jobId={pullJobId}
         title={pullJobTitle}
-        pollPath="/docker/job"
+        pollPath="/api/docker/job"
         onSettled={() => revalidator.revalidate()}
       />
 

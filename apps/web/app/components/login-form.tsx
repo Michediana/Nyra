@@ -1,3 +1,4 @@
+import { Form } from "react-router";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import {
@@ -32,7 +33,7 @@ export function LoginForm({
           <CardDescription>Accedi al pannello di gestione</CardDescription>
         </CardHeader>
         <CardContent>
-          <form method="post">
+          <Form method="post">
             <FieldGroup>
               <Field data-invalid={error ? true : undefined}>
                 <FieldLabel htmlFor="username">Username</FieldLabel>
@@ -74,7 +75,7 @@ export function LoginForm({
                 <Button type="submit">Accedi</Button>
               </Field>
             </FieldGroup>
-          </form>
+          </Form>
         </CardContent>
       </Card>
     </div>

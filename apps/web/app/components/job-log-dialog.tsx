@@ -18,7 +18,7 @@ type JobLike = {
 };
 
 /** Dialog riusabile per i job asincroni dell'agent (pull di immagini, compose,
- * pacchetti): fa polling di una resource route e mostra il log in tempo reale. */
+ * pacchetti): interroga periodicamente le API e mostra il log in tempo reale. */
 export function JobLogDialog({
   open,
   onOpenChange,
@@ -31,7 +31,7 @@ export function JobLogDialog({
   onOpenChange: (open: boolean) => void;
   jobId: string | null;
   title: string;
-  /** Resource route interrogata con ?id=<jobId> (es. "/docker/job"). */
+  /** Endpoint a cui si aggiunge /<jobId> (es. "/api/docker/job"). */
   pollPath: string;
   /** Invocata una volta quando il job esce dallo stato running. */
   onSettled?: () => void;
@@ -53,7 +53,7 @@ export function JobLogDialog({
     let cancelled = false;
     const poll = async () => {
       try {
-        const response = await fetch(`${pollPath}?id=${encodeURIComponent(jobId)}`);
+        const response = await fetch(`${pollPath}/${encodeURIComponent(jobId)}`);
         if (!response.ok || cancelled) return;
         const next = (await response.json()) as JobLike;
         if (cancelled || !next?.id) return;

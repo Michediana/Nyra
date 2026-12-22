@@ -30,7 +30,7 @@ export function WebTerminal() {
     let disposed = false;
     let cleanup = () => {};
 
-    // xterm tocca window all'import: va caricato solo lato client.
+    // caricato solo quando serve: pesa sul bundle
     void (async () => {
       const [{ Terminal }, { FitAddon }] = await Promise.all([
         import("@xterm/xterm"),

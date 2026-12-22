@@ -83,7 +83,7 @@ export function ProcessesDialog({
     const poll = async () => {
       if (!document.hidden) {
         try {
-          const response = await fetch("/system/processes", { signal: controller.signal });
+          const response = await fetch("/api/system/processes", { signal: controller.signal });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const body = (await response.json()) as { processes: ProcessInfo[] };
           if (controller.signal.aborted) return;

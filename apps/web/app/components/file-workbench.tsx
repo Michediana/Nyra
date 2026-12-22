@@ -17,8 +17,8 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from "~/components/ui/sidebar";
-import type { action as contentAction } from "~/routes/files.content";
-import type { loader as filesLoader } from "~/routes/files";
+import type { clientAction as contentAction } from "~/routes/files.content";
+import type { clientLoader as filesLoader } from "~/routes/files";
 
 export type WorkbenchFile = { path: string; name: string };
 
@@ -34,7 +34,7 @@ export function fileKind(name: string): "image" | "text" {
 }
 
 function downloadUrl(path: string): string {
-  return `/files/download?path=${encodeURIComponent(path)}`;
+  return `/api/files/download?path=${encodeURIComponent(path)}`;
 }
 
 function entryPath(dir: string, name: string): string {

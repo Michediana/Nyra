@@ -1,6 +1,5 @@
-// Modulo solo-client (importato dinamicamente da un useEffect): monaco-editor
-// riferisce `self` al momento dell'import e romperebbe l'SSR. Bundle locale
-// invece del loader CDN di @monaco-editor/react: il pannello deve funzionare
+// Importato dinamicamente: monaco-editor è grande e serve solo all'editor (e la
+// build esegue root.tsx in Node, dove `self` non esiste). Bundle locale invece del loader CDN di @monaco-editor/react: il pannello deve funzionare
 // anche su server senza accesso a internet.
 import * as monaco from "monaco-editor";
 import { loader } from "@monaco-editor/react";
