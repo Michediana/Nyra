@@ -113,7 +113,7 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 			if err := os.MkdirAll(p.etc(), 0o755); err != nil {
 				return err
 			}
-			for _, dir := range []string{p.data(), p.logs()} {
+			for dir, owner := range map[string]string{p.data(): p.user(), p.logs(): logsOwner(app, p)} {
 				// l'utente dell'app deve poter attraversare le cartelle superiori
 				if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 					return err
@@ -121,7 +121,7 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 				if err := os.Mkdir(dir, 0o750); err != nil && !errors.Is(err, fs.ErrExist) {
 					return err
 				}
-				if err := own(dir, p.user()); err != nil {
+				if err := own(dir, owner); err != nil {
 					return err
 				}
 			}
@@ -161,6 +161,9 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 				logLine(fmt.Sprintf("porta %d", port))
 			}
 			if err := system.WriteAtomic(p.unit(), []byte(app.unit(p)), 0o644); err != nil {
+				return err
+			}
+			if err := rotateLogs(app, p); err != nil {
 				return err
 			}
 			if err := execute(logLine, "", "systemctl", "daemon-reload"); err != nil {
@@ -268,6 +271,9 @@ func uninstall(p paths) error {
 	if err := os.Remove(p.unit()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	if err := os.Remove(logrotateFile(p)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	system.Exec(nil, "systemctl", "daemon-reload")
 	system.Exec(nil, "systemctl", "reset-failed", p.service())
 	return os.RemoveAll(p.server())
@@ -362,12 +368,15 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 					return err
 				}
 			}
-			return dropSetuid(partial)
+			return nil
 		}),
 		step("installo le librerie di sistema necessarie", func(logLine func(string)) error {
 			return libraries(app, debs, partial, logLine)
 		}),
 		step("attivo il programma", func(func(string)) error {
+			if err := dropSetuid(partial); err != nil {
+				return err
+			}
 			if err := os.RemoveAll(p.release(version)); err != nil {
 				return err
 			}
@@ -424,11 +433,42 @@ var dependency = regexp.MustCompile(`^\s*(lib[a-z0-9.+-]+)`)
 // libraries installa con apt le librerie richieste dai pacchetti estratti: a
 // differenza del programma, restano aggiornate insieme al sistema.
 func libraries(app *recipe, debs, root string, logLine func(string)) error {
+	// un repository di terzi rotto non deve bloccare l'installazione
+	if err := execute(logLine, "", "apt-get", "update"); err != nil {
+		logLine("aggiornamento degli elenchi non riuscito: proseguo con quelli presenti")
+	}
+	if len(app.extra) > 0 {
+		dir := filepath.Join(debs, "extra")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return err
+		}
+		download := command{"apt-get", "-o", "APT::Sandbox::User=root", "download"}
+		if err := execute(logLine, dir, append(download, app.extra...)...); err != nil {
+			return err
+		}
+		packages, err := filepath.Glob(filepath.Join(dir, "*.deb"))
+		if err != nil {
+			return err
+		}
+		for _, file := range packages {
+			if err := execute(logLine, "", "dpkg-deb", "-x", file, root); err != nil {
+				return err
+			}
+		}
+	}
 	files, err := filepath.Glob(filepath.Join(debs, "*.deb"))
 	if err != nil {
 		return err
 	}
+	others, err := filepath.Glob(filepath.Join(debs, "extra", "*.deb"))
+	if err != nil {
+		return err
+	}
+	files = append(files, others...)
 	names := slices.Clone(app.system)
+	if !app.rotatesLogs {
+		names = append(names, "logrotate")
+	}
 	for _, file := range files {
 		stdout, stderr, err := system.Exec(nil, "dpkg-deb", "-f", file, "Pre-Depends", "Depends")
 		if err != nil {
@@ -447,10 +487,6 @@ func libraries(app *recipe, debs, root string, logLine func(string)) error {
 		}
 	}
 	slices.Sort(names)
-	// un repository di terzi rotto non deve bloccare l'installazione
-	if err := execute(logLine, "", "apt-get", "update"); err != nil {
-		logLine("aggiornamento degli elenchi non riuscito: proseguo con quelli presenti")
-	}
 	install := command{"apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y", "--no-install-recommends"}
 	if err := execute(logLine, "", append(install, names...)...); err != nil {
 		return err

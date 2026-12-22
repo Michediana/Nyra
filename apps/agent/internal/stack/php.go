@@ -2,7 +2,6 @@ package stack
 
 import (
 	_ "embed"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,8 +29,9 @@ func sury(project, distro string) source {
 	return source{url: "https://packages.sury.org/" + project, component: "main", key: suryDebianKey}
 }
 
+// Niente apcu: la sua memoria è condivisa tra tutti i siti della stessa versione.
 const phpPackages = "common|cli|fpm|opcache|readline|json|mysql|pgsql|sqlite3|curl|gd|intl|mbstring|xml|zip|" +
-	"bcmath|soap|bz2|gmp|ldap|redis|igbinary|apcu"
+	"bcmath|soap|bz2|gmp|ldap|redis|igbinary"
 
 var php = &recipe{
 	ID: "php", Name: "PHP", Category: "php",
@@ -40,6 +40,7 @@ var php = &recipe{
 	packages: func(series string) *regexp.Regexp {
 		return regexp.MustCompile("^php" + regexp.QuoteMeta(series) + "-(" + phpPackages + ")$")
 	},
+	rootLogs: true,
 	system:   []string{"tzdata"}, // questi pacchetti leggono i fusi orari di sistema
 	binaries: []string{"usr/sbin/php-fpm*", "usr/bin/php*", "usr/lib/php/20*/*.so"},
 	versions: phpVersions,
@@ -50,50 +51,59 @@ var php = &recipe{
 			return nil, err
 		}
 		return map[string]string{
-			"php.ini": string(base) + fmt.Sprintf(`
+			"php.ini": string(base) + `
 ; --- Aggiunto da Nyra. Puoi modificare questo file: gli aggiornamenti non lo
 ; sovrascrivono. Valgono le righe più in basso.
 upload_max_filesize = 128M
 post_max_size = 128M
-error_log = %s/php.log
-session.save_path = %s/sessions
 session.gc_probability = 1
-`, p.logs(), p.data()),
+`,
 			"php-fpm.conf": fmt.Sprintf(`; Creato da Nyra. Puoi modificarlo: gli aggiornamenti non lo sovrascrivono.
+; Ogni sito ha un pool con il suo utente in sites.conf, riscritto dal pannello.
 [global]
 error_log = %s/error.log
+; un reload lascia finire le richieste in corso
+process_control_timeout = 10s
 
-[www]
+; PHP non parte senza almeno un pool: questo non lo usa nessuno
+[nyra-empty]
+user = nobody
+group = nogroup
 listen = %s
-listen.mode = 0660
-; i processi nascono quando servono: a riposo non occupano memoria
+listen.mode = 0600
 pm = ondemand
-pm.max_children = 20
-pm.process_idle_timeout = 30s
-pm.max_requests = 500
-`, p.logs(), p.socket()),
+pm.max_children = 1
+
+include = %s
+`, p.logs(), p.socket(), p.config("sites.conf")),
 		}, nil
 	},
 	prepare: func(p paths) error {
 		if err := os.MkdirAll(system.WWWRoot(), 0o755); err != nil {
 			return err
 		}
-		sessions := p.data() + "/sessions"
-		if err := os.Mkdir(sessions, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		if err := os.MkdirAll(system.SiteData(), 0o711); err != nil {
 			return err
 		}
-		return own(sessions, p.user())
+		return system.WriteAtomic(p.config("sites.conf"), nil, 0o644)
 	},
 	unit: func(p paths) string {
-		return webUnit(p, "PHP "+p.series, "notify", command{p.current() + "/usr/sbin/php-fpm" + p.series, "--nodaemonize",
-			"-c", p.config("php.ini"), "--fpm-config", p.config("php-fpm.conf")},
-			p.logs()+" "+p.data()+" "+system.WWWRoot(),
-			fmt.Sprintf("User=%[1]s\nGroup=%[1]s\nEnvironment=PHP_INI_SCAN_DIR=%[2]s\nExecReload=/bin/sh -c 'kill -USR2 $MAINPID'\n",
-				p.user(), p.current()+"/"+phpConfD))
+		return webUnit(p, "PHP "+p.series, "notify", append(phpCommand(p), "--nodaemonize"),
+			p.logs()+" "+system.SiteData()+" "+system.WWWRoot(),
+			"Environment=PHP_INI_SCAN_DIR="+phpScanDir(p)+"\nExecReload=/bin/sh -c 'kill -USR2 $MAINPID'\nProtectProc=invisible\n"+privileges+"\n")
+	},
+	test: func(p paths) command {
+		return append(command{"env", "PHP_INI_SCAN_DIR=" + phpScanDir(p)}, append(phpCommand(p), "-t")...)
 	},
 }
 
 const phpConfD = "nyra/conf.d"
+
+func phpScanDir(p paths) string { return p.current() + "/" + phpConfD }
+
+func phpCommand(p paths) command {
+	return command{p.current() + "/usr/sbin/php-fpm" + p.series, "-c", p.config("php.ini"), "--fpm-config", p.config("php-fpm.conf")}
+}
 
 var phpPriority = regexp.MustCompile(`(?m)^; priority=(\d+)`)
 
@@ -111,7 +121,9 @@ func phpExtensions(root string, p paths) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	first := "extension_dir = " + p.current() + "/usr/lib/php/" + filepath.Base(folders[0]) + "\n"
+	// la memoria di opcache è unica: validate_permission impedisce a un sito di
+	// usare la copia di uno script che non potrebbe leggere
+	first := "extension_dir = " + p.current() + "/usr/lib/php/" + filepath.Base(folders[0]) + "\nopcache.validate_permission = 1\n"
 	if err := os.WriteFile(dir+"/00-nyra.ini", []byte(first), 0o644); err != nil {
 		return err
 	}

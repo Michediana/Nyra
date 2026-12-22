@@ -35,6 +35,11 @@ func ComposeRoot() string {
 	return DataDir("NYRA_COMPOSE_ROOT", settled("panel/compose", "/var/lib/nyra/compose", "/var/lib/nyra/compose"), "compose")
 }
 
+// ACMERoot riceve le verifiche di Let's Encrypt, SiteData sessioni e file
+// temporanei dei siti: fuori dai siti, dove il loro codice non può interferire.
+func ACMERoot() string { return filepath.Join(Home(), "panel", "acme") }
+func SiteData() string { return filepath.Join(Home(), "data", "sites") }
+
 const legacySites = "/var/lib/nyra/sites"
 
 // settled: prima di /nyra i dati stavano altrove. Dove esiste marker

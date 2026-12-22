@@ -9,15 +9,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
 	"nyra/agent/internal/jobs"
 	"nyra/agent/internal/protocol"
-	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
 )
 
@@ -94,13 +91,17 @@ func Create(request *protocol.Request) (any, error) {
 	if exists(siteFile(r.Domain)) {
 		return nil, errors.New("esiste già un sito con questo dominio")
 	}
-	if err := r.checkRequirements(currentFrontend()); err != nil {
+	nginx := currentFrontend()
+	if err := r.checkRequirements(nginx); err != nil {
 		return nil, err
 	}
 	r.Root = filepath.Join(system.WWWRoot(), r.Domain)
 	r.CreatedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 
 	if err := prepareRoot(r.Domain); err != nil {
+		return nil, err
+	}
+	if err := r.isolate(nginx); err != nil {
 		return nil, err
 	}
 	link := enabledLink(dir, r.Domain)
@@ -130,15 +131,7 @@ func prepareRoot(domain string) error {
 		return err
 	}
 	defer www.Close()
-	owner := webOwner()
-	if err := www.Mkdir(domain, 0o755); err == nil {
-		// PHP deve poter scrivere nel sito (caricamenti, aggiornamenti)
-		if owner != nil {
-			if err := www.Lchown(domain, owner.uid, owner.gid); err != nil {
-				return err
-			}
-		}
-	} else if !errors.Is(err, fs.ErrExist) {
+	if err := www.Mkdir(domain, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
 	info, err := www.Stat(domain)
@@ -165,26 +158,7 @@ func prepareRoot(domain string) error {
 		return err
 	}
 	_, err = fmt.Fprintf(page, placeholder, domain, domain)
-	if owner != nil {
-		err = errors.Join(err, page.Chown(owner.uid, owner.gid))
-	}
 	return errors.Join(err, page.Close())
-}
-
-type owner struct{ uid, gid int }
-
-// webOwner è l'utente che serve i siti, nil se non esiste: nginx di sistema.
-func webOwner() *owner {
-	account, err := user.Lookup(stack.WebUser)
-	if err != nil {
-		return nil
-	}
-	uid, uidErr := strconv.Atoi(account.Uid)
-	gid, gidErr := strconv.Atoi(account.Gid)
-	if uidErr != nil || gidErr != nil {
-		return nil
-	}
-	return &owner{uid, gid}
 }
 
 const placeholder = `<!doctype html>
@@ -209,10 +183,14 @@ func Update(request *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := r.checkRequirements(currentFrontend()); err != nil {
+	nginx := currentFrontend()
+	if err := r.checkRequirements(nginx); err != nil {
 		return nil, err
 	}
-	r.Root, r.CreatedAt = previous.Root, previous.CreatedAt
+	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
+	if err := r.isolate(nginx); err != nil {
+		return nil, err
+	}
 	if r.SSL.Mode == "letsencrypt" && previous.SSL.Mode == "letsencrypt" {
 		r.SSL.CertPath, r.SSL.KeyPath = previous.SSL.CertPath, previous.SSL.KeyPath
 	}
@@ -247,6 +225,9 @@ func Toggle(request *protocol.Request) (any, error) {
 		if err := r.checkRequirements(nginx); err != nil {
 			return nil, err
 		}
+		if err := r.isolate(nginx); err != nil {
+			return nil, err
+		}
 		// rigenerato: nel frattempo nginx, porte o PHP possono essere cambiati
 		if err = r.save(); err == nil {
 			err = replaceLink(link, domain)
@@ -269,7 +250,8 @@ func Delete(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	domain := request.Operation.Payload.String("domain")
-	if readRecord(domain) == nil {
+	r := readRecord(domain)
+	if r == nil {
 		return nil, errNotFound
 	}
 	if dir := enabledDir(); dir != "" {
@@ -283,6 +265,11 @@ func Delete(request *protocol.Request) (any, error) {
 	warning, err := testAndReload()
 	if err != nil {
 		warning = err.Error() // il sito è già stato tolto
+	}
+	if r.User != "" { // sessioni e file temporanei
+		if err := os.RemoveAll(siteData(siteUser(domain))); err != nil {
+			return nil, err
+		}
 	}
 	return result(warning), nil
 }
@@ -341,8 +328,11 @@ func IssueCertificate(request *protocol.Request) (any, error) {
 		email = r.SSL.LetsencryptEmail
 	}
 
+	if err := os.MkdirAll(r.acmeRoot(currentFrontend()), 0o755); err != nil {
+		return nil, err
+	}
 	directory := letsencryptDir()
-	args := []string{"certonly", "--webroot", "--webroot-path", r.Root, "--cert-name", domain, "-d", domain}
+	args := []string{"certonly", "--webroot", "--webroot-path", r.acmeRoot(currentFrontend()), "--cert-name", domain, "-d", domain}
 	for _, alias := range r.Aliases {
 		args = append(args, "-d", alias)
 	}

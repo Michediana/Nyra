@@ -6,8 +6,8 @@ import (
 	"nyra/agent/internal/protocol"
 )
 
-// WebUser serve i siti: nginx, i web server dietro di lui e PHP condividono
-// l'utente, così i file di un sito sono leggibili da tutti e scrivibili da PHP.
+// WebUser è l'utente di nginx e OpenLiteSpeed. Può leggere i file di tutti i
+// siti, ma il codice di ogni sito gira con un utente suo (vedi il modulo sites).
 const WebUser = "nyra-www"
 
 // recipe descrive come installare un'app dai suoi pacchetti .deb ufficiali.
@@ -27,6 +27,12 @@ type recipe struct {
 	system   []string                           // altri pacchetti di sistema necessari
 	binaries []string                           // di questi si verificano le librerie; percorsi relativi, anche con *
 	versions func(distro, codename string) ([]Version, error)
+	// extra sono pacchetti della distribuzione estratti insieme al programma
+	extra []string
+	// rootLogs: il programma parte da root e apre da root i propri log
+	rootLogs bool
+	// rotatesLogs: ruota i log da sé
+	rotatesLogs bool
 	// arrange completa il programma appena estratto in root
 	arrange func(root string, p paths) error
 	// config sono i file iniziali in p.etc(), per nome

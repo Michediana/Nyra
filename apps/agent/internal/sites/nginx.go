@@ -187,10 +187,25 @@ func (r *record) backendConf(f frontend) (string, error) {
 `, r.Root), nil
 }
 
+// acmeRoot è dove certbot scrive le verifiche. Con l'nginx di Nyra è fuori dal
+// sito: certbot è root e il sito potrebbe dirottarne le scritture.
+func (r *record) acmeRoot(f frontend) string {
+	if f.managed {
+		return system.ACMERoot()
+	}
+	return r.Root
+}
+
 func (r *record) nginxConf() (string, error) {
-	backend, err := r.backendConf(currentFrontend())
+	nginx := currentFrontend()
+	backend, err := r.backendConf(nginx)
 	if err != nil {
 		return "", err
+	}
+	if nginx.managed && r.Engine == "nginx" && r.Kind != "proxy" {
+		// nginx legge i file di tutti i siti: un collegamento verso il file di
+		// un altro proprietario non va seguito
+		backend = "    disable_symlinks if_not_owner from=$document_root;\n" + backend
 	}
 	names := strings.Join(append([]string{r.Domain}, r.Aliases...), " ")
 	logs := filepath.Join(siteDir(r.Domain), "logs")
@@ -209,7 +224,7 @@ server {
 	fmt.Fprintf(&conf, `    location ^~ /.well-known/acme-challenge/ {
         root %s;
     }
-`, r.Root)
+`, r.acmeRoot(nginx))
 	if https && r.SSL.RedirectHTTP {
 		conf.WriteString(`    location / {
         return 301 https://$host$request_uri;

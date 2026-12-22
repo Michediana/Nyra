@@ -6,14 +6,17 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +170,17 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 		t.Errorf("an unknown domain got %d", status)
 	}
 
+	isolation(t, f, shell, get)
+
+	// le verifiche di Let's Encrypt, qualunque sia il server del sito
+	shell("mkdir -p /nyra/panel/acme/.well-known/acme-challenge && echo -n proof > /nyra/panel/acme/.well-known/acme-challenge/token")
+	for domain := range sites {
+		if status, body, _ := get("http://" + domain + "/.well-known/acme-challenge/token"); body != "proof" {
+			t.Errorf("%s does not answer the ACME challenge: %d %s", domain, status, body)
+		}
+	}
+	shell("rm -r /nyra/panel/acme/.well-known")
+
 	// i siti statici passano dagli stessi server
 	for _, engine := range []string{"nginx", "apache", "openlitespeed"} {
 		f.ok(t, "admin", "site.create", object{"domain": "s." + engine, "kind": "static", "engine": engine})
@@ -237,8 +251,16 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 	if got := shell("ss -Hltn | awk '{print $4}' | grep -vE '^(127\\.|\\[::1\\])' | grep -vE ':(80|443)$' || true"); got != "" {
 		t.Errorf("unexpected public ports: %s", got)
 	}
-	if got := shell("ps -eo user:20,args | grep -E 'php-fpm|apache2|lshttpd - #|nginx: worker' | grep -vE '^nyra-www|grep' || true"); got != "" {
+	if got := shell(`ps -eo user:40,args | awk '/php-fpm: pool/ && $1 != $4 && $4 != "nyra-empty" || /lshttpd - #|nginx: worker/ && $1 != "nyra-www"' | grep -v awk || true`); got != "" {
 		t.Errorf("unexpected users: %s", got)
+	}
+
+	// i log ruotano e i programmi continuano a scriverci
+	shell("for i in /etc/logrotate.d/nyra-*; do logrotate -f $i || exit 1; done")
+	get("https://a.test/after-rotation")
+	if got := shell("ls /nyra/panel/sites/a.test/logs; ls /nyra/logs/*/*.1 /nyra/logs/php/*/*.1; grep -c after-rotation /nyra/panel/sites/a.test/logs/access.log"); !strings.Contains(got, "access.log.1") ||
+		!strings.HasSuffix(got, "\n1") {
+		t.Errorf("logs were not rotated: %s", got)
 	}
 
 	for _, item := range f.ok(t, "viewer", "site.list", object{}).(object)["sites"].([]any) {
@@ -248,8 +270,111 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 		instance := item.(object)
 		f.succeed(t, "stack.remove", object{"app": instance["app"], "series": instance["series"], "deleteData": true})
 	}
-	if got := shell("find /nyra -path /nyra/www -prune -o -type f -print; ls /etc/systemd/system | grep nyra || true; pgrep -af '[p]hp-fpm|[a]pache2|[o]penlitespeed|[n]ginx' || true"); got != "" {
+	if got := shell("find /nyra -path /nyra/www -prune -o -type f -print; ls -d /etc/systemd/system/nyra* /etc/logrotate.d/nyra* /nyra/data/sites/* 2>/dev/null || true; pgrep -af '[p]hp-fpm|[a]pache2|[o]penlitespeed|[n]ginx' || true"); got != "" {
 		t.Errorf("left behind: %s", got)
+	}
+}
+
+// isolation prova ad arrivare da ogni sito ai file, alle sessioni e al PHP di
+// un altro, e controlla che il sito possa modificare ciò che si carica.
+func isolation(t *testing.T, f filesystem, shell func(string) string, get func(string) (int, string, http.Header)) {
+	t.Helper()
+	users := map[string]string{}
+	for _, item := range f.ok(t, "viewer", "site.list", object{}).(object)["sites"].([]any) {
+		users[item.(object)["domain"].(string)] = item.(object)["user"].(string)
+	}
+	socketOf := func(user string) string { return shell("ls /run/nyra-php-*/" + user + ".sock") }
+	put := func(folder, name, content string) {
+		t.Helper()
+		f.ok(t, "operator", "fs.write", object{"path": folder, "name": name, "contentBase64": base64.StdEncoding.EncodeToString([]byte(content))})
+	}
+	probe := `<?php $secret = fn($p) => str_contains((string)@file_get_contents($p), "TOPSECRET");
+@symlink("/nyra/www/VICTIM/secret.txt", __DIR__."/link.txt"); @symlink("/nyra/www/VICTIM", __DIR__."/linkdir");
+file_put_contents(__DIR__."/uploaded.txt", "changed");
+echo json_encode(["file"=>$secret("/nyra/www/VICTIM/secret.txt"), "list"=>(bool)@scandir("/nyra/www/VICTIM"),
+"write"=>(bool)@file_put_contents("/nyra/www/VICTIM/evil", "x"), "sessions"=>(bool)@scandir("/nyra/data/sites/USER/sessions"),
+"names"=>(bool)@scandir("/nyra/data/sites"), "socket"=>(bool)@stream_socket_client("unix://SOCKET"),
+"own"=>$secret(__DIR__."/secret.txt"), "linked"=>is_link(__DIR__."/link.txt"),
+"uploaded"=>file_get_contents(__DIR__."/uploaded.txt"), "tmp"=>is_writable(sys_get_temp_dir()) && str_contains(sys_get_temp_dir(), "/nyra/data/sites/")]);`
+	victims := map[string]string{"n.test": "a.test", "a.test": "n.test", "o.test": "n.test", "o2.test": "o.test"}
+	for domain := range victims {
+		put("/nyra/www/"+domain, "secret.txt", "TOPSECRET")
+	}
+	for domain, victim := range victims {
+		root := "/nyra/www/" + domain
+		code := strings.NewReplacer("VICTIM", victim, "USER", users[victim], "SOCKET", socketOf(users[victim])).Replace(probe)
+		put(root, "probe.php", code)
+		put(root, "uploaded.txt", "original")
+		f.ok(t, "operator", "fs.mkdir", object{"path": root, "name": "folder"})
+		if got := shell("stat -c %U " + root + "/uploaded.txt " + root + "/folder | sort -u"); got != users[domain] {
+			t.Errorf("%s: new files belong to %s", domain, got)
+		}
+		// copiare un symlink che esce dal sito copia il collegamento, non il file
+		shell("ln -sfn /etc/hostname " + root + "/outside")
+		f.ok(t, "operator", "fs.copy", object{"source": root + "/outside", "destinationDir": root + "/folder"})
+		if got := shell("stat -c %U " + root + "/folder/outside /etc/hostname | xargs"); got != users[domain]+" root" {
+			t.Errorf("%s: unexpected owners after copying a symlink: %s", domain, got)
+		}
+		_, body, _ := get("http://" + domain + "/probe.php")
+		if want := `{"file":false,"list":false,"write":false,"sessions":false,"names":false,"socket":false,"own":true,"linked":true,"uploaded":"changed","tmp":true}`; body != want {
+			t.Errorf("%s reaches %s:\n%s", domain, victim, body)
+		}
+		for _, path := range []string{"/link.txt", "/linkdir/secret.txt"} {
+			if status, body, _ := get("http://" + domain + path); strings.Contains(body, "TOPSECRET") {
+				t.Errorf("%s serves a file of %s through %s: %d", domain, victim, path, status)
+			}
+		}
+	}
+	// OpenLiteSpeed gira con un utente comune: un .htaccess non deve poter
+	// eseguire nulla a suo nome, né usare il PHP di un altro sito. La vittima
+	// esegue solo ciò che può leggere, quindi l'attaccante apre le sue cartelle.
+	target := users["o2.test"]
+	rules := []string{
+		"", "SetHandler fcgi:" + target, "SetHandler " + target, "AddHandler fcgi:" + target + " .inc .php", "AddHandler " + target + " .inc .php",
+		"AddType application/x-httpd-" + target + " .inc .php", "ForceType application/x-httpd-" + target,
+		"RewriteEngine On\nRewriteRule x\\. - [H=fcgi:" + target + "]", "RewriteEngine On\nRewriteRule x\\. - [H=" + target + "]",
+		"RewriteEngine On\nRewriteRule x\\. http://" + target + "/steal/x.php [P]", "RewriteEngine On\nRewriteRule x\\. fcgi://" + target + "/steal/x.php [P]",
+		"scripthandler {\n add fcgi:" + target + " inc\n}", "context / {\n type fcgi\n handler " + target + "\n}",
+		"Options +ExecCGI\nAddHandler cgi-script .cgi .inc", "Options +ExecCGI\nSetHandler cgi-script", "RewriteEngine On\nRewriteRule x\\. - [H=cgi-script]",
+		"AddType application/x-httpd-cgi .cgi .inc", "Options +Includes\nAddType text/html .shtml\nAddHandler server-parsed .shtml .html",
+		"Options +Includes\nAddOutputFilter INCLUDES .shtml .html", "AddType application/x-httpd-shtml .shtml .html", "XBitHack on",
+	}
+	files := map[string]string{"x.inc": "<?php echo 'UID='.posix_geteuid().'.';", "x.php": "<?php echo 'UID='.posix_geteuid().'.';",
+		"x.cgi": "#!/bin/sh\necho 'Content-Type: text/plain'\necho\necho UID=$(id -u).\n"}
+	for _, name := range []string{"x.shtml", "x.html"} {
+		files[name] = `[<!--#exec cmd="echo UID=$(id -u)." -->][<!--#include virtual="/secret.txt" -->]`
+	}
+	for i, rule := range rules {
+		dir := fmt.Sprintf("/nyra/www/o.test/steal%d", i)
+		must(t, os.MkdirAll(dir, 0o755))
+		must(t, os.WriteFile(dir+"/.htaccess", []byte(rule+"\n"), 0o644))
+		for name, content := range files {
+			must(t, os.WriteFile(dir+"/"+name, []byte(content), 0o755))
+		}
+	}
+	shell("chmod 755 /nyra/www/o.test; chown -R " + users["o.test"] + ": /nyra/www/o.test/steal*; systemctl reload nyra-openlitespeed; sleep 1")
+	own := "UID=" + shell("id -u "+users["o.test"]) + "."
+	if _, body, _ := get("http://o.test/steal0/x.php"); body != own {
+		t.Errorf("the attacker's own PHP does not work: %s", body)
+	}
+	for i, rule := range rules {
+		for name := range files {
+			_, body, _ := get(fmt.Sprintf("http://o.test/steal%d/%s", i, name))
+			if got := regexp.MustCompile(`UID=\d+\.`).FindString(body); got != "" && got != own {
+				t.Errorf("%q with %s runs code as another user: %s", rule, name, got)
+			}
+			if strings.Contains(body, "[TOPSECRET]") {
+				t.Logf("%q enables SSI", rule)
+			}
+		}
+	}
+	shell("chmod 750 /nyra/www/o.test")
+	// un .htaccess che passa lo script al PHP di un altro sito
+	must(t, os.MkdirAll("/nyra/www/a.test/steal", 0o755))
+	must(t, os.WriteFile("/nyra/www/a.test/steal/.htaccess", []byte("SetHandler \"proxy:unix:"+socketOf(users["n.test"])+"|fcgi://localhost\"\n"), 0o644))
+	must(t, os.WriteFile("/nyra/www/a.test/steal/x.txt", []byte("<?php echo 'STO'.'LEN';"), 0o644))
+	if status, body, _ := get("http://a.test/steal/x.txt"); status < 500 {
+		t.Errorf("an .htaccess reaches the PHP of another site: %d %s", status, body)
 	}
 }
 

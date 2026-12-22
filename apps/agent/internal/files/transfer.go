@@ -60,7 +60,10 @@ func transfer(request *protocol.Request, mode string, run func(t tree, from, to 
 	if err := a.ensureFree(to); err != nil {
 		return describe(err)
 	}
-	return describe(run(a, from, to))
+	if err := run(a, from, to); err != nil {
+		return describe(err)
+	}
+	return describe(a.adopt(to))
 }
 
 // copyTree copia file, cartelle e symlink (come tali). Se fallisce rimuove la

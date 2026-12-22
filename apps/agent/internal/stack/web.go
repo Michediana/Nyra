@@ -76,7 +76,15 @@ func (i Instance) Program(name string) string { return filepath.Join(pathsOf(i).
 func (i Instance) Config(name string) string  { return pathsOf(i).config(name) }
 func (i Instance) Log(name string) string     { return filepath.Join(pathsOf(i).logs(), name) }
 
-// Test verifica la configurazione del web server.
+// SiteSocket è il socket su cui PHP risponde per il sito di quell'utente.
+func (i Instance) SiteSocket(user string) string {
+	return filepath.Join(pathsOf(i).runtime(), user+".sock")
+}
+
+// EnsureUser crea un utente di sistema senza accesso, se non c'è già.
+func EnsureUser(name string) error { return ensureUser(name) }
+
+// Test verifica la configurazione.
 func (i Instance) Test() error {
 	args := recipeByID(i.App).test(pathsOf(i))
 	stdout, stderr, err := system.Exec(nil, args[0], args[1:]...)

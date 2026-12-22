@@ -14,12 +14,51 @@ import (
 	"nyra/agent/internal/system"
 )
 
-// Dietro nginx un sito può essere servito da Apache o OpenLiteSpeed. Ognuno ha
-// un solo file con tutti i suoi siti abilitati, riscritto da capo ogni volta.
+// Dietro nginx un sito può essere servito da Apache o OpenLiteSpeed, e ogni
+// versione di PHP ha un pool per sito. Ognuno di questi programmi ha un solo
+// file con tutti i suoi siti abilitati, riscritto da capo ogni volta.
 
 type engine struct {
 	name string
 	conf func(server stack.Instance, sites []*record) (string, error)
+}
+
+// target è un programma da allineare ai siti che gli passano le richieste.
+type target struct {
+	engine
+	server stack.Instance
+	serves func(r *record) bool
+}
+
+// targets: prima PHP, perché i pool devono esistere quando i web server
+// iniziano a usarli.
+func targets() ([]target, error) {
+	out := []target{}
+	add := func(app, series string, e engine, serves func(r *record) bool) error {
+		server, err := stack.Installed(app, series)
+		if err == nil && server != nil {
+			out = append(out, target{e, *server, serves})
+		}
+		return err
+	}
+	versions, err := stack.Series("php")
+	if err != nil {
+		return nil, err
+	}
+	for _, version := range versions {
+		err := add("php", version, engine{"PHP " + version, phpConf}, func(r *record) bool {
+			return r.Kind == "php" && *r.PHPVersion == version
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, id := range engineIDs {
+		if err := add(id, "", engines[id], func(r *record) bool { return r.Engine == id }); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 var engines = map[string]engine{
@@ -110,30 +149,27 @@ func (r *record) checkRequirements(f frontend) error {
 	return nil
 }
 
-// syncEngines allinea i web server dietro nginx ai siti abilitati. Se la nuova
-// configurazione non è valida rimette quella di prima e restituisce l'errore;
-// se il server è fermo è solo un avviso.
+// syncEngines allinea PHP e i web server dietro nginx ai siti abilitati. Se la
+// nuova configurazione non è valida rimette quella di prima e restituisce
+// l'errore; se il server è fermo è solo un avviso.
 func syncEngines() (warning string, err error) {
 	if !currentFrontend().managed {
 		return "", nil
 	}
 	var warnings []string
-	all := records()
-	for _, id := range engineIDs {
-		server, err := stack.Installed(id, "")
-		if err != nil {
-			return "", err
-		}
-		if server == nil {
-			continue
-		}
-		served := []*record{}
-		for _, r := range all {
-			if r.Engine == id && isEnabled(r.Domain) {
+	enabled := slices.DeleteFunc(records(), func(r *record) bool { return !isEnabled(r.Domain) })
+	programs, err := targets()
+	if err != nil {
+		return "", err
+	}
+	for _, t := range programs {
+		server, served := t.server, []*record{}
+		for _, r := range enabled {
+			if t.serves(r) {
 				served = append(served, r)
 			}
 		}
-		content, err := engines[id].conf(*server, served)
+		content, err := t.conf(server, served)
 		if err != nil {
 			return "", err
 		}
@@ -149,11 +185,11 @@ func syncEngines() (warning string, err error) {
 			return "", err
 		}
 		if err := server.Test(); err != nil {
-			return "", errors.Join(fmt.Errorf("la configurazione di %s non è valida:\n%w", engines[id].name, err),
+			return "", errors.Join(fmt.Errorf("la configurazione di %s non è valida:\n%w", t.name, err),
 				system.WriteAtomic(file, previous, 0o644))
 		}
 		if err := server.Reload(); err != nil {
-			warnings = append(warnings, fmt.Sprintf("%s non ha riletto la configurazione (è in esecuzione?): %v", engines[id].name, err))
+			warnings = append(warnings, fmt.Sprintf("%s non ha riletto la configurazione (è in esecuzione?): %v", t.name, err))
 		}
 	}
 	return strings.Join(warnings, "\n"), nil
@@ -169,7 +205,36 @@ func (r *record) phpSocket() (string, error) {
 	if instance == nil {
 		return "", fmt.Errorf("%s: PHP %s non è installato", r.Domain, *r.PHPVersion)
 	}
-	return instance.Socket(), nil
+	return instance.SiteSocket(r.User), nil
+}
+
+// phpConf: ogni pool gira con l'utente del suo sito. Al socket accedono solo
+// quell'utente (Apache esegue le richieste a suo nome) e i web server.
+func phpConf(server stack.Instance, sites []*record) (string, error) {
+	var conf strings.Builder
+	conf.WriteString("; " + strings.TrimPrefix(engineHeader, "# "))
+	for _, r := range sites {
+		fmt.Fprintf(&conf, `
+; %[1]s
+[%[2]s]
+user = %[2]s
+group = %[2]s
+listen = %[3]s
+listen.owner = %[2]s
+listen.group = %[4]s
+listen.mode = 0660
+; i processi nascono quando servono: a riposo non occupano memoria
+pm = ondemand
+pm.max_children = 10
+pm.process_idle_timeout = 30s
+pm.max_requests = 500
+env[TMPDIR] = %[5]s/tmp
+php_admin_value[sys_temp_dir] = %[5]s/tmp
+php_admin_value[upload_tmp_dir] = %[5]s/tmp
+php_value[session.save_path] = %[5]s/sessions
+`, r.Domain, r.User, server.SiteSocket(r.User), stack.WebUser, siteData(r.User))
+	}
+	return conf.String(), nil
 }
 
 func apacheConf(server stack.Instance, sites []*record) (string, error) {
@@ -200,7 +265,8 @@ func apacheConf(server stack.Instance, sites []*record) (string, error) {
 		fmt.Fprintf(&conf, `
 <VirtualHost 127.0.0.1:%[1]d>
     ServerName %[2]s
-%[3]s    DocumentRoot "%[4]s"
+%[3]s    AssignUserID %[8]s %[8]s
+    DocumentRoot "%[4]s"
     ErrorLog "%[5]s"
     <Directory "%[4]s">
         Options -Indexes +FollowSymLinks
@@ -209,48 +275,47 @@ func apacheConf(server stack.Instance, sites []*record) (string, error) {
         DirectoryIndex %[6]s
     </Directory>
 %[7]s</VirtualHost>
-`, server.Port, address, aliases, r.Root, server.Log(r.Domain+".log"), index, handler)
+`, server.Port, address, aliases, r.Root, server.Log(r.Domain+".log"), index, handler, r.User)
 	}
 	return conf.String(), nil
 }
 
+// litespeedConf: ogni sito ha il suo PHP, con un nome diverso perché OpenLiteSpeed
+// li tiene in un unico elenco, e non segue i collegamenti verso file di altri
+// proprietari.
 func litespeedConf(server stack.Instance, sites []*record) (string, error) {
 	var conf, maps strings.Builder
 	conf.WriteString(engineHeader)
-	declared := map[string]bool{}
 	for _, r := range sites {
 		index, handler := "index.html, index.htm", ""
 		if r.Kind == "php" {
-			version := *r.PHPVersion
 			socket, err := r.phpSocket()
 			if err != nil {
 				return "", err
 			}
-			if !declared[version] {
-				declared[version] = true
-				fmt.Fprintf(&conf, `
-extprocessor php%s {
-  type fcgi
-  address uds:/%s
-  maxConns 20
-  initTimeout 60
-  retryTimeout 0
-  persistConn 1
-  respBuffer 0
-  autoStart 0
-}
-`, version, socket)
-			}
 			index = "index.php, index.html"
-			handler = "  scripthandler {\n    add fcgi:php" + version + " php\n  }\n"
+			handler = fmt.Sprintf(`  extprocessor %[1]s {
+    type fcgi
+    address uds:/%[2]s
+    maxConns 10
+    initTimeout 60
+    retryTimeout 0
+    persistConn 1
+    respBuffer 0
+    autoStart 0
+  }
+  scripthandler {
+    add fcgi:%[1]s php
+  }
+`, r.User, socket)
 		}
 		fmt.Fprintf(&conf, `
 virtualhost %[1]s {
   vhRoot %[2]s/
   docRoot %[2]s/
-  allowSymbolLink 1
+  allowSymbolLink 2
   enableScript 1
-  restrained 0
+  restrained 1
   index {
     useServer 0
     indexFiles %[3]s
@@ -260,6 +325,7 @@ virtualhost %[1]s {
     useServer 0
     logLevel WARN
     rollingSize 10M
+    keepDays 14
   }
 %[5]s  rewrite {
     enable 1

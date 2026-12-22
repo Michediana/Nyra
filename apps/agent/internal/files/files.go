@@ -123,7 +123,10 @@ func Mkdir(request *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nil, describe(a.Mkdir(target, 0o777))
+	if err := a.Mkdir(target, 0o777); err != nil {
+		return nil, describe(err)
+	}
+	return nil, describe(a.adopt(target))
 }
 
 func Rename(request *protocol.Request) (any, error) {
@@ -255,6 +258,9 @@ func Write(request *protocol.Request) (any, error) {
 	err = overwrite(file, content)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
+	}
+	if err == nil {
+		err = a.adopt(target)
 	}
 	return nil, describe(err)
 }

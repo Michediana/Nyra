@@ -30,6 +30,7 @@ type record struct {
 	Engine     string       `json:"engine"`
 	SSL        *sslSettings `json:"ssl"`
 	Root       string       `json:"root"`
+	User       string       `json:"user,omitempty"` // vuoto con l'nginx di sistema
 	CreatedAt  string       `json:"createdAt"`
 }
 

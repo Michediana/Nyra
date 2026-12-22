@@ -23,6 +23,7 @@ var openlitespeed = &recipe{
 	Description: "Dietro nginx, legge le regole di riscrittura dei file .htaccess. Dai pacchetti ufficiali di LiteSpeed Technologies.",
 	account:     WebUser,
 	port:        8088,
+	rotatesLogs: true,
 	packages:    always(`^openlitespeed$`),
 	// il pacchetto chiede "libexpat", che in Debian e Ubuntu si chiama libexpat1
 	skip:     regexp.MustCompile(`^libexpat$`),
@@ -72,10 +73,11 @@ useIpInProxyHeader 1
 errorlog %[4]s/error.log {
   logLevel WARN
   rollingSize 10M
+  keepDays 14
 }
 accesslog %[4]s/access.log {
   rollingSize 10M
-  keepDays 7
+  keepDays 14
 }
 tuning {
   maxConnections 2000

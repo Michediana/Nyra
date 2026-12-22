@@ -12,9 +12,13 @@ var apache = &recipe{
 	Description: "Dietro nginx, per i siti che usano i file .htaccess. Pacchetti di Ondřej Surý, manutentore Debian di Apache e PHP.",
 	account:     WebUser,
 	port:        8080,
-	packages:    always(`^apache2(-bin|-data)?$`),
-	system:      []string{"media-types"}, // /etc/mime.types
-	binaries:    []string{"usr/sbin/apache2"},
+	rootLogs:    true,
+	// esegue ogni richiesta con l'utente del sito: un .htaccess non può così
+	// arrivare ai file o al PHP degli altri siti
+	extra:    []string{"libapache2-mpm-itk"},
+	packages: always(`^apache2(-bin|-data)?$`),
+	system:   []string{"media-types"}, // /etc/mime.types
+	binaries: []string{"usr/sbin/apache2", "usr/lib/apache2/modules/mpm_itk.so"},
 	versions: func(distro, codename string) ([]Version, error) {
 		from := sury("apache2", distro)
 		list, err := index(from, codename)
@@ -22,6 +26,7 @@ var apache = &recipe{
 	},
 	config: func(p paths) (map[string]string, error) {
 		var modules strings.Builder
+		modules.WriteString("LoadModule mpm_prefork_module modules/mod_mpm_prefork.so\nLoadModule mpm_itk_module modules/mpm_itk.so\n")
 		for _, name := range strings.Fields(apacheModules) {
 			fmt.Fprintf(&modules, "LoadModule %[1]s_module modules/mod_%[1]s.so\n", name)
 		}
@@ -35,7 +40,12 @@ ErrorLog %[3]s/error.log
 TypesConfig /etc/mime.types
 
 %[4]s
+User %[6]s
+Group %[6]s
 StartServers 1
+MinSpareServers 1
+MaxSpareServers 5
+MaxRequestWorkers 150
 ServerTokens Prod
 ServerSignature Off
 UseCanonicalName Off
@@ -55,22 +65,23 @@ SetEnvIf X-Forwarded-Proto ^https$ HTTPS=on
 </Files>
 
 Include %[5]s
-`, p.current(), p.runtime(), p.logs(), modules.String(), p.config("sites.conf"))}, nil
+`, p.current(), p.runtime(), p.logs(), modules.String(), p.config("sites.conf"), p.user())}, nil
 	},
 	prepare: func(p paths) error {
 		return system.WriteAtomic(p.config("sites.conf"), nil, 0o644)
 	},
 	unit: func(p paths) string {
 		return webUnit(p, "Apache", "forking", append(apacheCommand(p), "-k", "start"), p.logs(),
-			fmt.Sprintf("User=%[1]s\nGroup=%[1]s\nPIDFile=%[2]s/apache.pid\nExecReload=%[3]s -k graceful\nKillMode=mixed\n",
-				p.user(), p.runtime(), apacheCommand(p)))
+			fmt.Sprintf("PIDFile=%[1]s/apache.pid\nExecReload=%[2]s -k graceful\nKillMode=mixed\n"+
+				"CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_READ_SEARCH CAP_SYS_NICE CAP_KILL\n",
+				p.runtime(), apacheCommand(p)))
 	},
 	test: func(p paths) command {
-		return append(command{"runuser", "-u", p.user(), "--"}, append(apacheCommand(p), "-t")...)
+		return append(apacheCommand(p), "-t")
 	},
 }
 
-const apacheModules = `mpm_event access_compat alias auth_basic authn_core authn_file authz_core authz_host
+const apacheModules = `access_compat alias auth_basic authn_core authn_file authz_core authz_host
 	authz_user deflate dir env expires filter headers mime negotiation proxy proxy_fcgi remoteip reqtimeout
 	rewrite setenvif`
 

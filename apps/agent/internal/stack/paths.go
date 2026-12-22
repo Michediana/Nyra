@@ -58,8 +58,7 @@ func place(app *recipe, series string, port int) paths {
 
 func pathsOf(i Instance) paths { return place(recipeByID(i.App), i.Series, i.Port) }
 
-// Client e Socket servono a chi usa un'istanza: interroga un database o passa
-// le richieste a PHP.
+// Client e Socket servono a chi interroga un database dell'istanza.
 func (i Instance) Client(name string) string {
 	return filepath.Join(pathsOf(i).current(), "usr/bin", name)
 }

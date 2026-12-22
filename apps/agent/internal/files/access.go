@@ -8,9 +8,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/user"
 	"path"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,6 +42,57 @@ type tree interface {
 	Close() error
 }
 
+// adopt assegna al proprietario del sito ciò che l'agent, che è root, vi ha
+// appena creato: altrimenti il sito potrebbe leggerlo ma non modificarlo.
+// Fuori dai siti non fa nulla.
+func (a *access) adopt(name string) error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	www, err := filepath.EvalSymlinks(system.WWWRoot())
+	if err != nil {
+		return nil
+	}
+	// un admin può arrivarci, o uscirne, passando da un symlink
+	target := filepath.Join(a.real, name)
+	parent, err := filepath.EvalSymlinks(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	relative, err := filepath.Rel(www, filepath.Join(parent, filepath.Base(target)))
+	if err != nil || !filepath.IsLocal(relative) {
+		return nil
+	}
+	site, inside, ok := strings.Cut(relative, string(filepath.Separator))
+	if !ok {
+		return nil
+	}
+	folder := filepath.Join(www, site)
+	info, err := os.Lstat(folder)
+	if err != nil || !info.IsDir() {
+		return err
+	}
+	uid, _, ok := system.Owner(info)
+	if !ok || uid == 0 {
+		return nil
+	}
+	// il gruppo della cartella è quello dei web server, non quello del sito
+	account, err := user.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		return nil
+	}
+	gid, err := strconv.Atoi(account.Gid)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return system.ChownTree(root, inside, uid, gid)
+}
+
 // hostTree è l'accesso degli admin: segue i symlink come farebbe una shell.
 type hostTree string
 
@@ -64,6 +117,7 @@ func (h hostTree) OpenFile(name string, flag int, perm fs.FileMode) (*os.File, e
 type access struct {
 	tree
 	base string
+	real string // percorso reale della cartella consentita
 }
 
 func fsRoot() string {
@@ -102,7 +156,7 @@ func open(request *protocol.Request) (*access, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &access{tree: hostTree(root), base: "/"}, nil
+		return &access{tree: hostTree(root), base: "/", real: root}, nil
 	}
 	real, virtual, err := restrictedBase()
 	if err != nil {
@@ -112,7 +166,7 @@ func open(request *protocol.Request) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &access{tree: root, base: virtual}, nil
+	return &access{tree: root, base: virtual, real: real}, nil
 }
 
 // resolve traduce un percorso virtuale in uno relativo alla cartella

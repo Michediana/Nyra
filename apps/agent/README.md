@@ -62,7 +62,14 @@ Nginx, Apache, OpenLiteSpeed, PHP e MariaDB (`internal/stack`). Nyra scarica i `
 | `/nyra/logs/<app>/<serie>` | log |
 
 - I web server hanno una sola versione installata e nei percorsi non c'è la serie: `/nyra/server/nginx/<versione>`, `/nyra/etc/nginx`, servizio `nyra-nginx`.
-- Nginx, Apache, OpenLiteSpeed e PHP usano lo stesso utente `nyra-www`: un sito PHP può quindi leggere e scrivere i file degli altri.
+- Con l'nginx di Nyra ogni sito ha un utente di sistema suo (`site-<dominio>-<hash>`), che resta anche dopo l'eliminazione del sito. PHP ha un pool per sito e Apache esegue ogni richiesta con l'utente del sito (`mpm-itk`, dal repository della distribuzione).
+- Nginx e OpenLiteSpeed girano come `nyra-www`, che può leggere i file di tutti i siti ma non segue i symlink verso file di altri proprietari. Non eseguono codice dei siti.
+- La protezione tra i siti è la cartella del sito, `0750`: chi la apre a tutti (`chmod 755` o `777`) rende i suoi file leggibili agli altri.
+- Alla creazione del sito tutto ciò che è già nella sua cartella passa al suo utente. Poi il file manager assegna al sito ogni file che vi carica o crea.
+- Sessioni e file temporanei di PHP stanno in `/nyra/data/sites/<utente>`; le verifiche di Let's Encrypt in `/nyra/panel/acme`.
+- PHP non include `apcu`: la sua memoria sarebbe condivisa tra i siti.
+- Aggiungere o modificare un sito PHP ricarica la sua versione di PHP: le richieste in corso hanno 10 secondi per finire.
+- I log ruotano ogni giorno e restano 14 giorni, con `logrotate` (`/etc/logrotate.d/nyra-*`). OpenLiteSpeed ruota i suoi da sé.
 - Apache e PHP arrivano dai repository di Ondřej Surý, perché i due progetti non pubblicano binari propri. Di ogni serie c'è solo l'ultima versione.
 - Un'app che serve dei siti non si può rimuovere.
 - La cartella si cambia con `NYRA_HOME`. Fuori restano il servizio `nyra-<app>@<serie>`, il socket in `/run` e le librerie di sistema, installate con apt.

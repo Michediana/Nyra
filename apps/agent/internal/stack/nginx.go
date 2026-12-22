@@ -22,6 +22,7 @@ var nginx = &recipe{
 	Description: "Il web server che riceve tutte le richieste, dai pacchetti ufficiali di nginx.org.",
 	account:     WebUser,
 	fixed:       []int{80, 443},
+	rootLogs:    true,
 	packages:    always(`^nginx$`),
 	binaries:    []string{"usr/sbin/nginx"},
 	versions:    nginxVersions,
@@ -71,7 +72,7 @@ http {
 	prepare: func(p paths) error {
 		// la cartella dei siti deve esserci all'avvio perché il servizio
 		// possa scriverci i log
-		for _, dir := range []string{p.config("sites"), system.SitesRoot()} {
+		for _, dir := range []string{p.config("sites"), system.SitesRoot(), system.ACMERoot()} {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				return err
 			}
