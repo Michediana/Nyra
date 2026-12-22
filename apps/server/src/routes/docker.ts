@@ -388,7 +388,8 @@ export const dockerRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     "/api/docker/compose/file",
     {
-      preHandler: requireAuth,
+      // un file compose contiene spesso password: niente viewer
+      preHandler: [requireAuth, requireOperatorRole],
       schema: {
         querystring: z.object({ name: ComposeProjectName }),
       },

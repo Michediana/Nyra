@@ -1,0 +1,195 @@
+// Package agent riceve le richieste dal socket e le smista alle operazioni.
+package agent
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"runtime/debug"
+	"slices"
+	"sync"
+
+	"nyra/agent/internal/audit"
+	"nyra/agent/internal/databases"
+	"nyra/agent/internal/docker"
+	"nyra/agent/internal/files"
+	"nyra/agent/internal/packages"
+	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/sites"
+	"nyra/agent/internal/system"
+)
+
+// roles è in ordine crescente di permessi.
+var roles = []string{"viewer", "operator", "admin"}
+
+type handler struct {
+	role string // ruolo minimo
+	run  func(*protocol.Request) (any, error)
+}
+
+// handlers elenca le operazioni già portate da apps/agent. Le altre sono
+// riconosciute dallo schema ma rispondono "not implemented".
+var handlers = map[string]handler{
+	"service.restart": {"operator", func(r *protocol.Request) (any, error) {
+		return system.RestartService(r.Operation.Payload.String("service"))
+	}},
+
+	// quali cartelle può usare ogni ruolo lo decide il package files
+	"fs.list":   {"viewer", files.List},
+	"fs.read":   {"viewer", files.Read},
+	"fs.mkdir":  {"operator", files.Mkdir},
+	"fs.rename": {"operator", files.Rename},
+	"fs.delete": {"operator", files.Delete},
+	"fs.write":  {"operator", files.Write},
+	"fs.copy":   {"operator", files.Copy},
+	"fs.move":   {"operator", files.Move},
+
+	"site.list":      {"viewer", sites.List},
+	"site.job":       {"viewer", sites.Job},
+	"site.toggle":    {"operator", sites.Toggle},
+	"site.create":    {"admin", sites.Create},
+	"site.update":    {"admin", sites.Update},
+	"site.delete":    {"admin", sites.Delete},
+	"site.ssl.issue": {"admin", sites.IssueCertificate},
+
+	"docker.info":             {"viewer", docker.Info},
+	"docker.job":              {"viewer", docker.Job},
+	"docker.stats":            {"viewer", docker.Stats},
+	"docker.container.list":   {"viewer", docker.Containers},
+	"docker.container.logs":   {"viewer", docker.ContainerLogs},
+	"docker.container.action": {"operator", docker.ContainerAction}, // "remove" solo admin
+	"docker.image.list":       {"viewer", docker.Images},
+	"docker.image.pull":       {"operator", docker.ImagePull},
+	"docker.image.remove":     {"admin", docker.ImageRemove},
+	"docker.network.list":     {"viewer", docker.Networks},
+	"docker.network.create":   {"operator", docker.NetworkCreate},
+	"docker.network.remove":   {"admin", docker.NetworkRemove},
+	"docker.volume.list":      {"viewer", docker.Volumes},
+	"docker.volume.create":    {"operator", docker.VolumeCreate},
+	"docker.volume.remove":    {"admin", docker.VolumeRemove},
+	"docker.compose.list":     {"viewer", docker.ComposeList},
+	"docker.compose.read":     {"operator", docker.ComposeRead}, // può contenere password
+	"docker.compose.write":    {"admin", docker.ComposeWrite},
+	"docker.compose.delete":   {"admin", docker.ComposeDelete},
+	"docker.compose.action":   {"operator", docker.ComposeAction},
+
+	"pkg.status":          {"viewer", packages.Status},
+	"pkg.job":             {"viewer", packages.Job},
+	"pkg.service.restart": {"operator", packages.RestartService},
+	"pkg.apply":           {"admin", packages.Apply},
+	"db.instances":        {"viewer", databases.Instances},
+}
+
+func run(request *protocol.Request) (any, error) {
+	h, ok := handlers[request.Operation.Type]
+	if !ok {
+		return nil, fmt.Errorf("%s not implemented on %s", request.Operation.Type, system.Platform)
+	}
+	if slices.Index(roles, request.Identity.Role) < slices.Index(roles, h.role) {
+		return nil, fmt.Errorf("%s requires the %s role", request.Operation.Type, h.role)
+	}
+	return h.run(request)
+}
+
+type Agent struct {
+	validator *protocol.Validator
+	audit     *audit.Log
+}
+
+func New(validator *protocol.Validator, auditLog *audit.Log) *Agent {
+	return &Agent{validator: validator, audit: auditLog}
+}
+
+func (a *Agent) Serve(listener net.Listener) error {
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			return err
+		}
+		go a.serveConn(conn)
+	}
+}
+
+// serveConn gestisce più richieste in parallelo sulla stessa connessione: le
+// risposte possono arrivare in ordine diverso e si abbinano tramite id.
+func (a *Agent) serveConn(conn net.Conn) {
+	defer conn.Close()
+	var pending sync.WaitGroup
+	defer pending.Wait()
+	var writeMu sync.Mutex
+	respond := func(response protocol.Response) {
+		frame, err := protocol.EncodeFrame(response)
+		if err != nil {
+			log.Printf("cannot encode response %s: %v", response.ID, err)
+			frame, err = protocol.EncodeFrame(internalError(response.ID))
+			if err != nil {
+				return
+			}
+		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if _, err := conn.Write(frame); err != nil {
+			log.Printf("cannot write response %s: %v", response.ID, err)
+		}
+	}
+
+	reader := bufio.NewReader(conn)
+	for {
+		payload, err := protocol.ReadFrame(reader)
+		if err != nil {
+			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+				log.Printf("closing connection: %v", err)
+			}
+			return
+		}
+		request, err := a.validator.Parse(payload)
+		if errors.Is(err, protocol.ErrInvalidJSON) {
+			log.Printf("closing connection: %v", err)
+			return
+		}
+		if err != nil {
+			respond(protocol.Response{ID: "unknown", Error: fmt.Sprintf("invalid request: %v", err)})
+			continue
+		}
+		pending.Add(1)
+		go func() {
+			defer pending.Done()
+			respond(a.handle(request))
+		}()
+	}
+}
+
+func (a *Agent) handle(request *protocol.Request) (response protocol.Response) {
+	// un bug in una singola operazione non deve fermare tutto l'agent
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("panic handling %s: %v\n%s", request.Operation.Type, r, debug.Stack())
+			response = internalError(request.ID)
+		}
+	}()
+
+	result, err := run(request)
+	failure := ""
+	if err != nil {
+		failure = err.Error()
+	}
+	if auditErr := a.audit.Record(request, failure); auditErr != nil {
+		log.Printf("cannot write audit log: %v", auditErr)
+		return internalError(request.ID)
+	}
+	if err != nil {
+		return protocol.Response{ID: request.ID, Error: failure}
+	}
+	if result == nil {
+		result = json.RawMessage("null") // omitempty toglierebbe il campo
+	}
+	return protocol.Response{ID: request.ID, OK: true, Result: result}
+}
+
+func internalError(id string) protocol.Response {
+	return protocol.Response{ID: id, Error: "internal agent error"}
+}

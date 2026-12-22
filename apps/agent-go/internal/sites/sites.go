@@ -1,0 +1,346 @@
+// Package sites gestisce i siti nginx creati dal pannello. Ogni sito ha una
+// cartella con site.json, il vhost generato (nginx.conf) e i log; è abilitato
+// quando il suo nginx.conf è collegato nella cartella dei vhost attivi.
+package sites
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"nyra/agent/internal/jobs"
+	"nyra/agent/internal/protocol"
+)
+
+const nginxMissing = "directory dei vhost nginx non trovata: installa nginx dall'App Store"
+
+var errNotFound = errors.New("sito non trovato")
+
+// mu serializza le modifiche: nginx -t valida l'insieme di tutti i siti, e due
+// modifiche insieme potrebbero annullarsi a vicenda nel ripristino.
+var mu sync.Mutex
+
+type site struct {
+	*record
+	CertificateReady bool `json:"certificateReady"`
+	Enabled          bool `json:"enabled"`
+}
+
+type listResult struct {
+	Supported bool    `json:"supported"`
+	Message   *string `json:"message"`
+	Sites     []site  `json:"sites"`
+}
+
+type mutateResult struct {
+	Warning *string `json:"warning"`
+}
+
+func result(warning string) mutateResult {
+	if warning == "" {
+		return mutateResult{}
+	}
+	return mutateResult{&warning}
+}
+
+func List(*protocol.Request) (any, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	entries, err := os.ReadDir(sitesRoot()) // già in ordine alfabetico
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	out := listResult{Supported: enabledDir() != "", Sites: []site{}}
+	if !out.Supported {
+		message := nginxMissing
+		out.Message = &message
+	}
+	for _, entry := range entries {
+		if r := readRecord(entry.Name()); r != nil {
+			out.Sites = append(out.Sites, site{r, r.certificateReady(), isEnabled(r.Domain)})
+		}
+	}
+	return out, nil
+}
+
+func Create(request *protocol.Request) (any, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	dir := enabledDir()
+	if dir == "" {
+		return nil, errors.New(nginxMissing)
+	}
+	r, err := parseSettings(request.Operation.Payload)
+	if err != nil {
+		return nil, err
+	}
+	if exists(siteFile(r.Domain)) {
+		return nil, errors.New("esiste già un sito con questo dominio")
+	}
+	r.Root = filepath.Join(wwwRoot(), r.Domain)
+	r.CreatedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+
+	if err := prepareRoot(r.Domain); err != nil {
+		return nil, err
+	}
+	link := enabledLink(dir, r.Domain)
+	var warning string
+	if err = r.save(); err == nil {
+		if err = replaceLink(link, r.Domain); err == nil {
+			warning, err = testAndReload()
+		}
+	}
+	if err != nil {
+		// il vhost rotto non deve restare attivo né in elenco; la document root
+		// resta, perché può contenere file dell'utente
+		return nil, errors.Join(err, remove(link), os.RemoveAll(siteDir(r.Domain)))
+	}
+	return result(warning), nil
+}
+
+// prepareRoot crea la document root e vi mette una pagina segnaposto se è
+// vuota. Passa da os.Root perché /var/www è scrivibile da altri: se la cartella
+// è un symlink che esce, non ci scrive dentro.
+func prepareRoot(domain string) error {
+	if err := os.MkdirAll(wwwRoot(), 0o755); err != nil {
+		return err
+	}
+	www, err := os.OpenRoot(wwwRoot())
+	if err != nil {
+		return err
+	}
+	defer www.Close()
+	if err := www.Mkdir(domain, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	info, err := www.Stat(domain)
+	if err != nil {
+		// un symlink verso l'esterno messo da un admin è legittimo: resta com'è
+		if link, linkErr := www.Lstat(domain); linkErr == nil && link.Mode()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s esiste e non è una cartella", filepath.Join(wwwRoot(), domain))
+	}
+	directory, err := www.Open(domain)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	if _, err := directory.Readdirnames(1); !errors.Is(err, io.EOF) {
+		return err
+	}
+	page, err := www.OpenFile(filepath.Join(domain, "index.html"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(page, placeholder, domain, domain)
+	return errors.Join(err, page.Close())
+}
+
+const placeholder = `<!doctype html>
+<html lang="it">
+<head><meta charset="utf-8"><title>%s</title></head>
+<body style="font-family: system-ui; margin: 4rem auto; max-width: 40rem">
+<h1>%s</h1>
+<p>Il sito è attivo. Questa pagina è stata creata da Nyra: sostituiscila
+caricando i tuoi file nella document root.</p>
+</body>
+</html>
+`
+
+func Update(request *protocol.Request) (any, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	previous := readRecord(request.Operation.Payload.String("domain"))
+	if previous == nil {
+		return nil, errNotFound
+	}
+	r, err := parseSettings(request.Operation.Payload)
+	if err != nil {
+		return nil, err
+	}
+	r.Root, r.CreatedAt = previous.Root, previous.CreatedAt
+	if r.SSL.Mode == "letsencrypt" && previous.SSL.Mode == "letsencrypt" {
+		r.SSL.CertPath, r.SSL.KeyPath = previous.SSL.CertPath, previous.SSL.KeyPath
+	}
+	if err := r.save(); err != nil {
+		return nil, errors.Join(err, previous.save())
+	}
+	if !isEnabled(r.Domain) {
+		return result(""), nil // verrà validata all'abilitazione
+	}
+	warning, err := testAndReload()
+	if err != nil {
+		return nil, errors.Join(err, previous.save())
+	}
+	return result(warning), nil
+}
+
+func Toggle(request *protocol.Request) (any, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	domain := request.Operation.Payload.String("domain")
+	if readRecord(domain) == nil {
+		return nil, errNotFound
+	}
+	dir := enabledDir()
+	if dir == "" {
+		return nil, errors.New(nginxMissing)
+	}
+	link := enabledLink(dir, domain)
+	var err error
+	if request.Operation.Payload.Bool("enabled", false) {
+		err = replaceLink(link, domain)
+	} else {
+		err = remove(link)
+	}
+	if err != nil {
+		return nil, err
+	}
+	warning, err := testAndReload()
+	if err != nil {
+		return nil, errors.Join(err, remove(link))
+	}
+	return result(warning), nil
+}
+
+// Delete toglie il sito dal pannello; la document root non si tocca.
+func Delete(request *protocol.Request) (any, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	domain := request.Operation.Payload.String("domain")
+	if readRecord(domain) == nil {
+		return nil, errNotFound
+	}
+	if dir := enabledDir(); dir != "" {
+		if err := remove(enabledLink(dir, domain)); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.RemoveAll(siteDir(domain)); err != nil {
+		return nil, err
+	}
+	warning, err := testAndReload()
+	if err != nil {
+		warning = err.Error() // il sito è già stato tolto
+	}
+	return result(warning), nil
+}
+
+func replaceLink(link, domain string) error {
+	if err := remove(link); err != nil {
+		return err
+	}
+	return os.Symlink(confFile(domain), link)
+}
+
+func remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// jobMeta identifica un job nel formato del protocollo.
+type jobMeta struct {
+	Kind   string `json:"kind"`
+	Domain string `json:"domain"`
+}
+
+var runner = jobs.NewRunner[jobMeta]("un'altra operazione sui siti è già in corso: attendi che finisca")
+
+func Job(request *protocol.Request) (any, error) {
+	status, meta, err := runner.Get(request.Operation.Payload.String("jobId"))
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		jobs.Status
+		jobMeta
+	}{status, meta}, nil
+}
+
+// IssueCertificate chiede un certificato Let's Encrypt con certbot (webroot).
+func IssueCertificate(request *protocol.Request) (any, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	domain := request.Operation.Payload.String("domain")
+	r := readRecord(domain)
+	if r == nil {
+		return nil, errNotFound
+	}
+	if !isEnabled(domain) {
+		return nil, errors.New("il sito deve essere abilitato: certbot valida il dominio via HTTP sulla porta 80")
+	}
+	certbot := certbotBinary()
+	if certbot == "" {
+		return nil, errors.New("certbot non trovato: installalo (apt install certbot / brew install certbot)")
+	}
+	email := request.Operation.Payload.OptionalString("email")
+	if email == nil {
+		email = r.SSL.LetsencryptEmail
+	}
+
+	directory := letsencryptDir()
+	args := []string{"certonly", "--webroot", "--webroot-path", r.Root, "--cert-name", domain, "-d", domain}
+	for _, alias := range r.Aliases {
+		args = append(args, "-d", alias)
+	}
+	args = append(args, "--non-interactive", "--agree-tos")
+	if email != nil {
+		args = append(args, "--email="+*email) // con "=" non può sembrare un'opzione
+	} else {
+		args = append(args, "--register-unsafely-without-email")
+	}
+	args = append(args, "--config-dir", directory,
+		"--work-dir", filepath.Join(directory, "work"), "--logs-dir", filepath.Join(directory, "logs"))
+
+	return start(runner.Start(jobMeta{"ssl.issue", domain}, []jobs.Step{
+		{Label: fmt.Sprintf("certbot certonly (%s)", domain), Binary: certbot, Args: args},
+		{Label: "attivazione del certificato sul vhost", Run: func(logLine func(string)) error {
+			return activateCertificate(domain, email, logLine)
+		}},
+	}, nil))
+}
+
+// start evita di restituire un risultato vuoto insieme a un errore.
+func start(started jobs.StartResult, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return started, nil
+}
+
+func activateCertificate(domain string, email *string, logLine func(string)) error {
+	mu.Lock()
+	defer mu.Unlock()
+	previous, r := readRecord(domain), readRecord(domain)
+	if previous == nil || r == nil {
+		return errors.New("sito non trovato dopo l'emissione")
+	}
+	certificate := filepath.Join(letsencryptDir(), "live", domain, "fullchain.pem")
+	key := filepath.Join(letsencryptDir(), "live", domain, "privkey.pem")
+	r.SSL.Mode, r.SSL.CertPath, r.SSL.KeyPath, r.SSL.LetsencryptEmail = "letsencrypt", &certificate, &key, email
+	if err := r.save(); err != nil {
+		return errors.Join(err, previous.save())
+	}
+	logLine("vhost rigenerato con listen 443 e redirect secondo impostazioni")
+	warning, err := testAndReload()
+	if err != nil {
+		return errors.Join(err, previous.save())
+	}
+	if warning != "" {
+		logLine(warning)
+		return nil
+	}
+	logLine("nginx ricaricato: il sito è servito in HTTPS")
+	return nil
+}

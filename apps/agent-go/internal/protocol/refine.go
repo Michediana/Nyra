@@ -1,0 +1,71 @@
+package protocol
+
+import (
+	"errors"
+	"strings"
+)
+
+// Controlli che in Zod sono dei .refine(), assenti dallo schema generato.
+// Devono restare allineati a operations.ts.
+
+var pathFields = []string{"path", "source", "destinationDir"}
+var nameFields = []string{"name", "newName"}
+
+func refine(op Operation) error {
+	if op.Type == "site.create" || op.Type == "site.update" {
+		return refineSite(op.Payload)
+	}
+	if !strings.HasPrefix(op.Type, "fs.") {
+		return nil
+	}
+	for _, field := range pathFields {
+		if value, present := op.Payload[field]; present && !validFsPath(value) {
+			return errors.New(field + ": invalid filesystem path")
+		}
+	}
+	for _, field := range nameFields {
+		if value, present := op.Payload[field]; present && !validFsName(value) {
+			return errors.New(field + ": invalid entry name")
+		}
+	}
+	return nil
+}
+
+// refineSite corrisponde ai .refine() di SiteSettings.
+func refineSite(settings Object) error {
+	kind := settings.String("kind")
+	if kind == "php" && settings["phpVersion"] == nil {
+		return errors.New("phpVersion è obbligatorio per i siti PHP")
+	}
+	if kind == "proxy" && settings["proxyPort"] == nil {
+		return errors.New("proxyPort è obbligatorio per i siti proxy")
+	}
+	if ssl, ok := settings.Object("ssl"); ok && ssl["mode"] == "manual" &&
+		(ssl["certPath"] == nil || ssl["keyPath"] == nil) {
+		return errors.New("certPath e keyPath sono obbligatori con SSL manuale")
+	}
+	return nil
+}
+
+// validFsPath corrisponde a FsPath: assoluto, in stile POSIX, normalizzato.
+func validFsPath(value any) bool {
+	path, ok := value.(string)
+	if !ok || !strings.HasPrefix(path, "/") {
+		return false
+	}
+	if path == "/" {
+		return true
+	}
+	for _, segment := range strings.Split(path[1:], "/") {
+		if !validFsName(segment) {
+			return false
+		}
+	}
+	return true
+}
+
+// validFsName corrisponde a FsName: una singola voce, senza separatori.
+func validFsName(value any) bool {
+	name, ok := value.(string)
+	return ok && name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00")
+}

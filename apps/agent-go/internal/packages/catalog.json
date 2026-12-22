@@ -1,0 +1,107 @@
+[
+  {
+    "id": "nginx",
+    "name": "Nginx",
+    "family": "nginx",
+    "category": "webserver",
+    "serviceName": "nginx"
+  },
+  {
+    "id": "apache",
+    "name": "Apache HTTP Server",
+    "family": "apache",
+    "category": "webserver",
+    "serviceName": "apache2"
+  },
+  {
+    "id": "openlitespeed",
+    "name": "OpenLiteSpeed",
+    "family": "openlitespeed",
+    "category": "webserver",
+    "serviceName": "lsws"
+  },
+  {
+    "id": "php8.1",
+    "name": "PHP 8.1 (FPM)",
+    "family": "php",
+    "category": "php",
+    "serviceName": "php8.1-fpm"
+  },
+  {
+    "id": "php8.2",
+    "name": "PHP 8.2 (FPM)",
+    "family": "php",
+    "category": "php",
+    "serviceName": "php8.2-fpm"
+  },
+  {
+    "id": "php8.3",
+    "name": "PHP 8.3 (FPM)",
+    "family": "php",
+    "category": "php",
+    "serviceName": "php8.3-fpm"
+  },
+  {
+    "id": "php8.4",
+    "name": "PHP 8.4 (FPM)",
+    "family": "php",
+    "category": "php",
+    "serviceName": "php8.4-fpm"
+  },
+  {
+    "id": "mysql8.0",
+    "name": "MySQL 8.0",
+    "family": "mysql",
+    "category": "database",
+    "serviceName": "mysql"
+  },
+  {
+    "id": "mysql8.4",
+    "name": "MySQL 8.4 LTS",
+    "family": "mysql",
+    "category": "database",
+    "serviceName": "mysql"
+  },
+  {
+    "id": "mariadb10.11",
+    "name": "MariaDB 10.11 LTS",
+    "family": "mariadb",
+    "category": "database",
+    "serviceName": "mariadb"
+  },
+  {
+    "id": "mariadb11.4",
+    "name": "MariaDB 11.4 LTS",
+    "family": "mariadb",
+    "category": "database",
+    "serviceName": "mariadb"
+  },
+  {
+    "id": "mariadb11.8",
+    "name": "MariaDB 11.8 LTS",
+    "family": "mariadb",
+    "category": "database",
+    "serviceName": "mariadb"
+  },
+  {
+    "id": "redis",
+    "name": "Redis",
+    "family": "redis",
+    "category": "database",
+    "serviceName": "redis-server"
+  },
+  {
+    "id": "mongodb7.0",
+    "name": "MongoDB 7.0",
+    "family": "mongodb",
+    "category": "database",
+    "serviceName": "mongod"
+  },
+  {
+    "id": "mongodb8.0",
+    "name": "MongoDB 8.0",
+    "family": "mongodb",
+    "category": "database",
+    "serviceName": "mongod"
+  }
+]

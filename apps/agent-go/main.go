@@ -1,0 +1,33 @@
+// System agent privilegiato di Nyra, versione Go. Sostituirà apps/agent quando
+// tutte le operazioni saranno portate.
+package main
+
+import (
+	"log"
+
+	"nyra/agent/internal/agent"
+	"nyra/agent/internal/audit"
+	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/system"
+	"nyra/agent/internal/transport"
+)
+
+func main() {
+	log.SetPrefix("[agent] ")
+
+	validator, err := protocol.NewValidator()
+	if err != nil {
+		log.Fatalf("cannot load request schema: %v", err)
+	}
+	auditLog, err := audit.Open()
+	if err != nil {
+		log.Fatalf("cannot open audit log: %v", err)
+	}
+	path := transport.DefaultPath()
+	listener, err := transport.Listen(path)
+	if err != nil {
+		log.Fatalf("cannot listen on %s: %v", path, err)
+	}
+	log.Printf("listening on %s (platform: %s)", path, system.Platform)
+	log.Fatal(agent.New(validator, auditLog).Serve(listener))
+}

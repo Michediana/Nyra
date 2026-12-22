@@ -16,6 +16,8 @@
     "build": "tsc",
     "dev": "tsc --watch --preserveWatchOutput",
     "prepare": "tsc",
+    "schema": "tsc && node scripts/generate-schema.mjs",
+    "schema:check": "tsc && node scripts/generate-schema.mjs --check",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
