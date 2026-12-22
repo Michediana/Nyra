@@ -24,7 +24,7 @@ type agentRoute struct {
 	bodyLimit int64
 }
 
-var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "proxyTarget", "ssl"}
+var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "engine", "ssl"}
 
 var agentRoutes = map[string]agentRoute{
 	"POST /api/system/service-restart": {role: "operator", operation: "service.restart", fields: []string{"service"}},
@@ -40,6 +40,14 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/apps/apply":           {role: "admin", operation: "pkg.apply", fields: []string{"appId", "action"}, result: true},
 	"GET /api/apps/job/{jobId}":      {role: "viewer", operation: "pkg.job", fields: []string{"jobId"}, result: true},
 	"POST /api/apps/service-restart": {role: "operator", operation: "pkg.service.restart", fields: []string{"appId"}},
+
+	"GET /api/stack":             {role: "viewer", operation: "stack.list", result: true},
+	"GET /api/stack/versions":    {role: "viewer", operation: "stack.versions", fields: []string{"app"}, result: true},
+	"GET /api/stack/job/{jobId}": {role: "viewer", operation: "stack.job", fields: []string{"jobId"}, result: true},
+	"POST /api/stack/service":    {role: "operator", operation: "stack.service", fields: []string{"app", "series", "action"}},
+	"POST /api/stack/install":    {role: "admin", operation: "stack.install", fields: []string{"app", "version"}, result: true},
+	"POST /api/stack/upgrade":    {role: "admin", operation: "stack.upgrade", fields: []string{"app", "version"}, result: true},
+	"POST /api/stack/remove":     {role: "admin", operation: "stack.remove", fields: []string{"app", "series", "deleteData"}, result: true},
 
 	"GET /api/db/instances": {role: "viewer", operation: "db.instances", result: true},
 

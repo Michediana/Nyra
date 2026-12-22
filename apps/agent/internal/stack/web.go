@@ -1,0 +1,93 @@
+package stack
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"nyra/agent/internal/system"
+)
+
+// Ciò che serve al modulo dei siti: quali web server e versioni di PHP ci sono,
+// dove scrivere i vhost, come verificarli e ricaricarli.
+
+// InUse elenca i siti che si fermerebbero togliendo l'app. La imposta il
+// modulo dei siti, che dipende da questo.
+var InUse = func(app, series string) []string { return nil }
+
+// Installed legge i file dell'istanza, senza interrogare systemd. È nil se
+// l'app non è installata; series è ignorata per le app con una sola versione.
+func Installed(app, series string) (*Instance, error) {
+	instance, err := load(recipeByID(app), series)
+	if err != nil || instance == nil || !instance.Installed {
+		return nil, err
+	}
+	return instance, nil
+}
+
+// Series elenca le serie installate di un'app, dalla più recente.
+func Series(app string) ([]string, error) {
+	files, err := filepath.Glob(paths{app: app, series: "*"}.record())
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, file := range files {
+		instance, err := Installed(app, filepath.Base(filepath.Dir(file)))
+		if err != nil {
+			return nil, err
+		}
+		if instance != nil {
+			out = append(out, instance.Series)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int { return compare(b, a) })
+	return out, nil
+}
+
+// load legge un'istanza da instance.json; nil se non c'è.
+func load(app *recipe, series string) (*Instance, error) {
+	file := place(app, series, 0).record()
+	content, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var saved record
+	if err := json.Unmarshal(content, &saved); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	instance := newInstance(app, saved.Version, saved.Port)
+	_, err = os.Stat(pathsOf(instance).current())
+	instance.Installed = err == nil
+	return &instance, nil
+}
+
+// Program è un percorso dentro il programma, Config un file di configurazione,
+// Log un file nella cartella dei log.
+func (i Instance) Program(name string) string { return filepath.Join(pathsOf(i).current(), name) }
+func (i Instance) Config(name string) string  { return pathsOf(i).config(name) }
+func (i Instance) Log(name string) string     { return filepath.Join(pathsOf(i).logs(), name) }
+
+// Test verifica la configurazione del web server.
+func (i Instance) Test() error {
+	args := recipeByID(i.App).test(pathsOf(i))
+	stdout, stderr, err := system.Exec(nil, args[0], args[1:]...)
+	if err == nil {
+		return nil
+	}
+	if text := strings.TrimSpace(stdout + stderr); text != "" {
+		return errors.New(text)
+	}
+	return err
+}
+
+// Reload rilegge la configurazione senza interrompere le richieste in corso.
+func (i Instance) Reload() error { return linux{}.service(i, "reload") }

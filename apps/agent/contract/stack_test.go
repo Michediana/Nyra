@@ -1,0 +1,93 @@
+package contract
+
+import (
+	"testing"
+)
+
+func (f filesystem) stack(t *testing.T, id string) object {
+	t.Helper()
+	return find(f.ok(t, "viewer", "stack.list", object{}), "instances", "id", id)
+}
+
+// succeed avvia un'operazione e ne aspetta la fine.
+func (f filesystem) succeed(t *testing.T, operation string, payload object) {
+	t.Helper()
+	started := f.ok(t, "admin", operation, payload).(object)
+	if job := f.waitJob(t, "stack.job", started["jobId"]); job["state"] != "success" {
+		t.Fatalf("%s: %v\n%s", operation, job["error"], job["log"])
+	}
+}
+
+func TestStackSimulated(t *testing.T) {
+	t.Parallel()
+	f := filesystem{start(t, "NYRA_PKG_SIMULATE=1"), ""}
+	f.root = "\x00" // nessun percorso reale da nascondere negli errori
+
+	versions := f.ok(t, "viewer", "stack.versions", object{"app": "mariadb"}).(object)["versions"].([]any)
+	if first := versions[0].(object); first["version"] != "13.2.1" || first["prerelease"] != true {
+		t.Errorf("versions should start from the newest: %v", first)
+	}
+
+	mariadb := func(extra object) object {
+		extra["app"] = "mariadb"
+		return extra
+	}
+	f.fails(t, "operator", "stack.install", mariadb(object{"version": "11.4.13"}), "requires the admin role")
+	f.fails(t, "viewer", "stack.service", mariadb(object{"series": "10.11", "action": "stop"}), "requires the operator role")
+	f.fails(t, "admin", "stack.install", mariadb(object{"version": "11.4.99"}), "non è pubblicato")
+	f.fails(t, "admin", "stack.install", mariadb(object{"version": "../../etc"}), "invalid request")
+	f.fails(t, "admin", "stack.install", object{"app": "bash", "version": "1.0"}, "invalid request")
+	f.fails(t, "admin", "stack.remove", mariadb(object{"series": "11.4/../.."}), "invalid request")
+	f.fails(t, "admin", "stack.install", mariadb(object{"version": "10.11.20"}), "già installato")
+	f.fails(t, "admin", "stack.upgrade", mariadb(object{"version": "10.11.19"}), "già alla versione")
+	f.fails(t, "admin", "stack.upgrade", mariadb(object{"version": "11.4.14"}), "non è installato")
+
+	// due serie insieme, ognuna con la sua porta
+	f.succeed(t, "stack.install", mariadb(object{"version": "11.4.14"}))
+	old, added := f.stack(t, "mariadb@10.11"), f.stack(t, "mariadb@11.4")
+	if old["serviceState"] != "active" || added["serviceState"] != "active" || old["port"] == added["port"] {
+		t.Errorf("both series should run on different ports: %v %v", old, added)
+	}
+
+	f.ok(t, "operator", "stack.service", mariadb(object{"series": "11.4", "action": "stop"}))
+	if got := f.stack(t, "mariadb@11.4"); got["serviceState"] != "inactive" {
+		t.Errorf("the service should be stopped: %v", got)
+	}
+	f.succeed(t, "stack.upgrade", mariadb(object{"version": "10.11.20"}))
+	if got := f.stack(t, "mariadb@10.11"); got["version"] != "10.11.20" {
+		t.Errorf("unexpected version: %v", got)
+	}
+
+	// i dati conservati non si possono riusare con una versione più vecchia
+	f.succeed(t, "stack.remove", mariadb(object{"series": "11.4"}))
+	if got := f.stack(t, "mariadb@11.4"); got["installed"] != false || got["serviceState"] != nil {
+		t.Errorf("only the data should remain: %v", got)
+	}
+	f.fails(t, "admin", "stack.remove", mariadb(object{"series": "11.4"}), "non è installato")
+	f.fails(t, "admin", "stack.install", mariadb(object{"version": "11.4.13"}), "più recente")
+	f.succeed(t, "stack.remove", mariadb(object{"series": "11.4", "deleteData": true}))
+	if got := f.stack(t, "mariadb@11.4"); got != nil {
+		t.Errorf("nothing should remain: %v", got)
+	}
+
+	// un web server ha una sola versione, che si aggiorna anche tra serie diverse
+	nginx := func(extra object) object {
+		extra["app"] = "nginx"
+		return extra
+	}
+	f.succeed(t, "stack.install", nginx(object{"version": "1.28.3"}))
+	f.fails(t, "admin", "stack.install", nginx(object{"version": "1.30.9"}), "già installato")
+	f.succeed(t, "stack.upgrade", nginx(object{"version": "1.30.9"}))
+	if got := f.stack(t, "nginx"); got["version"] != "1.30.9" || got["series"] != "1.30" || got["port"] != 80.0 {
+		t.Errorf("unexpected nginx: %v", got)
+	}
+	f.succeed(t, "stack.remove", nginx(object{"series": "1.30"}))
+	f.succeed(t, "stack.install", nginx(object{"version": "1.30.8"})) // non ha dati legati alla versione
+
+	for _, version := range []string{"8.4.29", "8.3.38"} {
+		f.succeed(t, "stack.install", object{"app": "php", "version": version})
+	}
+	if a, b := f.stack(t, "php@8.4"), f.stack(t, "php@8.3"); a["serviceState"] != "active" || b["serviceState"] != "active" {
+		t.Errorf("both PHP versions should run: %v %v", a, b)
+	}
+}

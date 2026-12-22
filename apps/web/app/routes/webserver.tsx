@@ -67,7 +67,7 @@ import type { Route } from "./+types/webserver";
 // Tipi speculari a @nyra/protocol (sites.ts): duplicati qui per non
 // trascinare zod nel bundle client, come nelle altre pagine.
 type SiteKind = "static" | "php" | "proxy";
-type SiteProxyTarget = "custom" | "apache" | "openlitespeed";
+type SiteEngine = "nginx" | "apache" | "openlitespeed";
 type SiteSslMode = "none" | "letsencrypt" | "manual";
 
 type SiteSsl = {
@@ -84,7 +84,7 @@ type Site = {
   kind: SiteKind;
   phpVersion: string | null;
   proxyPort: number | null;
-  proxyTarget: SiteProxyTarget;
+  engine: SiteEngine;
   ssl: SiteSsl;
   certificateReady: boolean;
   root: string;
@@ -92,21 +92,24 @@ type Site = {
   createdAt: string;
 };
 
-const PHP_VERSIONS = ["8.1", "8.2", "8.3", "8.4"] as const;
-
-/** Porte suggerite per i preset del reverse proxy: i backend vanno comunque
- * configurati per ascoltare in locale su quella porta. */
-const PROXY_TARGETS: Array<{ value: SiteProxyTarget; label: string; port: number | null }> = [
-  { value: "custom", label: "Porta personalizzata", port: null },
-  { value: "apache", label: "Apache HTTP Server", port: 8080 },
-  { value: "openlitespeed", label: "OpenLiteSpeed", port: 8088 },
+/** nginx riceve sempre le richieste; gli altri stanno dietro. */
+const ENGINES: Array<{ value: SiteEngine; label: string; hint: string }> = [
+  {
+    value: "nginx",
+    label: "Solo nginx",
+    hint: "Il più leggero. I file .htaccess vengono ignorati.",
+  },
+  {
+    value: "apache",
+    label: "nginx + Apache",
+    hint: "Per i siti che usano i file .htaccess: le modifiche valgono subito.",
+  },
+  {
+    value: "openlitespeed",
+    label: "nginx + OpenLiteSpeed",
+    hint: "Dei file .htaccess legge solo le regole di riscrittura, e solo all'avvio: dopo una modifica riavvialo dall'App Store.",
+  },
 ];
-
-const PROXY_TARGET_LABELS: Record<SiteProxyTarget, string> = {
-  custom: "Proxy",
-  apache: "Apache",
-  openlitespeed: "OpenLiteSpeed",
-};
 
 const DOMAIN_PATTERN =
   "[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*";
@@ -123,6 +126,8 @@ export async function clientLoader() {
       sites: [] as Site[],
       supported: false,
       message: null as string | null,
+      phpVersions: [] as string[],
+      engines: [] as SiteEngine[],
       error: body?.error ?? `impossibile leggere i siti (HTTP ${response.status})`,
     };
   }
@@ -130,6 +135,8 @@ export async function clientLoader() {
     supported: boolean;
     message: string | null;
     sites: Site[];
+    phpVersions: string[];
+    engines: SiteEngine[];
   };
   return { ...data, error: null };
 }
@@ -178,10 +185,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
         kind,
         phpVersion: kind === "php" ? String(formData.get("phpVersion") ?? "") : null,
         proxyPort: kind === "proxy" ? Number(formData.get("proxyPort") ?? 0) : null,
-        proxyTarget:
-          kind === "proxy"
-            ? (String(formData.get("proxyTarget") ?? "custom") as SiteProxyTarget)
-            : "custom",
+        engine: kind === "proxy" ? "nginx" : String(formData.get("engine") ?? "nginx"),
         ssl: {
           mode: sslMode,
           certPath: sslMode === "manual" && certPath ? certPath : null,
@@ -209,14 +213,12 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
 
 function kindBadge(site: Site): string {
   if (site.kind === "php") return `PHP ${site.phpVersion}`;
-  if (site.kind === "proxy") {
-    return `${PROXY_TARGET_LABELS[site.proxyTarget]} → 127.0.0.1:${site.proxyPort}`;
-  }
+  if (site.kind === "proxy") return `Proxy → 127.0.0.1:${site.proxyPort}`;
   return "Statico";
 }
 
 export default function Webserver({ loaderData }: Route.ComponentProps) {
-  const { sites, supported, message, error } = loaderData;
+  const { sites, supported, message, phpVersions, engines, error } = loaderData;
 
   const dashboardData = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard");
   const role = dashboardData?.user.role;
@@ -233,7 +235,8 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
   const [editorSite, setEditorSite] = useState<Site | "new" | null>(null);
   const [editorTab, setEditorTab] = useState("general");
   const [editorKind, setEditorKind] = useState<SiteKind>("static");
-  const [editorProxyTarget, setEditorProxyTarget] = useState<SiteProxyTarget>("custom");
+  const [editorEngine, setEditorEngine] = useState<SiteEngine>("nginx");
+  const [editorPhp, setEditorPhp] = useState("");
   const [editorProxyPort, setEditorProxyPort] = useState("");
   const [editorSslMode, setEditorSslMode] = useState<SiteSslMode>("none");
   const [editorLeEmail, setEditorLeEmail] = useState("");
@@ -249,12 +252,18 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
   const openEditor = (site: Site | "new") => {
     setEditorTab("general");
     setEditorKind(site === "new" ? "static" : site.kind);
-    setEditorProxyTarget(site === "new" ? "custom" : site.proxyTarget);
+    setEditorEngine(site === "new" ? "nginx" : site.engine);
+    setEditorPhp((site === "new" ? null : site.phpVersion) ?? phpVersions[0] ?? "");
     setEditorProxyPort(site === "new" ? "" : String(site.proxyPort ?? ""));
     setEditorSslMode(site === "new" ? "none" : site.ssl.mode);
     setEditorLeEmail(site === "new" ? "" : (site.ssl.letsencryptEmail ?? ""));
     setEditorSite(site);
   };
+
+  // un server o un PHP tolto nel frattempo resta visibile, ma non si può scegliere
+  const phpOptions = [...new Set([...phpVersions, ...(editorPhp ? [editorPhp] : [])])];
+  const engineInstalled = (engine: SiteEngine) => engine === "nginx" || engines.includes(engine);
+  const engineMissing = editorKind !== "proxy" && ENGINES.some((item) => !engineInstalled(item.value));
 
   useEffect(() => {
     if (saveFetcher.state === "idle" && saveFetcher.data && !saveFetcher.data.error) {
@@ -328,7 +337,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
       ) : null}
 
       {warning ? (
-        <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+        <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm whitespace-pre-wrap text-amber-700 dark:text-amber-400">
           {warning}
         </div>
       ) : null}
@@ -350,8 +359,8 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
             </EmptyMedia>
             <EmptyTitle>Nessun sito configurato</EmptyTitle>
             <EmptyDescription>
-              Crea un sito per generare il vhost nginx: statico, PHP via FPM oppure
-              reverse proxy verso un backend locale.
+              Crea un sito statico, PHP oppure un reverse proxy verso un&apos;app locale. Per
+              ognuno scegli se usare solo nginx o metterci dietro Apache o OpenLiteSpeed.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -380,7 +389,14 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                     ) : null}
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline">{kindBadge(site)}</Badge>
+                    <div className="flex flex-wrap gap-1">
+                      <Badge variant="outline">{kindBadge(site)}</Badge>
+                      {site.engine !== "nginx" ? (
+                        <Badge variant="secondary">
+                          {ENGINES.find((item) => item.value === site.engine)?.label}
+                        </Badge>
+                      ) : null}
+                    </div>
                   </TableCell>
                   <TableCell>
                     {site.certificateReady ? (
@@ -480,8 +496,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                 {isNewSite ? "Nuovo sito" : `Modifica — ${editing?.domain}`}
               </DialogTitle>
               <DialogDescription>
-                Il vhost nginx viene generato e ricaricato automaticamente
-                (dopo la verifica con nginx -t).
+                La configurazione viene generata, verificata e ricaricata automaticamente.
               </DialogDescription>
             </DialogHeader>
             <input type="hidden" name="intent" value={isNewSite ? "create" : "update"} />
@@ -499,7 +514,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                 </TabsTrigger>
                 <TabsTrigger value="backend">
                   <ServerIcon />
-                  Backend
+                  Servito da
                 </TabsTrigger>
                 <TabsTrigger value="ssl">
                   <LockIcon />
@@ -570,6 +585,42 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                     <option value="proxy">Reverse proxy</option>
                   </select>
                 </div>
+                {editorKind !== "proxy" ? (
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="site-engine">Web server</Label>
+                    <select
+                      id="site-engine"
+                      name="engine"
+                      className={SELECT_CLASS}
+                      value={editorEngine}
+                      onChange={(event) => setEditorEngine(event.target.value as SiteEngine)}
+                    >
+                      {ENGINES.map((item) => (
+                        <option
+                          key={item.value}
+                          value={item.value}
+                          disabled={!engineInstalled(item.value)}
+                        >
+                          {item.label}
+                          {engineInstalled(item.value) ? "" : " (non installato)"}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      {ENGINES.find((item) => item.value === editorEngine)?.hint}
+                      {engineMissing ? (
+                        <>
+                          {" "}
+                          Apache e OpenLiteSpeed si installano dall&apos;
+                          <Link to="/apps" className="font-medium underline underline-offset-4">
+                            App Store
+                          </Link>
+                          .
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
+                ) : null}
                 {editorKind === "php" ? (
                   <div className="flex flex-col gap-2">
                     <Label htmlFor="site-php">Versione PHP</Label>
@@ -577,64 +628,49 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                       id="site-php"
                       name="phpVersion"
                       className={SELECT_CLASS}
-                      defaultValue={editing?.phpVersion ?? "8.4"}
+                      value={editorPhp}
+                      onChange={(event) => setEditorPhp(event.target.value)}
+                      required
+                      onInvalid={() => setEditorTab("backend")}
                     >
-                      {PHP_VERSIONS.map((version) => (
+                      {phpOptions.length === 0 ? (
+                        <option value="">Nessuna versione installata</option>
+                      ) : null}
+                      {phpOptions.map((version) => (
                         <option key={version} value={version}>
                           PHP {version}
+                          {phpVersions.includes(version) ? "" : " (non installato)"}
                         </option>
                       ))}
                     </select>
                     <p className="text-xs text-muted-foreground">
-                      La versione scelta deve essere installata dall&apos;App Store.
+                      Altre versioni si installano dall&apos;
+                      <Link to="/apps" className="font-medium underline underline-offset-4">
+                        App Store
+                      </Link>
+                      .
                     </p>
                   </div>
                 ) : null}
                 {editorKind === "proxy" ? (
                   <>
                     <div className="flex flex-col gap-2">
-                      <Label htmlFor="site-proxy-target">Backend</Label>
-                      <select
-                        id="site-proxy-target"
-                        name="proxyTarget"
-                        className={SELECT_CLASS}
-                        value={editorProxyTarget}
-                        onChange={(event) => {
-                          const target = event.target.value as SiteProxyTarget;
-                          setEditorProxyTarget(target);
-                          const preset = PROXY_TARGETS.find(
-                            (item) => item.value === target,
-                          )?.port;
-                          if (preset) setEditorProxyPort(String(preset));
-                        }}
-                      >
-                        {PROXY_TARGETS.map((target) => (
-                          <option key={target.value} value={target.value}>
-                            {target.label}
-                            {target.port ? ` (porta ${target.port})` : ""}
-                          </option>
-                        ))}
-                      </select>
-                      <p className="text-xs text-muted-foreground">
-                        Nginx resta il front-end: il backend deve ascoltare in locale
-                        sulla porta indicata (installalo dall&apos;App Store e
-                        configuralo su quella porta).
-                      </p>
-                    </div>
-                    <div className="flex flex-col gap-2">
-                      <Label htmlFor="site-port">Porta del backend (su 127.0.0.1)</Label>
+                      <Label htmlFor="site-port">Porta dell&apos;app (su 127.0.0.1)</Label>
                       <Input
                         id="site-port"
                         name="proxyPort"
                         type="number"
                         min={1}
                         max={65535}
-                        placeholder="es. 8080"
+                        placeholder="es. 3000"
                         value={editorProxyPort}
                         onChange={(event) => setEditorProxyPort(event.target.value)}
                         required
                         onInvalid={() => setEditorTab("backend")}
                       />
+                      <p className="text-xs text-muted-foreground">
+                        Per un&apos;app già in ascolto su questo server, ad esempio Node.
+                      </p>
                     </div>
                   </>
                 ) : null}

@@ -1,0 +1,90 @@
+import { z } from "zod";
+import { PkgJobId, PkgJobState, ServiceState } from "./catalog.js";
+
+/** App che Nyra installa da sé sotto /nyra, estraendo i pacchetti ufficiali
+ * firmati: più serie della stessa app possono convivere, tranne per i web server. */
+export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "mariadb"]);
+export type StackAppId = z.infer<typeof StackAppId>;
+
+/** Serie di una versione ("11.4"): identifica l'istanza e la sua cartella. */
+export const StackSeries = z.string().regex(/^\d{1,4}(\.\d{1,4})?$/, "invalid series");
+export type StackSeries = z.infer<typeof StackSeries>;
+
+/** Versione completa ("11.4.14"). La forma è solo la prima barriera: l'agent
+ * accetta soltanto versioni presenti nell'indice ufficiale che ha letto lui. */
+export const StackVersionId = z.string().regex(/^\d{1,4}(\.\d{1,4}){1,3}$/, "invalid version");
+export type StackVersionId = z.infer<typeof StackVersionId>;
+
+/** stable: serie corrente senza una scadenza lunga dichiarata come le LTS. */
+export const StackSupport = z.enum(["lts", "stable", "rolling", "eol"]);
+export type StackSupport = z.infer<typeof StackSupport>;
+
+export const StackVersion = z.object({
+  version: StackVersionId,
+  series: StackSeries,
+  support: StackSupport,
+  /** Fine supporto della serie (YYYY-MM-DD), null se ignota. */
+  supportEndsAt: z.string().nullable(),
+  releasedAt: z.string().nullable(),
+  prerelease: z.boolean(),
+});
+export type StackVersion = z.infer<typeof StackVersion>;
+
+export const StackVersionsResult = z.object({
+  /** Dalla più recente. Solo versioni pubblicate per questo sistema. */
+  versions: z.array(StackVersion),
+});
+export type StackVersionsResult = z.infer<typeof StackVersionsResult>;
+
+export const StackApp = z.object({
+  id: StackAppId,
+  name: z.string(),
+  description: z.string(),
+  category: z.enum(["webserver", "php", "database"]),
+  /** true quando si può installare una sola versione alla volta. */
+  single: z.boolean(),
+});
+export type StackApp = z.infer<typeof StackApp>;
+
+export const StackInstance = z.object({
+  /** "mariadb@11.4"; solo "nginx" per le app con una versione alla volta */
+  id: z.string(),
+  app: StackAppId,
+  name: z.string(),
+  series: StackSeries,
+  version: StackVersionId,
+  /** 0 se l'app non usa una porta (PHP risponde su un socket). */
+  port: z.number().int(),
+  /** false quando l'app è stata rimossa conservando i dati. */
+  installed: z.boolean(),
+  /** null quando l'app non è installata. */
+  serviceState: ServiceState.nullable(),
+});
+export type StackInstance = z.infer<typeof StackInstance>;
+
+export const StackListResult = z.object({
+  supported: z.boolean(),
+  message: z.string().nullable(),
+  apps: z.array(StackApp),
+  instances: z.array(StackInstance),
+});
+export type StackListResult = z.infer<typeof StackListResult>;
+
+export const StackAction = z.enum(["install", "upgrade", "remove"]);
+export type StackAction = z.infer<typeof StackAction>;
+
+export const StackServiceAction = z.enum(["start", "stop", "restart"]);
+export type StackServiceAction = z.infer<typeof StackServiceAction>;
+
+export const StackJob = z.object({
+  id: PkgJobId,
+  app: StackAppId,
+  series: StackSeries,
+  action: StackAction,
+  state: PkgJobState,
+  log: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type StackJob = z.infer<typeof StackJob>;

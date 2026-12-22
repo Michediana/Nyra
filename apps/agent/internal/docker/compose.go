@@ -22,7 +22,7 @@ var (
 )
 
 func composeRoot() string {
-	return system.DataDir("NYRA_COMPOSE_ROOT", "/var/lib/nyra/compose", "compose")
+	return system.ComposeRoot()
 }
 
 func composeFile(name string) string {

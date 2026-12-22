@@ -11,6 +11,7 @@ import (
 
 	"nyra/agent/internal/packages"
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
 )
 
@@ -41,6 +42,14 @@ var engines = map[string]func() ([]database, error){
 	"mysql":   func() ([]database, error) { return sqlDatabases("mysql") },
 	"redis":   redisDatabases,
 	"mongodb": mongoDatabases,
+}
+
+// managedEngines fa lo stesso per le istanze sotto /nyra: ognuna ha il proprio
+// client e il proprio socket.
+var managedEngines = map[string]func(stack.Instance) ([]database, error){
+	"mariadb": func(i stack.Instance) ([]database, error) {
+		return sqlQueryWith(i.Client("mariadb"), "--no-defaults", "--socket="+i.Socket(), "--user=root")
+	},
 }
 
 func Instances(*protocol.Request) (any, error) {
@@ -75,6 +84,25 @@ func Instances(*protocol.Request) (any, error) {
 		}
 		out.Instances = append(out.Instances, item)
 	}
+	managed, err := stack.Instances()
+	if err != nil {
+		return nil, err
+	}
+	for _, current := range managed {
+		list, known := managedEngines[current.App]
+		if !known {
+			continue
+		}
+		item := instance{
+			Engine: current.App, AppID: current.ID, Name: current.Name, OK: true,
+			Version: &current.Version, ServiceState: current.ServiceState,
+		}
+		if item.Databases, err = list(current); err != nil {
+			message := err.Error()
+			item.OK, item.Error, item.Databases = false, &message, []database{}
+		}
+		out.Instances = append(out.Instances, item)
+	}
 	return out, nil
 }
 
@@ -89,22 +117,29 @@ const sqlQuery = "SELECT s.schema_name, COUNT(t.table_name), COALESCE(SUM(t.data
 func sqlDatabases(clients ...string) ([]database, error) {
 	var failure error
 	for _, client := range clients {
-		stdout, err := query(client, "--default-character-set=utf8mb4", "-N", "-B", "-e", sqlQuery)
-		if err != nil {
-			if failure == nil {
-				failure = err
-			}
-			continue
+		out, err := sqlQueryWith(client)
+		if err == nil {
+			return out, nil
 		}
-		out := []database{}
-		for _, line := range strings.Split(stdout, "\n") {
-			if fields := strings.Split(strings.TrimSuffix(line, "\r"), "\t"); len(fields) == 3 {
-				out = append(out, database{fields[0], number(fields[1]), number(fields[2])})
-			}
+		if failure == nil {
+			failure = err
 		}
-		return out, nil
 	}
 	return nil, failure
+}
+
+func sqlQueryWith(client string, args ...string) ([]database, error) {
+	stdout, err := query(client, append(args, "--default-character-set=utf8mb4", "-N", "-B", "-e", sqlQuery)...)
+	if err != nil {
+		return nil, err
+	}
+	out := []database{}
+	for _, line := range strings.Split(stdout, "\n") {
+		if fields := strings.Split(strings.TrimSuffix(line, "\r"), "\t"); len(fields) == 3 {
+			out = append(out, database{fields[0], number(fields[1]), number(fields[2])})
+		}
+	}
+	return out, nil
 }
 
 var redisLine = regexp.MustCompile(`(?m)^(db\d+):keys=(\d+)`)

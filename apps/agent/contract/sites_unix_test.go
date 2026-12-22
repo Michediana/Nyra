@@ -121,7 +121,7 @@ func TestSiteLifecycle(t *testing.T) {
 	delete(got, "createdAt")
 	want := object{
 		"domain": "a.test", "aliases": []any{}, "kind": "static", "phpVersion": nil, "proxyPort": nil,
-		"proxyTarget": "custom", "certificateReady": false, "enabled": true, "root": w.root + "/www/a.test",
+		"engine": "nginx", "certificateReady": false, "enabled": true, "root": w.root + "/www/a.test",
 		"ssl": object{"mode": "none", "certPath": nil, "keyPath": nil, "redirectHttp": true, "letsencryptEmail": nil},
 	}
 	if gotJSON, wantJSON := toJSON(got), toJSON(want); gotJSON != wantJSON {

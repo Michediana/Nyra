@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AppId, ServiceState } from "./catalog.js";
+import { ServiceState } from "./catalog.js";
 
 /** Famiglie di catalogo interrogabili come istanze database. */
 export const DbEngine = z.enum(["mariadb", "mysql", "redis", "mongodb"]);
@@ -18,7 +18,8 @@ export type DbDatabaseInfo = z.infer<typeof DbDatabaseInfo>;
  * ok=false e error spiega, senza far fallire l'intera operazione. */
 export const DbInstance = z.object({
   engine: DbEngine,
-  appId: AppId,
+  /** Id di catalogo ("redis") o di un'istanza sotto /nyra ("mariadb@11.4"). */
+  appId: z.string(),
   name: z.string(),
   version: z.string().nullable(),
   serviceState: ServiceState.nullable(),

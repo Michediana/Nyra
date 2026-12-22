@@ -17,20 +17,20 @@ export type SiteDomain = z.infer<typeof SiteDomain>;
 export const MAX_SITE_ALIASES = 10;
 
 /** Come viene servito il sito: file statici, PHP via FPM (fastcgi) oppure
- * reverse proxy verso un backend locale (es. Apache/OpenLiteSpeed o un'app). */
+ * reverse proxy verso un'app locale. */
 export const SiteKind = z.enum(["static", "php", "proxy"]);
 export type SiteKind = z.infer<typeof SiteKind>;
 
-/** Versioni PHP del catalogo (php8.1..php8.4): il client non può indicare
- * versioni arbitrarie, coerentemente con AppId. */
-export const SitePhpVersion = z.enum(["8.1", "8.2", "8.3", "8.4"]);
+/** Serie di PHP ("8.4"). La forma è solo la prima barriera: l'agent accetta
+ * soltanto quelle installate. */
+export const SitePhpVersion = z.string().regex(/^\d{1,2}\.\d{1,2}$/, "invalid PHP version");
 export type SitePhpVersion = z.infer<typeof SitePhpVersion>;
 
-/** Che cosa c'è dietro un sito proxy. Il traffico va comunque a
- * 127.0.0.1:proxyPort: apache/openlitespeed sono preset che documentano il
- * backend scelto (e suggeriscono la porta nella UI). */
-export const SiteProxyTarget = z.enum(["custom", "apache", "openlitespeed"]);
-export type SiteProxyTarget = z.infer<typeof SiteProxyTarget>;
+/** Chi serve i file e il PHP di un sito. nginx riceve sempre le richieste:
+ * con apache e openlitespeed le passa a quel server, che legge i .htaccess.
+ * Non vale per i siti proxy. */
+export const SiteEngine = z.enum(["nginx", "apache", "openlitespeed"]);
+export type SiteEngine = z.infer<typeof SiteEngine>;
 
 export const SiteLetsencryptEmail = z
   .string()
@@ -69,7 +69,7 @@ export const SiteSettings = z
     kind: SiteKind,
     phpVersion: SitePhpVersion.nullable().default(null),
     proxyPort: z.number().int().min(1).max(65535).nullable().default(null),
-    proxyTarget: SiteProxyTarget.default("custom"),
+    engine: SiteEngine.default("nginx"),
     ssl: SiteSsl.default(() => ({ ...SSL_NONE })),
   })
   .refine((site) => site.kind !== "php" || site.phpVersion !== null, {
@@ -92,7 +92,7 @@ export const Site = z.object({
   kind: SiteKind,
   phpVersion: SitePhpVersion.nullable(),
   proxyPort: z.number().int().nullable(),
-  proxyTarget: SiteProxyTarget,
+  engine: SiteEngine,
   ssl: SiteSsl,
   /** true quando i file del certificato esistono sul disco: solo allora il
    * vhost espone anche la porta 443. */
@@ -111,6 +111,10 @@ export const SiteListResult = z.object({
   supported: z.boolean(),
   message: z.string().nullable(),
   sites: z.array(Site),
+  /** Versioni di PHP che un sito può usare, dalla più recente. */
+  phpVersions: z.array(SitePhpVersion),
+  /** Server installati che si possono mettere dietro nginx. */
+  engines: z.array(SiteEngine),
 });
 export type SiteListResult = z.infer<typeof SiteListResult>;
 

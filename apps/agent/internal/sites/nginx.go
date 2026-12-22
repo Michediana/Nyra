@@ -1,12 +1,15 @@
 package sites
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
+	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
 )
 
@@ -24,9 +27,33 @@ func firstExisting(env string, candidates ...string) string {
 
 // I binari non sono sempre nel PATH dell'agent: si cercano nei percorsi noti.
 
-func nginxBinary() string {
-	return firstExisting("NYRA_NGINX_BIN",
-		"/opt/homebrew/bin/nginx", "/usr/local/bin/nginx", "/usr/sbin/nginx", "/usr/bin/nginx")
+// frontend è l'nginx che riceve il traffico.
+type frontend struct {
+	managed bool     // installato da Nyra sotto /nyra, non dal sistema
+	command []string // vuoto se il programma non si trova
+	dir     string   // cartella dei vhost attivi, vuota se nginx non è installato
+	fastcgi string   // fastcgi_params
+}
+
+func currentFrontend() frontend {
+	if os.Getenv("NYRA_NGINX_BIN") == "" && os.Getenv("NYRA_NGINX_SITES_DIR") == "" {
+		if own, err := stack.Installed("nginx", ""); err == nil && own != nil {
+			return frontend{true, own.NginxCommand(), own.Config("sites"), own.Program("etc/nginx/fastcgi_params")}
+		}
+	}
+	// fastcgi_params è relativo al prefix di nginx: c'è sia su Debian/Ubuntu
+	// sia con Homebrew
+	f := frontend{dir: systemSitesDir(), fastcgi: "fastcgi_params"}
+	if binary := firstExisting("NYRA_NGINX_BIN",
+		"/opt/homebrew/bin/nginx", "/usr/local/bin/nginx", "/usr/sbin/nginx", "/usr/bin/nginx"); binary != "" {
+		f.command = []string{binary}
+	}
+	return f
+}
+
+func (f frontend) run(args ...string) (stderr string, err error) {
+	_, stderr, err = system.Exec(nil, f.command[0], slices.Concat(f.command[1:], args)...)
+	return stderr, err
 }
 
 func certbotBinary() string {
@@ -34,9 +61,10 @@ func certbotBinary() string {
 		"/opt/homebrew/bin/certbot", "/usr/local/bin/certbot", "/usr/bin/certbot", "/snap/bin/certbot")
 }
 
-// enabledDir è la cartella dei vhost attivi, già inclusa dalla configurazione
-// predefinita di nginx. Vuota se nginx non è installato.
-func enabledDir() string {
+func enabledDir() string { return currentFrontend().dir }
+
+// systemSitesDir è già inclusa dalla configurazione predefinita di nginx.
+func systemSitesDir() string {
 	if runtime.GOOS == "linux" {
 		return firstExisting("NYRA_NGINX_SITES_DIR", "/etc/nginx/sites-enabled")
 	}
@@ -53,21 +81,33 @@ func isEnabled(domain string) bool {
 	return dir != "" && exists(enabledLink(dir, domain))
 }
 
-// testAndReload valida tutta la configurazione e la ricarica. Un test fallito
+// testAndReload valida tutta la configurazione e la ricarica, prima quella dei
+// web server a cui nginx passerà le richieste. Un test fallito
 // è un errore (chi chiama ripristina); un reload fallito è solo un avviso:
 // di solito nginx è fermo e leggerà la configurazione all'avvio.
 func testAndReload() (warning string, err error) {
-	nginx := nginxBinary()
-	if nginx == "" {
+	warning, err = syncEngines()
+	if err != nil {
+		return "", err
+	}
+	nginx := currentFrontend()
+	if len(nginx.command) == 0 {
 		return "binario nginx non trovato: configurazione scritta ma non ricaricata", nil
 	}
-	if _, stderr, err := system.Exec(nil, nginx, "-t"); err != nil {
+	if stderr, err := nginx.run("-t"); err != nil {
 		return "", fmt.Errorf("la configurazione non supera nginx -t:\n%s", detail(stderr, err))
 	}
-	if _, stderr, err := system.Exec(nil, nginx, "-s", "reload"); err != nil {
+	if stderr, err := nginx.run("-s", "reload"); err != nil {
 		return "configurazione valida ma reload non riuscito (nginx è in esecuzione?): " + detail(stderr, err), nil
 	}
-	return "", nil
+	return warning, nil
+}
+
+// rollback va chiamata dopo aver rimesso a posto i file, con l'eventuale
+// errore: riallinea anche i web server dietro nginx.
+func rollback(cause error, restored ...error) error {
+	_, err := syncEngines()
+	return errors.Join(append([]error{cause}, append(restored, err)...)...)
 }
 
 func detail(stderr string, err error) string {
@@ -87,7 +127,26 @@ func phpUpstream(version string) string {
 }
 
 // backendConf è la parte comune ai blocchi 80 e 443.
-func (r *record) backendConf() string {
+func (r *record) backendConf(f frontend) (string, error) {
+	if r.Engine != "nginx" {
+		server, err := stack.Installed(r.Engine, "")
+		if err != nil {
+			return "", err
+		}
+		if server == nil {
+			return "", fmt.Errorf("%s non è installato: installalo dall'App Store", engines[r.Engine].name)
+		}
+		// X-Forwarded-For non contiene ciò che dichiara il visitatore: i due
+		// server lo prendono per il suo indirizzo
+		return fmt.Sprintf(`    location / {
+        proxy_pass http://127.0.0.1:%d;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+`, server.Port), nil
+	}
 	switch r.Kind {
 	case "proxy":
 		return fmt.Sprintf(`    location / {
@@ -97,32 +156,42 @@ func (r *record) backendConf() string {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
-`, *r.ProxyPort)
+`, *r.ProxyPort), nil
 	case "php":
-		// fastcgi_params è relativo al prefix di nginx: c'è sia su
-		// Debian/Ubuntu sia con Homebrew
+		upstream := phpUpstream(*r.PHPVersion)
+		if f.managed {
+			socket, err := r.phpSocket()
+			if err != nil {
+				return "", err
+			}
+			upstream = "unix:" + socket
+		}
 		return fmt.Sprintf(`    root %s;
     index index.php index.html;
     location / {
         try_files $uri $uri/ /index.php?$query_string;
     }
     location ~ \.php$ {
-        include fastcgi_params;
+        include %s;
         fastcgi_pass %s;
         fastcgi_index index.php;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
     }
-`, r.Root, phpUpstream(*r.PHPVersion))
+`, r.Root, f.fastcgi, upstream), nil
 	}
 	return fmt.Sprintf(`    root %s;
     index index.html index.htm;
     location / {
         try_files $uri $uri/ =404;
     }
-`, r.Root)
+`, r.Root), nil
 }
 
-func (r *record) nginxConf() string {
+func (r *record) nginxConf() (string, error) {
+	backend, err := r.backendConf(currentFrontend())
+	if err != nil {
+		return "", err
+	}
 	names := strings.Join(append([]string{r.Domain}, r.Aliases...), " ")
 	logs := filepath.Join(siteDir(r.Domain), "logs")
 	logConf := fmt.Sprintf("    access_log %s;\n    error_log %s;\n",
@@ -147,7 +216,7 @@ server {
     }
 `)
 	} else {
-		conf.WriteString(r.backendConf())
+		conf.WriteString(backend)
 	}
 	conf.WriteString("}\n")
 
@@ -159,7 +228,7 @@ server {
     ssl_certificate %s;
     ssl_certificate_key %s;
 %s%s}
-`, names, *r.SSL.CertPath, *r.SSL.KeyPath, logConf, r.backendConf())
+`, names, *r.SSL.CertPath, *r.SSL.KeyPath, logConf, backend)
 	}
-	return conf.String()
+	return conf.String(), nil
 }

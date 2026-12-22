@@ -35,6 +35,13 @@ func (d distro) repositoryName() string {
 	return "debian"
 }
 
+// Distro restituisce distribuzione e versione come compaiono nei repository
+// (es. "ubuntu", "noble").
+func Distro() (name, codename string) {
+	d := readDistro()
+	return d.repositoryName(), d.codenameOrDefault()
+}
+
 func (d distro) codenameOrDefault() string {
 	switch {
 	case d.codename != "":

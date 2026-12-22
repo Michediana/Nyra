@@ -1,0 +1,74 @@
+package stack
+
+import (
+	"regexp"
+
+	"nyra/agent/internal/protocol"
+)
+
+// WebUser serve i siti: nginx, i web server dietro di lui e PHP condividono
+// l'utente, così i file di un sito sono leggibili da tutti e scrivibili da PHP.
+const WebUser = "nyra-www"
+
+// recipe descrive come installare un'app dai suoi pacchetti .deb ufficiali.
+type recipe struct {
+	ID          string `json:"id"` // gli id sono quelli di StackAppId
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Category    string `json:"category"`
+	// Single: una sola versione installata alla volta (i web server)
+	Single bool `json:"single"`
+
+	account  string                             // utente del servizio, "nyra-<app>" se vuoto
+	port     int                                // prima porta da provare, 0 se l'app non ne usa
+	fixed    []int                              // porte obbligatorie, al posto di port
+	packages func(series string) *regexp.Regexp // pacchetti da estrarre, tra quelli del repository
+	skip     *regexp.Regexp                     // librerie richieste dai pacchetti ma inutili qui
+	system   []string                           // altri pacchetti di sistema necessari
+	binaries []string                           // di questi si verificano le librerie; percorsi relativi, anche con *
+	versions func(distro, codename string) ([]Version, error)
+	// arrange completa il programma appena estratto in root
+	arrange func(root string, p paths) error
+	// config sono i file iniziali in p.etc(), per nome
+	config func(p paths) (map[string]string, error)
+	// prepare crea ciò che il servizio si aspetta di trovare
+	prepare func(p paths) error
+	// initialized: la cartella dei dati contiene già un database
+	initialized func(p paths) bool
+	initialize  func(p paths) command
+	unit        func(p paths) string
+	// migrate aggiorna i dati dopo un aggiornamento, a servizio avviato
+	migrate func(p paths) command
+	// test verifica la configurazione senza toccare il servizio
+	test func(p paths) command
+}
+
+// source è il repository che pubblica una versione.
+type source struct {
+	url, component string
+	key            []byte
+	pin            string // versione del pacchetto, se il repository ne ha più d'una
+}
+
+type command []string
+
+var recipes = []*recipe{nginx, apache, openlitespeed, php, mariadb}
+
+func recipeByID(id string) *recipe {
+	for _, app := range recipes {
+		if app.ID == id {
+			return app
+		}
+	}
+	panic("no recipe for " + id)
+}
+
+// recipeOf: l'id è già validato dallo schema.
+func recipeOf(request *protocol.Request) *recipe {
+	return recipeByID(request.Operation.Payload.String("app"))
+}
+
+func always(expression string) func(string) *regexp.Regexp {
+	compiled := regexp.MustCompile(expression)
+	return func(string) *regexp.Regexp { return compiled }
+}

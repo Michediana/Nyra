@@ -85,7 +85,7 @@ func restrictedBase() (real, virtual string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	www, err := filepath.Abs(system.DataDir("NYRA_WWW_ROOT", "/var/www", "www"))
+	www, err := filepath.Abs(system.WWWRoot())
 	if err != nil {
 		return "", "", err
 	}

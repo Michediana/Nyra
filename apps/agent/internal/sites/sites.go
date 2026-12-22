@@ -9,12 +9,16 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
 	"nyra/agent/internal/jobs"
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/stack"
+	"nyra/agent/internal/system"
 )
 
 const nginxMissing = "directory dei vhost nginx non trovata: installa nginx dall'App Store"
@@ -35,6 +39,9 @@ type listResult struct {
 	Supported bool    `json:"supported"`
 	Message   *string `json:"message"`
 	Sites     []site  `json:"sites"`
+	// ciò che un sito può usare: versioni di PHP e web server dietro nginx
+	PHPVersions []string `json:"phpVersions"`
+	Engines     []string `json:"engines"`
 }
 
 type mutateResult struct {
@@ -51,19 +58,24 @@ func result(warning string) mutateResult {
 func List(*protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
-	entries, err := os.ReadDir(sitesRoot()) // già in ordine alfabetico
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.ReadDir(system.SitesRoot()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	out := listResult{Supported: enabledDir() != "", Sites: []site{}}
+	nginx := currentFrontend()
+	out := listResult{Supported: nginx.dir != "", Sites: []site{}}
+	var err error
+	if out.PHPVersions, err = nginx.phpVersions(); err != nil {
+		return nil, err
+	}
+	if out.Engines, err = nginx.engines(); err != nil {
+		return nil, err
+	}
 	if !out.Supported {
 		message := nginxMissing
 		out.Message = &message
 	}
-	for _, entry := range entries {
-		if r := readRecord(entry.Name()); r != nil {
-			out.Sites = append(out.Sites, site{r, r.certificateReady(), isEnabled(r.Domain)})
-		}
+	for _, r := range records() {
+		out.Sites = append(out.Sites, site{r, r.certificateReady(), isEnabled(r.Domain)})
 	}
 	return out, nil
 }
@@ -82,7 +94,10 @@ func Create(request *protocol.Request) (any, error) {
 	if exists(siteFile(r.Domain)) {
 		return nil, errors.New("esiste già un sito con questo dominio")
 	}
-	r.Root = filepath.Join(wwwRoot(), r.Domain)
+	if err := r.checkRequirements(currentFrontend()); err != nil {
+		return nil, err
+	}
+	r.Root = filepath.Join(system.WWWRoot(), r.Domain)
 	r.CreatedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 
 	if err := prepareRoot(r.Domain); err != nil {
@@ -98,24 +113,32 @@ func Create(request *protocol.Request) (any, error) {
 	if err != nil {
 		// il vhost rotto non deve restare attivo né in elenco; la document root
 		// resta, perché può contenere file dell'utente
-		return nil, errors.Join(err, remove(link), os.RemoveAll(siteDir(r.Domain)))
+		return nil, rollback(err, remove(link), os.RemoveAll(siteDir(r.Domain)))
 	}
 	return result(warning), nil
 }
 
 // prepareRoot crea la document root e vi mette una pagina segnaposto se è
-// vuota. Passa da os.Root perché /var/www è scrivibile da altri: se la cartella
+// vuota. Passa da os.Root perché la cartella dei siti è scrivibile da altri: se la cartella
 // è un symlink che esce, non ci scrive dentro.
 func prepareRoot(domain string) error {
-	if err := os.MkdirAll(wwwRoot(), 0o755); err != nil {
+	if err := os.MkdirAll(system.WWWRoot(), 0o755); err != nil {
 		return err
 	}
-	www, err := os.OpenRoot(wwwRoot())
+	www, err := os.OpenRoot(system.WWWRoot())
 	if err != nil {
 		return err
 	}
 	defer www.Close()
-	if err := www.Mkdir(domain, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+	owner := webOwner()
+	if err := www.Mkdir(domain, 0o755); err == nil {
+		// PHP deve poter scrivere nel sito (caricamenti, aggiornamenti)
+		if owner != nil {
+			if err := www.Lchown(domain, owner.uid, owner.gid); err != nil {
+				return err
+			}
+		}
+	} else if !errors.Is(err, fs.ErrExist) {
 		return err
 	}
 	info, err := www.Stat(domain)
@@ -127,7 +150,7 @@ func prepareRoot(domain string) error {
 		return err
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%s esiste e non è una cartella", filepath.Join(wwwRoot(), domain))
+		return fmt.Errorf("%s esiste e non è una cartella", filepath.Join(system.WWWRoot(), domain))
 	}
 	directory, err := www.Open(domain)
 	if err != nil {
@@ -142,7 +165,26 @@ func prepareRoot(domain string) error {
 		return err
 	}
 	_, err = fmt.Fprintf(page, placeholder, domain, domain)
+	if owner != nil {
+		err = errors.Join(err, page.Chown(owner.uid, owner.gid))
+	}
 	return errors.Join(err, page.Close())
+}
+
+type owner struct{ uid, gid int }
+
+// webOwner è l'utente che serve i siti, nil se non esiste: nginx di sistema.
+func webOwner() *owner {
+	account, err := user.Lookup(stack.WebUser)
+	if err != nil {
+		return nil
+	}
+	uid, uidErr := strconv.Atoi(account.Uid)
+	gid, gidErr := strconv.Atoi(account.Gid)
+	if uidErr != nil || gidErr != nil {
+		return nil
+	}
+	return &owner{uid, gid}
 }
 
 const placeholder = `<!doctype html>
@@ -167,6 +209,9 @@ func Update(request *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := r.checkRequirements(currentFrontend()); err != nil {
+		return nil, err
+	}
 	r.Root, r.CreatedAt = previous.Root, previous.CreatedAt
 	if r.SSL.Mode == "letsencrypt" && previous.SSL.Mode == "letsencrypt" {
 		r.SSL.CertPath, r.SSL.KeyPath = previous.SSL.CertPath, previous.SSL.KeyPath
@@ -179,7 +224,7 @@ func Update(request *protocol.Request) (any, error) {
 	}
 	warning, err := testAndReload()
 	if err != nil {
-		return nil, errors.Join(err, previous.save())
+		return nil, rollback(err, previous.save())
 	}
 	return result(warning), nil
 }
@@ -188,17 +233,24 @@ func Toggle(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	domain := request.Operation.Payload.String("domain")
-	if readRecord(domain) == nil {
+	r := readRecord(domain)
+	if r == nil {
 		return nil, errNotFound
 	}
-	dir := enabledDir()
-	if dir == "" {
+	nginx := currentFrontend()
+	if nginx.dir == "" {
 		return nil, errors.New(nginxMissing)
 	}
-	link := enabledLink(dir, domain)
+	link := enabledLink(nginx.dir, domain)
 	var err error
 	if request.Operation.Payload.Bool("enabled", false) {
-		err = replaceLink(link, domain)
+		if err := r.checkRequirements(nginx); err != nil {
+			return nil, err
+		}
+		// rigenerato: nel frattempo nginx, porte o PHP possono essere cambiati
+		if err = r.save(); err == nil {
+			err = replaceLink(link, domain)
+		}
 	} else {
 		err = remove(link)
 	}
@@ -207,7 +259,7 @@ func Toggle(request *protocol.Request) (any, error) {
 	}
 	warning, err := testAndReload()
 	if err != nil {
-		return nil, errors.Join(err, remove(link))
+		return nil, rollback(err, remove(link))
 	}
 	return result(warning), nil
 }
@@ -335,7 +387,7 @@ func activateCertificate(domain string, email *string, logLine func(string)) err
 	logLine("vhost rigenerato con listen 443 e redirect secondo impostazioni")
 	warning, err := testAndReload()
 	if err != nil {
-		return errors.Join(err, previous.save())
+		return rollback(err, previous.save())
 	}
 	if warning != "" {
 		logLine(warning)

@@ -20,6 +20,32 @@ func DataDir(env, linux, name string) string {
 	return filepath.Join(home, ".nyra", name)
 }
 
+// Home contiene tutto ciò che Nyra installa e gestisce.
+func Home() string { return DataDir("NYRA_HOME", "/nyra", "stack") }
+
+// SitesRoot contiene la configurazione dei siti, WWWRoot i loro file e
+// ComposeRoot i progetti Docker.
+func SitesRoot() string {
+	return DataDir("NYRA_SITES_ROOT", settled("panel/sites", legacySites, legacySites), "sites")
+}
+func WWWRoot() string {
+	return DataDir("NYRA_WWW_ROOT", settled("www", "/var/www", legacySites), "www")
+}
+func ComposeRoot() string {
+	return DataDir("NYRA_COMPOSE_ROOT", settled("panel/compose", "/var/lib/nyra/compose", "/var/lib/nyra/compose"), "compose")
+}
+
+const legacySites = "/var/lib/nyra/sites"
+
+// settled: prima di /nyra i dati stavano altrove. Dove esiste marker
+// l'installazione è di allora e resta nel percorso di allora, legacy.
+func settled(name, legacy, marker string) string {
+	if _, err := os.Stat(marker); err == nil {
+		return legacy
+	}
+	return filepath.Join(Home(), name)
+}
+
 // WriteAtomic evita di lasciare un file a metà se l'agent si interrompe.
 func WriteAtomic(path string, content []byte, perm fs.FileMode) error {
 	temporary := path + ".tmp"

@@ -1,0 +1,350 @@
+// Package stack installa le app sotto /nyra: scarica i pacchetti ufficiali
+// firmati e li estrae senza installarli, così più serie della stessa app
+// convivono. Ogni serie è un'istanza con dati, porta e servizio propri.
+//
+//	/nyra/server/<app>/<serie>/<versione>  programma; "current" indica quella attiva
+//	/nyra/data/<app>/<serie>               dati
+//	/nyra/etc/<app>/<serie>                configurazione
+//	/nyra/logs/<app>/<serie>               log
+//
+// I web server hanno una sola versione installata e nei percorsi non c'è la
+// serie: /nyra/server/nginx/<versione>, /nyra/etc/nginx.
+package stack
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"nyra/agent/internal/jobs"
+	"nyra/agent/internal/packages"
+	"nyra/agent/internal/protocol"
+)
+
+type Version struct {
+	Version       string  `json:"version"`
+	Series        string  `json:"series"`
+	Support       string  `json:"support"` // lts, stable, rolling, eol
+	SupportEndsAt *string `json:"supportEndsAt"`
+	ReleasedAt    *string `json:"releasedAt"`
+	Prerelease    bool    `json:"prerelease"`
+
+	source source
+}
+
+type Instance struct {
+	ID           string  `json:"id"`
+	App          string  `json:"app"`
+	Name         string  `json:"name"`
+	Series       string  `json:"series"`
+	Version      string  `json:"version"`
+	Port         int     `json:"port"`
+	Installed    bool    `json:"installed"`
+	ServiceState *string `json:"serviceState"`
+}
+
+type listResult struct {
+	Supported bool       `json:"supported"`
+	Message   *string    `json:"message"`
+	Apps      []*recipe  `json:"apps"`
+	Instances []Instance `json:"instances"`
+}
+
+// plan è un'operazione pronta da eseguire.
+type plan struct {
+	steps []jobs.Step
+	// discard toglie i file temporanei se il job non parte nemmeno
+	discard func()
+	// finally viene chiamata alla fine del job, con l'eventuale errore
+	finally func(error)
+}
+
+// backend è il sistema reale (Linux) oppure la simulazione.
+type backend interface {
+	message() string // avviso da mostrare nel pannello, vuoto se non serve
+	versions(app *recipe) ([]Version, error)
+	instances() ([]Instance, error)
+	install(app *recipe, version Version) (plan, error)
+	upgrade(app *recipe, from Instance, to Version) (plan, error)
+	remove(app *recipe, instance Instance, deleteData bool) (plan, error)
+	service(instance Instance, action string) error
+}
+
+var current = sync.OnceValues(func() (backend, error) {
+	switch {
+	case packages.Simulated() || runtime.GOOS == "windows":
+		return newSimulated(), nil
+	case runtime.GOOS != "linux":
+		return nil, errors.New("le installazioni sotto /nyra sono disponibili solo su Linux")
+	}
+	if _, err := os.Stat("/usr/bin/apt-get"); err != nil {
+		return nil, errors.New("questa distribuzione non è supportata: serve apt (Debian/Ubuntu)")
+	}
+	if _, err := os.Stat("/run/systemd/system"); err != nil {
+		return nil, errors.New("systemd non è in esecuzione: i servizi non possono essere gestiti")
+	}
+	return linux{}, nil
+})
+
+func List(*protocol.Request) (any, error) {
+	b, unsupported := current()
+	if unsupported != nil {
+		message := unsupported.Error()
+		return listResult{Message: &message, Apps: []*recipe{}, Instances: []Instance{}}, nil
+	}
+	instances, err := b.instances()
+	if err != nil {
+		return nil, err
+	}
+	result := listResult{Supported: true, Apps: recipes, Instances: instances}
+	if message := b.message(); message != "" {
+		result.Message = &message
+	}
+	return result, nil
+}
+
+// Instances elenca le istanze installate. Vuoto dove non è supportato.
+func Instances() ([]Instance, error) {
+	b, unsupported := current()
+	if unsupported != nil {
+		return nil, nil
+	}
+	all, err := b.instances()
+	return slices.DeleteFunc(all, func(i Instance) bool { return !i.Installed }), err
+}
+
+const versionsTTL = time.Hour
+
+type cachedVersions struct {
+	mu   sync.Mutex // chi arriva durante una lettura ne aspetta il risultato
+	list []Version
+	at   time.Time
+}
+
+var cache = func() map[string]*cachedVersions {
+	out := map[string]*cachedVersions{}
+	for _, app := range recipes {
+		out[app.ID] = &cachedVersions{}
+	}
+	return out
+}()
+
+func versionsOf(b backend, app *recipe) ([]Version, error) {
+	c := cache[app.ID]
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.list != nil && time.Since(c.at) < versionsTTL {
+		return c.list, nil
+	}
+	list, err := b.versions(app)
+	if err != nil {
+		// meglio un elenco vecchio che nessun elenco
+		if c.list != nil {
+			log.Printf("cannot refresh %s versions: %v", app.ID, err)
+			return c.list, nil
+		}
+		return nil, fmt.Errorf("impossibile leggere le versioni di %s: %w", app.Name, err)
+	}
+	slices.SortFunc(list, func(a, b Version) int { return compare(b.Version, a.Version) })
+	c.list, c.at = list, time.Now()
+	return list, nil
+}
+
+func Versions(request *protocol.Request) (any, error) {
+	b, err := current()
+	if err != nil {
+		return nil, err
+	}
+	list, err := versionsOf(b, recipeOf(request))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"versions": list}, nil
+}
+
+type jobMeta struct {
+	App    string `json:"app"`
+	Series string `json:"series"`
+	Action string `json:"action"`
+}
+
+var runner = jobs.NewRunner[jobMeta]("un'altra installazione è già in corso: attendi che finisca")
+
+func start(p plan, meta jobMeta) (any, error) {
+	started, err := runner.Start(meta, p.steps, p.finally)
+	if err != nil {
+		if p.discard != nil {
+			p.discard()
+		}
+		return nil, err
+	}
+	return started, nil
+}
+
+func Job(request *protocol.Request) (any, error) {
+	status, meta, err := runner.Get(request.Operation.Payload.String("jobId"))
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		jobs.Status
+		jobMeta
+	}{status, meta}, nil
+}
+
+func Install(request *protocol.Request) (any, error) {
+	b, app, version, existing, err := target(request)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil && existing.Installed {
+		return nil, fmt.Errorf("%s è già installato (versione %s)", existing.Name, existing.Version)
+	}
+	// i dati conservati possono essere già nel formato della versione più nuova
+	if existing != nil && app.initialize != nil && compare(version.Version, existing.Version) < 0 {
+		return nil, fmt.Errorf("i dati conservati sono della versione %s: installa quella o una più recente", existing.Version)
+	}
+	p, err := b.install(app, version)
+	if err != nil {
+		return nil, err
+	}
+	return start(p, jobMeta{app.ID, version.Series, "install"})
+}
+
+func Upgrade(request *protocol.Request) (any, error) {
+	b, app, version, existing, err := target(request)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil || !existing.Installed {
+		return nil, fmt.Errorf("%s %s non è installato", app.Name, version.Series)
+	}
+	if compare(version.Version, existing.Version) <= 0 {
+		return nil, fmt.Errorf("%s è già alla versione %s", existing.Name, existing.Version)
+	}
+	p, err := b.upgrade(app, *existing, version)
+	if err != nil {
+		return nil, err
+	}
+	return start(p, jobMeta{app.ID, version.Series, "upgrade"})
+}
+
+func Remove(request *protocol.Request) (any, error) {
+	b, err := current()
+	if err != nil {
+		return nil, err
+	}
+	instance, err := requested(b, request)
+	if err != nil {
+		return nil, err
+	}
+	deleteData := request.Operation.Payload.Bool("deleteData", false)
+	if !instance.Installed && !deleteData {
+		return nil, fmt.Errorf("%s non è installato", instance.Name)
+	}
+	if sites := InUse(instance.App, instance.Series); len(sites) > 0 {
+		return nil, fmt.Errorf("%s serve ancora dei siti: %s. Spostali o eliminali prima di rimuoverlo",
+			instance.Name, strings.Join(sites, ", "))
+	}
+	p, err := b.remove(recipeOf(request), *instance, deleteData)
+	if err != nil {
+		return nil, err
+	}
+	return start(p, jobMeta{instance.App, instance.Series, "remove"})
+}
+
+func Service(request *protocol.Request) (any, error) {
+	b, err := current()
+	if err != nil {
+		return nil, err
+	}
+	instance, err := requested(b, request)
+	if err != nil {
+		return nil, err
+	}
+	if !instance.Installed {
+		return nil, fmt.Errorf("%s non è installato", instance.Name)
+	}
+	return nil, b.service(*instance, request.Operation.Payload.String("action"))
+}
+
+// target legge app e versione: la versione deve essere nell'indice ufficiale.
+// existing è l'istanza che ne prenderebbe il posto, nil se non c'è.
+func target(request *protocol.Request) (b backend, app *recipe, version Version, existing *Instance, err error) {
+	if b, err = current(); err != nil {
+		return
+	}
+	app = recipeOf(request)
+	list, err := versionsOf(b, app)
+	if err != nil {
+		return
+	}
+	wanted := request.Operation.Payload.String("version")
+	index := slices.IndexFunc(list, func(v Version) bool { return v.Version == wanted })
+	if index < 0 {
+		err = fmt.Errorf("%s %s non è pubblicato per questo sistema", app.Name, wanted)
+		return
+	}
+	version = list[index]
+	existing, err = find(b, app, version.Series)
+	return
+}
+
+func requested(b backend, request *protocol.Request) (*Instance, error) {
+	app, series := recipeOf(request), request.Operation.Payload.String("series")
+	instance, err := find(b, app, series)
+	if err == nil && instance == nil {
+		err = fmt.Errorf("%s %s non è installato", app.Name, series)
+	}
+	return instance, err
+}
+
+func find(b backend, app *recipe, series string) (*Instance, error) {
+	all, err := b.instances()
+	if err != nil {
+		return nil, err
+	}
+	for _, instance := range all {
+		if instance.App == app.ID && (app.Single || instance.Series == series) {
+			return &instance, nil
+		}
+	}
+	return nil, nil
+}
+
+func newInstance(app *recipe, version string, port int) Instance {
+	series := seriesOf(version)
+	instance := Instance{
+		ID: app.ID + "@" + series, App: app.ID, Name: app.Name + " " + series,
+		Series: series, Version: version, Port: port,
+	}
+	if app.Single {
+		instance.ID, instance.Name = app.ID, app.Name
+	}
+	return instance
+}
+
+// seriesOf: "11.4.14" appartiene alla serie "11.4".
+func seriesOf(version string) string {
+	parts := strings.SplitN(version, ".", 3)
+	return strings.Join(parts[:min(2, len(parts))], ".")
+}
+
+// compare ordina versioni numeriche ("11.4.9" < "11.4.14").
+func compare(a, b string) int {
+	numbers := func(version string) (out []int) {
+		for _, part := range strings.Split(version, ".") {
+			n, _ := strconv.Atoi(part)
+			out = append(out, n)
+		}
+		return out
+	}
+	return slices.Compare(numbers(a), numbers(b))
+}

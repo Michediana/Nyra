@@ -195,6 +195,237 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "stack.list"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.versions"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb"
+                  ]
+                }
+              },
+              "required": [
+                "app"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.install"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb"
+                  ]
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4}){1,3}$"
+                }
+              },
+              "required": [
+                "app",
+                "version"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.upgrade"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb"
+                  ]
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4}){1,3}$"
+                }
+              },
+              "required": [
+                "app",
+                "version"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.remove"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                },
+                "deleteData": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "app",
+                "series"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.service"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "start",
+                    "stop",
+                    "restart"
+                  ]
+                }
+              },
+              "required": [
+                "app",
+                "series",
+                "action"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.job"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "jobId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "jobId"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "db.instances"
             },
             "payload": {
@@ -765,12 +996,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "enum": [
-                        "8.1",
-                        "8.2",
-                        "8.3",
-                        "8.4"
-                      ]
+                      "pattern": "^\\d{1,2}\\.\\d{1,2}$"
                     },
                     {
                       "type": "null"
@@ -790,11 +1016,11 @@
                     }
                   ]
                 },
-                "proxyTarget": {
-                  "default": "custom",
+                "engine": {
+                  "default": "nginx",
                   "type": "string",
                   "enum": [
-                    "custom",
+                    "nginx",
                     "apache",
                     "openlitespeed"
                   ]
@@ -913,12 +1139,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "enum": [
-                        "8.1",
-                        "8.2",
-                        "8.3",
-                        "8.4"
-                      ]
+                      "pattern": "^\\d{1,2}\\.\\d{1,2}$"
                     },
                     {
                       "type": "null"
@@ -938,11 +1159,11 @@
                     }
                   ]
                 },
-                "proxyTarget": {
-                  "default": "custom",
+                "engine": {
+                  "default": "nginx",
                   "type": "string",
                   "enum": [
-                    "custom",
+                    "nginx",
                     "apache",
                     "openlitespeed"
                   ]

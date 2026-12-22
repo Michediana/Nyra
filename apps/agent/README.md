@@ -17,10 +17,10 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 | Ruolo | Cosa può usare |
 |---|---|
 | admin | tutto sotto `NYRA_FS_ROOT` (predefinito `/`, `C:\` su Windows) e i volumi Docker |
-| operator, viewer | solo `NYRA_WWW_ROOT` (predefinito `/var/www` su Linux, `~/.nyra/www` altrove), niente volumi |
+| operator, viewer | solo `NYRA_WWW_ROOT` (predefinito `/nyra/www` su Linux, `~/.nyra/www` altrove), niente volumi |
 
 - Il limite passa da `os.Root`, che rifiuta anche i symlink diretti fuori dalla cartella.
-- Le cartelle superiori mostrano ai ruoli limitati solo il passo successivo, così da `/` si arriva a `/var/www`.
+- Le cartelle superiori mostrano ai ruoli limitati solo il passo successivo, così da `/` si arriva a `/nyra/www`.
 - I viewer possono solo elencare e leggere.
 
 ## Siti
@@ -28,6 +28,11 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - I percorsi dei certificati manuali devono essere assoluti e senza spazi o caratteri speciali, perché finiscono in `nginx.conf`.
 - Con Let's Encrypt i percorsi indicati dal client vengono ignorati: li decide l'agent.
 - Le modifiche ai siti vengono eseguite una alla volta.
+- Nginx riceve sempre le richieste. Ogni sito statico o PHP sceglie se farsi servire da nginx stesso, da Apache o da OpenLiteSpeed (`engine`), che ascoltano solo su `127.0.0.1`.
+- Apache e OpenLiteSpeed hanno un solo file con tutti i loro siti abilitati, `/nyra/etc/<app>/sites.conf`, riscritto e verificato a ogni modifica. Se non è valido torna quello di prima.
+- OpenLiteSpeed legge i `.htaccess` solo all'avvio: dopo una modifica va riavviato.
+- Il vecchio nginx di sistema (apt) funziona ancora, ma solo con il PHP di sistema e senza Apache o OpenLiteSpeed. Se c'è quello di Nyra, viene usato quello.
+- Configurazione in `/nyra/panel/sites`, file in `/nyra/www`. Dove esiste già `/var/lib/nyra/sites` restano validi i percorsi di prima (`/var/lib/nyra/sites` e `/var/www`).
 
 ## Docker
 
@@ -45,6 +50,31 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Se Redis richiede una password, il pannello mostra l'errore restituito da `redis-cli`.
 - Il catalogo (`internal/packages/catalog.json`) è generato da `catalog.ts`. Le ricette di installazione sono in `recipes.go` (apt) e `brew.go` (Homebrew): una nuova app va aggiunta anche lì.
 
+## App sotto `/nyra`
+
+Nginx, Apache, OpenLiteSpeed, PHP e MariaDB (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
+
+| Percorso | Contenuto |
+|---|---|
+| `/nyra/server/<app>/<serie>/<versione>` | programma; il link `current` indica la versione attiva |
+| `/nyra/data/<app>/<serie>` | dati |
+| `/nyra/etc/<app>/<serie>` | configurazione e `instance.json` (versione e porta) |
+| `/nyra/logs/<app>/<serie>` | log |
+
+- I web server hanno una sola versione installata e nei percorsi non c'è la serie: `/nyra/server/nginx/<versione>`, `/nyra/etc/nginx`, servizio `nyra-nginx`.
+- Nginx, Apache, OpenLiteSpeed e PHP usano lo stesso utente `nyra-www`: un sito PHP può quindi leggere e scrivere i file degli altri.
+- Apache e PHP arrivano dai repository di Ondřej Surý, perché i due progetti non pubblicano binari propri. Di ogni serie c'è solo l'ultima versione.
+- Un'app che serve dei siti non si può rimuovere.
+- La cartella si cambia con `NYRA_HOME`. Fuori restano il servizio `nyra-<app>@<serie>`, il socket in `/run` e le librerie di sistema, installate con apt.
+- Si possono installare solo versioni che l'indice ufficiale pubblica per la distribuzione e la CPU in uso.
+- Firma e hash li verifica apt, con una configurazione separata e la sola chiave del produttore, inclusa nell'agent (`internal/stack/keys`).
+- Gli script dei pacchetti non vengono eseguiti e i permessi setuid vengono tolti.
+- `apt upgrade` **non aggiorna** queste app: vanno aggiornate dal pannello.
+- Se un aggiornamento fallisce si torna alla versione precedente. Non viene fatto un backup dei dati.
+- La rimozione conserva i dati, salvo richiesta esplicita. Con i dati conservati non si può installare una versione più vecchia.
+- MariaDB ascolta solo su `127.0.0.1`; l'utente `root` entra solo dal socket e solo come root di sistema.
+- Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
+
 ## Comandi
 
 Da `apps/agent`:
@@ -55,6 +85,8 @@ go build -o nyra-agent .
 go test ./contract      # test di contratto
 NYRA_TEST_DOCKER=1 go test ./contract   # anche con il Docker vero (crea e rimuove risorse nyra-test-*)
 NYRA_TEST_PACKAGES=redis,nginx go test ./contract   # installa davvero: solo da root in una macchina usa e getta
+NYRA_TEST_STACK=10.11.8,11.4.14 go test -run TestStackReal ./contract   # come sopra, per MariaDB sotto /nyra
+NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```
 
 ## Aggiungere un'operazione

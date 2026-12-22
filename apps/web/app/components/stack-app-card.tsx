@@ -1,0 +1,522 @@
+import { useCallback, useEffect, useState } from "react";
+import { useRevalidator } from "react-router";
+import {
+  DownloadIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  SquareIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { JobLogDialog } from "~/components/job-log-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
+import { Checkbox } from "~/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Label } from "~/components/ui/label";
+import { apiFetch } from "~/lib/api";
+import { cn } from "~/lib/utils";
+
+// Tipi speculari a @nyra/protocol (stack.ts), come nelle altre pagine.
+export type StackApp = {
+  id: string;
+  name: string;
+  description: string;
+  category: "webserver" | "php" | "database";
+  /** una sola versione installata alla volta */
+  single: boolean;
+};
+
+export type StackInstance = {
+  id: string;
+  app: string;
+  name: string;
+  series: string;
+  version: string;
+  port: number;
+  installed: boolean;
+  serviceState: "active" | "inactive" | "failed" | "unknown" | null;
+};
+
+type StackVersion = {
+  version: string;
+  series: string;
+  support: "lts" | "stable" | "rolling" | "eol";
+  supportEndsAt: string | null;
+  releasedAt: string | null;
+  prerelease: boolean;
+};
+
+const formatDate = (date: string) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString("it-IT", { dateStyle: "medium" });
+
+function compareVersions(a: string, b: string): number {
+  const left = a.split(".").map(Number);
+  const right = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const difference = (left[i] ?? 0) - (right[i] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/** La stabile più recente di ogni serie supportata: la scelta consigliata. */
+function recommended(versions: StackVersion[]): StackVersion[] {
+  const seen = new Set<string>();
+  return versions.filter((item) => {
+    if (item.prerelease || item.support === "eol" || seen.has(item.series)) return false;
+    seen.add(item.series);
+    return true;
+  });
+}
+
+const SUPPORT_LABELS = { lts: "LTS", stable: "stabile", rolling: "supporto breve" };
+
+function SupportBadge({ version }: { version: StackVersion }) {
+  if (version.prerelease) return <Badge variant="destructive">versione di prova</Badge>;
+  if (version.support === "eol") return <Badge variant="destructive">fuori supporto</Badge>;
+  return <Badge variant="outline">{SUPPORT_LABELS[version.support]}</Badge>;
+}
+
+function StateBadge({ instance }: { instance: StackInstance }) {
+  if (!instance.installed) return <Badge variant="outline">rimosso, dati e configurazione conservati</Badge>;
+  switch (instance.serviceState) {
+    case "active":
+      return (
+        <Badge variant="secondary" className="text-emerald-600 dark:text-emerald-400">
+          servizio attivo
+        </Badge>
+      );
+    case "failed":
+      return <Badge variant="destructive">servizio in errore</Badge>;
+    case "inactive":
+      return <Badge variant="outline">servizio fermo</Badge>;
+    default:
+      return null;
+  }
+}
+
+/** Chi può raggiungere l'app. PHP non usa porte: risponde su un socket. */
+function reachability(instance: StackInstance): string | null {
+  if (instance.app === "nginx") return "Porte 80 e 443, riceve tutti i siti";
+  if (instance.port === 0) return null;
+  return `Porta ${instance.port}, solo da questo server`;
+}
+
+/** Un'app installata sotto /nyra: più serie possono convivere, tranne per i
+ * web server. */
+export function StackAppCard({
+  app,
+  instances,
+  isAdmin,
+  canOperate,
+}: {
+  app: StackApp;
+  instances: StackInstance[];
+  isAdmin: boolean;
+  canOperate: boolean;
+}) {
+  const revalidator = useRevalidator();
+  const [versions, setVersions] = useState<StackVersion[] | null>(null);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState<{ id: string; title: string } | null>(null);
+  const [jobOpen, setJobOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<StackInstance | null>(null);
+  const [deleteData, setDeleteData] = useState(false);
+
+  const loadVersions = useCallback(async () => {
+    setVersionsError(null);
+    try {
+      const response = await apiFetch(`/api/stack/versions?app=${encodeURIComponent(app.id)}`);
+      const body = (await response.json().catch(() => null)) as
+        | { versions?: StackVersion[]; error?: string }
+        | null;
+      if (!response.ok || !body?.versions) {
+        setVersionsError(body?.error ?? `impossibile leggere le versioni (HTTP ${response.status})`);
+        return;
+      }
+      setVersions(body.versions);
+    } catch {
+      setVersionsError("impossibile leggere le versioni: server non raggiungibile");
+    }
+  }, [app.id]);
+
+  // servono subito anche per segnalare gli aggiornamenti
+  useEffect(() => {
+    void loadVersions();
+  }, [loadVersions]);
+
+  /** Invia un'operazione; quelle lunghe aprono il log del job. */
+  const send = async (operation: string, payload: object, title?: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await apiFetch(`/api/stack/${operation}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ app: app.id, ...payload }),
+      });
+      const body = (await response.json().catch(() => null)) as
+        | { jobId?: string; error?: string }
+        | null;
+      if (!response.ok) {
+        setError(body?.error ?? `operazione fallita (HTTP ${response.status})`);
+        return;
+      }
+      if (body?.jobId && title) {
+        setJob({ id: body.jobId, title });
+        setJobOpen(true);
+      } else {
+        await revalidator.revalidate();
+      }
+    } catch {
+      setError("server non raggiungibile");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refresh = useCallback(() => void revalidator.revalidate(), [revalidator]);
+
+  const updateFor = (instance: StackInstance) => {
+    const newer = versions?.filter(
+      (item) => !item.prerelease && compareVersions(item.version, instance.version) > 0,
+    );
+    // con una sola versione si passa anche alla serie successiva, se è stabile
+    return (
+      (app.single ? newer?.find((item) => item.support === "stable") : undefined) ??
+      newer?.find((item) => item.series === instance.series)
+    );
+  };
+  const instanceOf = (series: string) =>
+    instances.find((item) => app.single || item.series === series);
+  /** Motivo per cui una versione non si può installare, null se si può. */
+  const blocked = (item: StackVersion) => {
+    const existing = instanceOf(item.series);
+    if (existing?.installed) return `già installata la ${existing.version}`;
+    if (app.category === "database" && existing && compareVersions(item.version, existing.version) < 0) {
+      return `i dati conservati sono della ${existing.version}`;
+    }
+    return null;
+  };
+
+  const openInstall = (series?: string) => {
+    const choices = recommended(versions ?? []);
+    const available = choices.filter((item) => !blocked(item));
+    const first = series
+      ? versions?.find((item) => item.series === series && !item.prerelease)
+      : (available.find((item) => item.support === "lts") ??
+        available.find((item) => item.support === "stable") ??
+        available[0]);
+    setShowAll(first !== undefined && !choices.includes(first));
+    setSelected(first?.version ?? null);
+    setInstallOpen(true);
+  };
+
+  const listed = versions ? (showAll ? versions : recommended(versions)) : [];
+
+  return (
+    <Card className="flex flex-col">
+      <CardHeader>
+        <CardTitle>{app.name}</CardTitle>
+        <CardDescription>{app.description}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-4">
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {instances.length === 0 ? (
+          <Badge variant="outline" className="self-start">
+            Non installato
+          </Badge>
+        ) : (
+          instances.map((instance) => {
+            const update = instance.installed ? updateFor(instance) : undefined;
+            const running = instance.serviceState === "active";
+            return (
+              <div key={instance.id} className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-sm font-medium">{instance.name}</span>
+                  <Badge variant="secondary">{instance.version}</Badge>
+                  <StateBadge instance={instance} />
+                </div>
+                {instance.installed ? (
+                  <p className="text-xs text-muted-foreground">
+                    {[reachability(instance), update ? `nuova versione: ${update.version}` : null]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {update ? (
+                    <Button
+                      size="sm"
+                      disabled={!isAdmin || busy}
+                      onClick={() =>
+                        send(
+                          "upgrade",
+                          { version: update.version },
+                          `Aggiornamento — ${app.name} ${update.version}`,
+                        )
+                      }
+                    >
+                      <RefreshCwIcon data-icon="inline-start" />
+                      Aggiorna
+                    </Button>
+                  ) : null}
+                  {instance.installed ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!canOperate || busy}
+                        onClick={() =>
+                          send("service", {
+                            series: instance.series,
+                            action: running ? "restart" : "start",
+                          })
+                        }
+                      >
+                        {running ? (
+                          <RotateCcwIcon data-icon="inline-start" />
+                        ) : (
+                          <PlayIcon data-icon="inline-start" />
+                        )}
+                        {running ? "Riavvia" : "Avvia"}
+                      </Button>
+                      {running ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={!canOperate || busy}
+                          onClick={() => send("service", { series: instance.series, action: "stop" })}
+                        >
+                          <SquareIcon data-icon="inline-start" />
+                          Ferma
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!isAdmin || busy || !versions}
+                      onClick={() => openInstall(instance.series)}
+                    >
+                      <DownloadIcon data-icon="inline-start" />
+                      Reinstalla
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-destructive"
+                    disabled={!isAdmin || busy}
+                    onClick={() => {
+                      // se il programma non c'è più, restano solo i dati da eliminare
+                      setDeleteData(!instance.installed);
+                      setRemoveTarget(instance);
+                    }}
+                  >
+                    <Trash2Icon data-icon="inline-start" />
+                    {instance.installed ? "Rimuovi" : "Elimina i dati"}
+                  </Button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </CardContent>
+      {/* con una sola versione, da installata non resta altro da offrire */}
+      {versionsError || !app.single || instances.length === 0 ? (
+        <CardFooter className="flex flex-col items-start gap-2">
+          {versionsError ? (
+            <>
+              <p className="text-sm text-destructive">{versionsError}</p>
+              <Button variant="outline" size="sm" onClick={() => void loadVersions()}>
+                <RefreshCwIcon data-icon="inline-start" />
+                Riprova
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" disabled={!isAdmin || busy || !versions} onClick={() => openInstall()}>
+              <DownloadIcon data-icon="inline-start" />
+              {!versions
+                ? "Leggo le versioni…"
+                : instances.length > 0
+                  ? "Installa altra versione"
+                  : "Installa"}
+            </Button>
+          )}
+        </CardFooter>
+      ) : null}
+
+      <Dialog open={installOpen} onOpenChange={setInstallOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Installa {app.name}</DialogTitle>
+            <DialogDescription>
+              Versioni pubblicate per questo sistema.{" "}
+              {app.single
+                ? "Se ne può installare una alla volta."
+                : app.category === "database"
+                  ? "Serie diverse possono funzionare insieme, ognuna con i propri dati e la propria porta."
+                  : "Serie diverse possono funzionare insieme: ogni sito sceglie la sua."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex max-h-80 flex-col gap-2 overflow-y-auto" role="radiogroup">
+            {listed.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {versions?.length === 0
+                  ? "Nessuna versione pubblicata per questo sistema."
+                  : "Nessuna versione consigliata: mostra tutte le versioni."}
+              </p>
+            ) : null}
+            {listed.map((item) => {
+              const reason = blocked(item);
+              return (
+                <button
+                  key={item.version}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected === item.version}
+                  disabled={reason !== null}
+                  onClick={() => setSelected(item.version)}
+                  className={cn(
+                    "shrink-0 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+                    selected === item.version ? "border-primary bg-primary/5" : "hover:bg-muted",
+                    reason && "cursor-not-allowed opacity-50 hover:bg-transparent",
+                  )}
+                >
+                  <span className="flex flex-wrap items-center gap-2 font-medium">
+                    {item.version}
+                    <SupportBadge version={item} />
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {reason ??
+                      [
+                        item.releasedAt ? `pubblicata il ${formatDate(item.releasedAt)}` : null,
+                        item.supportEndsAt ? `supporto fino al ${formatDate(item.supportEndsAt)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <Label className="font-normal">
+            <Checkbox checked={showAll} onCheckedChange={(value) => setShowAll(value === true)} />
+            Mostra tutte le versioni, anche fuori supporto e di prova
+          </Label>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setInstallOpen(false)}>
+              Annulla
+            </Button>
+            <Button
+              disabled={busy || !listed.some((item) => item.version === selected && !blocked(item))}
+              onClick={() => {
+                setInstallOpen(false);
+                void send(
+                  "install",
+                  { version: selected },
+                  `Installazione — ${app.name} ${selected ?? ""}`,
+                );
+              }}
+            >
+              <DownloadIcon data-icon="inline-start" />
+              Installa
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={removeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoveTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {removeTarget?.installed
+                ? `Rimuovere ${removeTarget.name}?`
+                : `Eliminare i dati di ${removeTarget?.name ?? ""}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {removeTarget?.installed
+                ? "Il servizio verrà fermato e il programma rimosso. Dati e configurazione restano sul server e si ritrovano reinstallando la stessa app."
+                : `${app.category === "database" ? "Tutti i database, la" : "La"} configurazione e i log verranno eliminati. Non si può annullare.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {removeTarget?.installed ? (
+            <Label className="font-normal">
+              <Checkbox
+                checked={deleteData}
+                onCheckedChange={(value) => setDeleteData(value === true)}
+              />
+              {app.category === "database"
+                ? "Elimina anche tutti i database, senza possibilità di recupero"
+                : "Elimina anche configurazione e log, senza possibilità di recupero"}
+            </Label>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (!removeTarget) return;
+                void send(
+                  "remove",
+                  { series: removeTarget.series, deleteData },
+                  `Rimozione — ${removeTarget.name}`,
+                );
+                setRemoveTarget(null);
+              }}
+            >
+              {deleteData ? "Elimina tutto" : "Rimuovi"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <JobLogDialog
+        open={jobOpen}
+        onOpenChange={setJobOpen}
+        jobId={job?.id ?? null}
+        title={job?.title ?? ""}
+        pollPath="/api/stack/job"
+        onSettled={refresh}
+      />
+    </Card>
+  );
+}

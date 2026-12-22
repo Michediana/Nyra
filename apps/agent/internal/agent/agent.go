@@ -20,6 +20,7 @@ import (
 	"nyra/agent/internal/packages"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/sites"
+	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
 )
 
@@ -82,6 +83,14 @@ var handlers = map[string]handler{
 	"pkg.service.restart": {"operator", packages.RestartService},
 	"pkg.apply":           {"admin", packages.Apply},
 	"db.instances":        {"viewer", databases.Instances},
+
+	"stack.list":     {"viewer", stack.List},
+	"stack.versions": {"viewer", stack.Versions},
+	"stack.job":      {"viewer", stack.Job},
+	"stack.service":  {"operator", stack.Service},
+	"stack.install":  {"admin", stack.Install},
+	"stack.upgrade":  {"admin", stack.Upgrade},
+	"stack.remove":   {"admin", stack.Remove},
 }
 
 func run(request *protocol.Request) (any, error) {

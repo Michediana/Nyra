@@ -22,23 +22,23 @@ type sslSettings struct {
 
 // record è il contenuto di site.json.
 type record struct {
-	Domain      string       `json:"domain"`
-	Aliases     []string     `json:"aliases"`
-	Kind        string       `json:"kind"`
-	PHPVersion  *string      `json:"phpVersion"`
-	ProxyPort   *int         `json:"proxyPort"`
-	ProxyTarget string       `json:"proxyTarget"`
-	SSL         *sslSettings `json:"ssl"`
-	Root        string       `json:"root"`
-	CreatedAt   string       `json:"createdAt"`
+	Domain     string       `json:"domain"`
+	Aliases    []string     `json:"aliases"`
+	Kind       string       `json:"kind"`
+	PHPVersion *string      `json:"phpVersion"`
+	ProxyPort  *int         `json:"proxyPort"`
+	Engine     string       `json:"engine"`
+	SSL        *sslSettings `json:"ssl"`
+	Root       string       `json:"root"`
+	CreatedAt  string       `json:"createdAt"`
 }
 
 func (r *record) applyDefaults() {
 	if r.Aliases == nil {
 		r.Aliases = []string{}
 	}
-	if r.ProxyTarget == "" {
-		r.ProxyTarget = "custom"
+	if r.Engine == "" || r.Kind == "proxy" { // un proxy va dritto alla sua porta
+		r.Engine = "nginx"
 	}
 	if r.SSL == nil {
 		r.SSL = &sslSettings{Mode: "none", RedirectHTTP: true}
@@ -55,8 +55,8 @@ func parseSettings(payload protocol.Object) (*record, error) {
 		PHPVersion: payload.OptionalString("phpVersion"),
 		ProxyPort:  payload.OptionalInt("proxyPort"),
 	}
-	if target := payload.OptionalString("proxyTarget"); target != nil {
-		r.ProxyTarget = *target
+	if id := payload.OptionalString("engine"); id != nil {
+		r.Engine = *id
 	}
 	if ssl, ok := payload.Object("ssl"); ok {
 		r.SSL = &sslSettings{
@@ -105,13 +105,11 @@ func (r *record) certificateReady() bool {
 		exists(*ssl.CertPath) && exists(*ssl.KeyPath)
 }
 
-func sitesRoot() string { return system.DataDir("NYRA_SITES_ROOT", "/var/lib/nyra/sites", "sites") }
-func wwwRoot() string   { return system.DataDir("NYRA_WWW_ROOT", "/var/www", "www") }
 func letsencryptDir() string {
 	return system.DataDir("NYRA_LETSENCRYPT_DIR", "/etc/letsencrypt", "letsencrypt")
 }
 
-func siteDir(domain string) string  { return filepath.Join(sitesRoot(), domain) }
+func siteDir(domain string) string  { return filepath.Join(system.SitesRoot(), domain) }
 func siteFile(domain string) string { return filepath.Join(siteDir(domain), "site.json") }
 func confFile(domain string) string { return filepath.Join(siteDir(domain), "nginx.conf") }
 
@@ -129,7 +127,23 @@ func readRecord(domain string) *record {
 	return &r
 }
 
+// records sono tutti i siti, in ordine alfabetico.
+func records() []*record {
+	entries, _ := os.ReadDir(system.SitesRoot())
+	out := []*record{}
+	for _, entry := range entries {
+		if r := readRecord(entry.Name()); r != nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func (r *record) save() error {
+	conf, err := r.nginxConf()
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Join(siteDir(r.Domain), "logs"), 0o755); err != nil {
 		return err
 	}
@@ -140,7 +154,7 @@ func (r *record) save() error {
 	if err := system.WriteAtomic(siteFile(r.Domain), content, 0o644); err != nil {
 		return err
 	}
-	return system.WriteAtomic(confFile(r.Domain), []byte(r.nginxConf()), 0o644)
+	return system.WriteAtomic(confFile(r.Domain), []byte(conf), 0o644)
 }
 
 func exists(path string) bool {

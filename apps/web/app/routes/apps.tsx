@@ -8,6 +8,7 @@ import {
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react";
+import { StackAppCard, type StackApp, type StackInstance } from "~/components/stack-app-card";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -127,8 +128,26 @@ const ACTION_TITLES: Record<PkgAction, string> = {
   remove: "Rimozione",
 };
 
+type Stack = {
+  supported: boolean;
+  message: string | null;
+  apps: StackApp[];
+  instances: StackInstance[];
+};
+
+/** Le app installate sotto /nyra. Se non sono disponibili resta il catalogo. */
+async function loadStack(): Promise<{ stack: Stack; stackError: string | null }> {
+  const response = await apiFetch("/api/stack");
+  if (response.ok) return { stack: (await response.json()) as Stack, stackError: null };
+  const body = (await response.json().catch(() => null)) as { error?: string } | null;
+  return {
+    stack: { supported: false, message: null, apps: [], instances: [] },
+    stackError: body?.error ?? `impossibile leggere le app di Nyra (HTTP ${response.status})`,
+  };
+}
+
 export async function clientLoader() {
-  const response = await apiFetch("/api/apps");
+  const [response, stack] = await Promise.all([apiFetch("/api/apps"), loadStack()]);
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {
@@ -136,6 +155,7 @@ export async function clientLoader() {
       apps: [] as AppStatus[],
       supported: false,
       platformMessage: null as string | null,
+      ...stack,
       error: body?.error ?? `impossibile leggere lo stato delle app (HTTP ${response.status})`,
     };
   }
@@ -145,7 +165,7 @@ export async function clientLoader() {
     supported: boolean;
     platformMessage: string | null;
   };
-  return { ...data, error: null };
+  return { ...data, ...stack, error: null };
 }
 
 export async function clientAction({ request }: Route.ClientActionArgs) {
@@ -208,7 +228,7 @@ function InstalledBadges({ entry, status }: { entry: CatalogEntry; status: AppSt
 }
 
 export default function Apps({ loaderData }: Route.ComponentProps) {
-  const { catalog, apps, supported, platformMessage, error } = loaderData;
+  const { catalog, apps, supported, platformMessage, stack, stackError, error } = loaderData;
 
   const dashboardData = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard");
   const role = dashboardData?.user.role;
@@ -285,6 +305,7 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
 
   const bannerError =
     error ??
+    stackError ??
     applyFetcher.data?.error ??
     restartFetcher.data?.error ??
     null;
@@ -320,13 +341,31 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
         </Empty>
       ) : (
         CATEGORY_ORDER.map((category) => {
-          const entries = catalog.filter((entry) => entry.category === category);
-          if (entries.length === 0) return null;
+          const stackApps = stack.apps.filter((app) => app.category === category);
+          // un'app gestita sotto /nyra resta nel catalogo solo se era già
+          // installata nel sistema: si può usare e rimuovere, non reinstallare
+          const isStackFamily = (family: string) => stackApps.some((app) => app.id === family);
+          const entries = catalog.filter(
+            (entry) =>
+              entry.category === category &&
+              (!isStackFamily(entry.family) || statusOf(entry.id)?.installed),
+          );
+          if (entries.length === 0 && stackApps.length === 0) return null;
           return (
             <section key={category} className="flex flex-col gap-3">
               <h2 className="text-lg font-semibold">{CATEGORY_TITLES[category]}</h2>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {stackApps.map((app) => (
+                  <StackAppCard
+                    key={app.id}
+                    app={app}
+                    instances={stack.instances.filter((instance) => instance.app === app.id)}
+                    isAdmin={isAdmin}
+                    canOperate={canRestart}
+                  />
+                ))}
                 {groupByFamily(entries).map((family) => {
+                  const external = isStackFamily(family.id);
                   const installedEntries = family.entries.filter(
                     (entry) => statusOf(entry.id)?.installed,
                   );
@@ -340,7 +379,10 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
                   return (
                     <Card key={family.id} className="flex flex-col">
                       <CardHeader>
-                        <CardTitle>{family.name}</CardTitle>
+                        <CardTitle>
+                          {family.name}
+                          {external ? " (installato nel sistema)" : ""}
+                        </CardTitle>
                         <CardDescription>{family.description}</CardDescription>
                       </CardHeader>
                       <CardContent className="flex flex-1 flex-col gap-3">
@@ -406,7 +448,7 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
                           })
                         )}
                       </CardContent>
-                      {installableEntries.length > 0 ? (
+                      {installableEntries.length > 0 && !external ? (
                         <CardFooter>
                           <Button
                             size="sm"

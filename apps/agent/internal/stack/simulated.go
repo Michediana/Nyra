@@ -1,0 +1,131 @@
+package stack
+
+import (
+	"slices"
+	"sync"
+	"time"
+
+	"nyra/agent/internal/jobs"
+)
+
+// simulated tiene le istanze in memoria, per sviluppare l'interfaccia.
+type simulated struct {
+	mu   sync.Mutex
+	list []Instance
+}
+
+func newSimulated() *simulated {
+	active := "active"
+	instance := newInstance(mariadb, "10.11.19", 3306)
+	instance.Installed, instance.ServiceState = true, &active
+	return &simulated{list: []Instance{instance}}
+}
+
+func (*simulated) message() string {
+	return "modalità simulata: nessuna modifica reale al sistema"
+}
+
+// simulatedVersions: versione, supporto, fine del supporto.
+var simulatedVersions = map[string][][3]string{
+	"mariadb": {{"13.1.2", "rolling"}, {"11.4.14", "lts", "2029-05-29"}, {"11.4.13", "lts", "2029-05-29"},
+		{"10.11.20", "lts", "2028-02-16"}, {"10.11.19", "lts", "2028-02-16"}, {"10.6.28", "eol"}},
+	"nginx":         {{"1.31.11", "rolling"}, {"1.30.9", "stable"}, {"1.30.8", "stable"}, {"1.28.3", "eol"}},
+	"apache":        {{"2.4.71", "stable"}},
+	"openlitespeed": {{"1.9.6", "stable"}},
+	"php": {{"8.5.14", "stable", "2029-12-31"}, {"8.4.29", "stable", "2028-12-31"}, {"8.3.38", "stable", "2027-12-31"},
+		{"7.4.33", "eol", "2022-11-28"}},
+}
+
+func (*simulated) versions(app *recipe) ([]Version, error) {
+	out := []Version{}
+	if app == mariadb {
+		out = append(out, Version{Version: "13.2.1", Series: "13.2", Support: "rolling", Prerelease: true})
+	}
+	for _, item := range simulatedVersions[app.ID] {
+		version := Version{Version: item[0], Series: seriesOf(item[0]), Support: item[1]}
+		if item[2] != "" {
+			version.SupportEndsAt = &item[2]
+		}
+		out = append(out, version)
+	}
+	return out, nil
+}
+
+func (s *simulated) instances() ([]Instance, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Instance{}, s.list...), nil
+}
+
+// change sostituisce l'istanza con quella restituita da update; nil la toglie.
+func (s *simulated) change(id string, update func(*Instance) *Instance) plan {
+	return plan{steps: []jobs.Step{{Label: "operazione simulata", Run: func(logLine func(string)) error {
+		time.Sleep(time.Second)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var existing *Instance
+		if index := slices.IndexFunc(s.list, func(i Instance) bool { return i.ID == id }); index >= 0 {
+			old := s.list[index]
+			existing = &old
+			s.list = slices.Delete(s.list, index, index+1)
+		}
+		if next := update(existing); next != nil {
+			s.list = append(s.list, *next)
+		}
+		logLine("completata (nessuna modifica reale al sistema)")
+		return nil
+	}}}}
+}
+
+func (s *simulated) install(app *recipe, version Version) (plan, error) {
+	list, _ := s.instances()
+	port := app.port
+	for app.port != 0 && slices.ContainsFunc(list, func(i Instance) bool { return i.Port == port }) {
+		port++
+	}
+	if len(app.fixed) > 0 {
+		port = app.fixed[0]
+	}
+	next := newInstance(app, version.Version, port)
+	return s.change(next.ID, func(old *Instance) *Instance {
+		if old != nil {
+			next.Port = old.Port
+		}
+		active := "active"
+		next.Installed, next.ServiceState = true, &active
+		return &next
+	}), nil
+}
+
+func (s *simulated) upgrade(app *recipe, from Instance, to Version) (plan, error) {
+	return s.change(from.ID, func(old *Instance) *Instance {
+		next := newInstance(app, to.Version, old.Port)
+		next.Installed, next.ServiceState = true, old.ServiceState
+		return &next
+	}), nil
+}
+
+func (s *simulated) remove(_ *recipe, instance Instance, deleteData bool) (plan, error) {
+	return s.change(instance.ID, func(old *Instance) *Instance {
+		if deleteData {
+			return nil
+		}
+		old.Installed, old.ServiceState = false, nil
+		return old
+	}), nil
+}
+
+func (s *simulated) service(instance Instance, action string) error {
+	state := "active"
+	if action == "stop" {
+		state = "inactive"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.list {
+		if s.list[i].ID == instance.ID {
+			s.list[i].ServiceState = &state
+		}
+	}
+	return nil
+}

@@ -9,6 +9,7 @@ import {
   MAX_COMPOSE_FILE_BYTES,
 } from "./docker.js";
 import { SiteDomain, SiteLetsencryptEmail, SiteSettings } from "./sites.js";
+import { StackAppId, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
  * singolo frame fs.read / fs.write: il framing ha un massimo di 8 MiB e
@@ -183,6 +184,48 @@ const PkgServiceRestartOperation = z.object({
   payload: z.object({
     appId: AppId,
   }),
+});
+
+const StackListOperation = z.object({
+  type: z.literal("stack.list"),
+  payload: z.object({}),
+});
+
+/** Versioni installabili su questo sistema, lette dagli indici ufficiali. */
+const StackVersionsOperation = z.object({
+  type: z.literal("stack.versions"),
+  payload: z.object({ app: StackAppId }),
+});
+
+const StackInstallOperation = z.object({
+  type: z.literal("stack.install"),
+  payload: z.object({ app: StackAppId, version: StackVersionId }),
+});
+
+/** Porta l'istanza della stessa serie alla versione indicata. */
+const StackUpgradeOperation = z.object({
+  type: z.literal("stack.upgrade"),
+  payload: z.object({ app: StackAppId, version: StackVersionId }),
+});
+
+const StackRemoveOperation = z.object({
+  type: z.literal("stack.remove"),
+  payload: z.object({
+    app: StackAppId,
+    series: StackSeries,
+    /** Elimina anche dati, configurazione e log: irreversibile. */
+    deleteData: z.boolean().default(false),
+  }),
+});
+
+const StackServiceOperation = z.object({
+  type: z.literal("stack.service"),
+  payload: z.object({ app: StackAppId, series: StackSeries, action: StackServiceAction }),
+});
+
+const StackJobOperation = z.object({
+  type: z.literal("stack.job"),
+  payload: z.object({ jobId: PkgJobId }),
 });
 
 /** Elenco degli engine database installati con i rispettivi database. */
@@ -381,6 +424,13 @@ export const Operation = z.discriminatedUnion("type", [
   PkgApplyOperation,
   PkgJobOperation,
   PkgServiceRestartOperation,
+  StackListOperation,
+  StackVersionsOperation,
+  StackInstallOperation,
+  StackUpgradeOperation,
+  StackRemoveOperation,
+  StackServiceOperation,
+  StackJobOperation,
   DbInstancesOperation,
   DockerInfoOperation,
   DockerContainerListOperation,
