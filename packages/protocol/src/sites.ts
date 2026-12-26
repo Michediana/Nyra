@@ -16,9 +16,9 @@ export type SiteDomain = z.infer<typeof SiteDomain>;
 
 export const MAX_SITE_ALIASES = 10;
 
-/** Come viene servito il sito: file statici, PHP via FPM (fastcgi) oppure
- * reverse proxy verso un'app locale. */
-export const SiteKind = z.enum(["static", "php", "proxy"]);
+/** Come viene servito il sito: file statici, PHP via FPM (fastcgi), app Node.js
+ * tenuta accesa da Nyra oppure reverse proxy verso un'app locale. */
+export const SiteKind = z.enum(["static", "php", "node", "proxy"]);
 export type SiteKind = z.infer<typeof SiteKind>;
 
 /** Serie di PHP ("8.4"). La forma è solo la prima barriera: l'agent accetta
@@ -26,9 +26,21 @@ export type SiteKind = z.infer<typeof SiteKind>;
 export const SitePhpVersion = z.string().regex(/^\d{1,2}\.\d{1,2}$/, "invalid PHP version");
 export type SitePhpVersion = z.infer<typeof SitePhpVersion>;
 
+/** Serie di Node.js ("24"): anche qui l'agent accetta solo quelle installate. */
+export const SiteNodeVersion = z.string().regex(/^\d{1,4}$/, "invalid Node.js version");
+export type SiteNodeVersion = z.infer<typeof SiteNodeVersion>;
+
+/** Comando che avvia un'app Node.js. Lo esegue una shell con l'utente del sito,
+ * nella sua cartella; finisce anche nel servizio systemd, quindi una riga sola. */
+export const SiteStartCommand = z
+  .string()
+  .max(1000)
+  .regex(/^[^\x00-\x20\x7f][^\x00-\x1f\x7f]*$/, "invalid start command");
+export type SiteStartCommand = z.infer<typeof SiteStartCommand>;
+
 /** Chi serve i file e il PHP di un sito. nginx riceve sempre le richieste:
  * con apache e openlitespeed le passa a quel server, che legge i .htaccess.
- * Non vale per i siti proxy. */
+ * Non vale per i siti proxy e Node.js. */
 export const SiteEngine = z.enum(["nginx", "apache", "openlitespeed"]);
 export type SiteEngine = z.infer<typeof SiteEngine>;
 
@@ -68,7 +80,10 @@ export const SiteSettings = z
     aliases: z.array(SiteDomain).max(MAX_SITE_ALIASES).default([]),
     kind: SiteKind,
     phpVersion: SitePhpVersion.nullable().default(null),
+    /** Per i siti Node.js viene ignorata: la assegna l'agent. */
     proxyPort: z.number().int().min(1).max(65535).nullable().default(null),
+    nodeVersion: SiteNodeVersion.nullable().default(null),
+    startCommand: SiteStartCommand.nullable().default(null),
     engine: SiteEngine.default("nginx"),
     ssl: SiteSsl.default(() => ({ ...SSL_NONE })),
   })
@@ -80,11 +95,20 @@ export const SiteSettings = z
   })
   .refine(
     (site) =>
+      site.kind !== "node" || (site.nodeVersion !== null && site.startCommand !== null),
+    { message: "nodeVersion e startCommand sono obbligatori per i siti Node.js" },
+  )
+  .refine(
+    (site) =>
       site.ssl.mode !== "manual" ||
       (site.ssl.certPath !== null && site.ssl.keyPath !== null),
     { message: "certPath e keyPath sono obbligatori con SSL manuale" },
   );
 export type SiteSettings = z.infer<typeof SiteSettings>;
+
+/** "failed": l'app si è fermata e Nyra la sta riavviando. */
+export const SiteAppState = z.enum(["active", "inactive", "failed", "unknown"]);
+export type SiteAppState = z.infer<typeof SiteAppState>;
 
 export const Site = z.object({
   domain: SiteDomain,
@@ -92,6 +116,8 @@ export const Site = z.object({
   kind: SiteKind,
   phpVersion: SitePhpVersion.nullable(),
   proxyPort: z.number().int().nullable(),
+  nodeVersion: SiteNodeVersion.nullable(),
+  startCommand: SiteStartCommand.nullable(),
   engine: SiteEngine,
   ssl: SiteSsl,
   /** true quando i file del certificato esistono sul disco: solo allora il
@@ -101,6 +127,8 @@ export const Site = z.object({
   root: z.string(),
   /** true quando il vhost è linkato nella directory dei siti attivi di nginx. */
   enabled: z.boolean(),
+  /** Stato dell'app, solo per i siti Node.js abilitati. */
+  appState: SiteAppState.nullable(),
   createdAt: z.string(),
 });
 export type Site = z.infer<typeof Site>;
@@ -113,6 +141,8 @@ export const SiteListResult = z.object({
   sites: z.array(Site),
   /** Versioni di PHP che un sito può usare, dalla più recente. */
   phpVersions: z.array(SitePhpVersion),
+  /** Serie di Node.js che un sito può usare, dalla più recente. */
+  nodeVersions: z.array(SiteNodeVersion),
   /** Server installati che si possono mettere dietro nginx. */
   engines: z.array(SiteEngine),
 });

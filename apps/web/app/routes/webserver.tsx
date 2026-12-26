@@ -9,6 +9,8 @@ import {
   PowerIcon,
   PowerOffIcon,
   RefreshCwIcon,
+  RotateCwIcon,
+  ScrollTextIcon,
   ServerIcon,
   SettingsIcon,
   Trash2Icon,
@@ -66,7 +68,9 @@ import type { Route } from "./+types/webserver";
 
 // Tipi speculari a @nyra/protocol (sites.ts): duplicati qui per non
 // trascinare zod nel bundle client, come nelle altre pagine.
-type SiteKind = "static" | "php" | "proxy";
+type SiteKind = "static" | "php" | "node" | "proxy";
+/** "failed": l'app si è fermata e Nyra la sta riavviando. */
+type SiteAppState = "active" | "inactive" | "failed" | "unknown";
 type SiteEngine = "nginx" | "apache" | "openlitespeed";
 type SiteSslMode = "none" | "letsencrypt" | "manual";
 
@@ -84,11 +88,14 @@ type Site = {
   kind: SiteKind;
   phpVersion: string | null;
   proxyPort: number | null;
+  nodeVersion: string | null;
+  startCommand: string | null;
   engine: SiteEngine;
   ssl: SiteSsl;
   certificateReady: boolean;
   root: string;
   enabled: boolean;
+  appState: SiteAppState | null;
   createdAt: string;
 };
 
@@ -127,6 +134,7 @@ export async function clientLoader() {
       supported: false,
       message: null as string | null,
       phpVersions: [] as string[],
+      nodeVersions: [] as string[],
       engines: [] as SiteEngine[],
       error: body?.error ?? `impossibile leggere i siti (HTTP ${response.status})`,
     };
@@ -136,6 +144,7 @@ export async function clientLoader() {
     message: string | null;
     sites: Site[];
     phpVersions: string[];
+    nodeVersions: string[];
     engines: SiteEngine[];
   };
   return { ...data, error: null };
@@ -185,7 +194,9 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
         kind,
         phpVersion: kind === "php" ? String(formData.get("phpVersion") ?? "") : null,
         proxyPort: kind === "proxy" ? Number(formData.get("proxyPort") ?? 0) : null,
-        engine: kind === "proxy" ? "nginx" : String(formData.get("engine") ?? "nginx"),
+        nodeVersion: kind === "node" ? String(formData.get("nodeVersion") ?? "") : null,
+        startCommand: kind === "node" ? String(formData.get("startCommand") ?? "").trim() : null,
+        engine: !usesEngine(kind) ? "nginx" : String(formData.get("engine") ?? "nginx"),
         ssl: {
           mode: sslMode,
           certPath: sslMode === "manual" && certPath ? certPath : null,
@@ -204,6 +215,8 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
         domain,
         enabled: formData.get("enabled") === "true",
       });
+    case "restart":
+      return post("/api/sites/restart", { domain });
     case "delete":
       return post("/api/sites/delete", { domain });
     default:
@@ -211,14 +224,65 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
   }
 }
 
+/** Apache e OpenLiteSpeed servono file e PHP: le app hanno già il loro server. */
+function usesEngine(kind: SiteKind): boolean {
+  return kind === "static" || kind === "php";
+}
+
 function kindBadge(site: Site): string {
   if (site.kind === "php") return `PHP ${site.phpVersion}`;
+  if (site.kind === "node") return `Node.js ${site.nodeVersion}`;
   if (site.kind === "proxy") return `Proxy → 127.0.0.1:${site.proxyPort}`;
   return "Statico";
 }
 
+function AppLogsDialog({ domain, onClose }: { domain: string | null; onClose: () => void }) {
+  const [logs, setLogs] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLogs(null);
+    if (!domain) return;
+    let cancelled = false;
+    void (async () => {
+      let text: string;
+      try {
+        const response = await apiFetch(
+          `/api/sites/logs?domain=${encodeURIComponent(domain)}&tail=500`,
+        );
+        const body = (await response.json()) as { logs?: string; error?: string };
+        text = response.ok ? (body.logs ?? "") : `errore: ${body.error ?? response.status}`;
+      } catch {
+        text = "errore di rete durante la lettura dei log";
+      }
+      if (!cancelled) setLogs(text);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [domain]);
+
+  return (
+    <Dialog open={domain !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Log dell&apos;app — {domain}</DialogTitle>
+          <DialogDescription>Ultime 500 righe.</DialogDescription>
+        </DialogHeader>
+        <pre className="max-h-96 min-h-40 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
+          {logs ?? "Caricamento…"}
+        </pre>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Chiudi
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function Webserver({ loaderData }: Route.ComponentProps) {
-  const { sites, supported, message, phpVersions, engines, error } = loaderData;
+  const { sites, supported, message, phpVersions, nodeVersions, engines, error } = loaderData;
 
   const dashboardData = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard");
   const role = dashboardData?.user.role;
@@ -237,10 +301,12 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
   const [editorKind, setEditorKind] = useState<SiteKind>("static");
   const [editorEngine, setEditorEngine] = useState<SiteEngine>("nginx");
   const [editorPhp, setEditorPhp] = useState("");
+  const [editorNode, setEditorNode] = useState("");
   const [editorProxyPort, setEditorProxyPort] = useState("");
   const [editorSslMode, setEditorSslMode] = useState<SiteSslMode>("none");
   const [editorLeEmail, setEditorLeEmail] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Site | null>(null);
+  const [logsSite, setLogsSite] = useState<Site | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobTitle, setJobTitle] = useState("");
   const [jobDialogOpen, setJobDialogOpen] = useState(false);
@@ -254,6 +320,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
     setEditorKind(site === "new" ? "static" : site.kind);
     setEditorEngine(site === "new" ? "nginx" : site.engine);
     setEditorPhp((site === "new" ? null : site.phpVersion) ?? phpVersions[0] ?? "");
+    setEditorNode((site === "new" ? null : site.nodeVersion) ?? nodeVersions[0] ?? "");
     setEditorProxyPort(site === "new" ? "" : String(site.proxyPort ?? ""));
     setEditorSslMode(site === "new" ? "none" : site.ssl.mode);
     setEditorLeEmail(site === "new" ? "" : (site.ssl.letsencryptEmail ?? ""));
@@ -262,8 +329,9 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
 
   // un server o un PHP tolto nel frattempo resta visibile, ma non si può scegliere
   const phpOptions = [...new Set([...phpVersions, ...(editorPhp ? [editorPhp] : [])])];
+  const nodeOptions = [...new Set([...nodeVersions, ...(editorNode ? [editorNode] : [])])];
   const engineInstalled = (engine: SiteEngine) => engine === "nginx" || engines.includes(engine);
-  const engineMissing = editorKind !== "proxy" && ENGINES.some((item) => !engineInstalled(item.value));
+  const engineMissing = usesEngine(editorKind) && ENGINES.some((item) => !engineInstalled(item.value));
 
   useEffect(() => {
     if (saveFetcher.state === "idle" && saveFetcher.data && !saveFetcher.data.error) {
@@ -302,10 +370,14 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
     null;
 
   // warning dell'agent (es. nginx fermo): la mutazione è riuscita comunque
-  const warning =
-    [saveFetcher.data, toggleFetcher.data, deleteFetcher.data]
-      .map((data) => (data && "warning" in data ? data.warning : null))
-      .find((value) => value != null) ?? null;
+  // e resta visibile fino all'operazione successiva
+  const [warning, setWarning] = useState<string | null>(null);
+  const showWarning = (data: typeof saveFetcher.data) => {
+    if (data) setWarning("warning" in data ? (data.warning ?? null) : null);
+  };
+  useEffect(() => showWarning(saveFetcher.data), [saveFetcher.data]);
+  useEffect(() => showWarning(toggleFetcher.data), [toggleFetcher.data]);
+  useEffect(() => showWarning(deleteFetcher.data), [deleteFetcher.data]);
 
   const busy = toggleFetcher.state !== "idle" || deleteFetcher.state !== "idle";
 
@@ -359,8 +431,9 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
             </EmptyMedia>
             <EmptyTitle>Nessun sito configurato</EmptyTitle>
             <EmptyDescription>
-              Crea un sito statico, PHP oppure un reverse proxy verso un&apos;app locale. Per
-              ognuno scegli se usare solo nginx o metterci dietro Apache o OpenLiteSpeed.
+              Crea un sito statico, PHP, Node.js oppure un reverse proxy verso un&apos;app locale. Per
+              quelli statici e PHP scegli se usare solo nginx o metterci dietro Apache o
+              OpenLiteSpeed.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -421,7 +494,11 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                     {site.kind === "proxy" ? "—" : site.root}
                   </TableCell>
                   <TableCell>
-                    {site.enabled ? (
+                    {site.appState && site.appState !== "active" ? (
+                      <Badge variant="destructive">
+                        {site.appState === "failed" ? "app in errore" : "app ferma"}
+                      </Badge>
+                    ) : site.enabled ? (
                       <Badge
                         variant="secondary"
                         className="text-emerald-600 dark:text-emerald-400"
@@ -457,6 +534,26 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                           {site.enabled ? <PowerOffIcon /> : <PowerIcon />}
                           {site.enabled ? "Disabilita" : "Abilita"}
                         </DropdownMenuItem>
+                        {site.kind === "node" ? (
+                          <>
+                            <DropdownMenuItem
+                              disabled={!canOperate || busy || !site.enabled}
+                              onSelect={() =>
+                                toggleFetcher.submit(
+                                  { intent: "restart", domain: site.domain },
+                                  { method: "post" },
+                                )
+                              }
+                            >
+                              <RotateCwIcon />
+                              Riavvia app
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setLogsSite(site)}>
+                              <ScrollTextIcon />
+                              Log dell&apos;app
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
                         <DropdownMenuItem
                           disabled={!isAdmin}
                           onSelect={() => openEditor(site)}
@@ -582,10 +679,11 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                   >
                     <option value="static">Statico (solo file)</option>
                     <option value="php">PHP (FPM)</option>
+                    <option value="node">Node.js</option>
                     <option value="proxy">Reverse proxy</option>
                   </select>
                 </div>
-                {editorKind !== "proxy" ? (
+                {usesEngine(editorKind) ? (
                   <div className="flex flex-col gap-2">
                     <Label htmlFor="site-engine">Web server</Label>
                     <select
@@ -652,6 +750,64 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                     </p>
                   </div>
                 ) : null}
+                {editorKind === "node" ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="site-node">Versione Node.js</Label>
+                      <select
+                        id="site-node"
+                        name="nodeVersion"
+                        className={SELECT_CLASS}
+                        value={editorNode}
+                        onChange={(event) => setEditorNode(event.target.value)}
+                        required
+                        onInvalid={() => setEditorTab("backend")}
+                      >
+                        {nodeOptions.length === 0 ? (
+                          <option value="">Nessuna versione installata</option>
+                        ) : null}
+                        {nodeOptions.map((version) => (
+                          <option key={version} value={version}>
+                            Node.js {version}
+                            {nodeVersions.includes(version) ? "" : " (non installato)"}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-xs text-muted-foreground">
+                        Altre versioni si installano dall&apos;
+                        <Link to="/apps" className="font-medium underline underline-offset-4">
+                          App Store
+                        </Link>
+                        .
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="site-command">Comando di avvio</Label>
+                      <Input
+                        id="site-command"
+                        name="startCommand"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="font-mono"
+                        maxLength={1000}
+                        defaultValue={editing?.startCommand ?? "node server.js"}
+                        pattern=".*\S.*"
+                        required
+                        onInvalid={() => setEditorTab("backend")}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Parte nella cartella del sito. Per installare anche le dipendenze a ogni
+                        avvio: <code>npm install &amp;&amp; npm start</code>.
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        L&apos;app deve ascoltare sulla porta <code>PORT</code> e
+                        sull&apos;indirizzo <code>HOST</code>, che riceve da Nyra
+                        {editing?.kind === "node" ? ` (porta ${editing.proxyPort})` : ""}. Password e
+                        chiavi vanno in un file <code>.env</code> del sito, non nel comando.
+                      </p>
+                    </div>
+                  </>
+                ) : null}
                 {editorKind === "proxy" ? (
                   <>
                     <div className="flex flex-col gap-2">
@@ -669,7 +825,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                         onInvalid={() => setEditorTab("backend")}
                       />
                       <p className="text-xs text-muted-foreground">
-                        Per un&apos;app già in ascolto su questo server, ad esempio Node.
+                        Per un&apos;app già in ascolto su questo server, che Nyra non avvia né controlla.
                       </p>
                     </div>
                   </>
@@ -828,6 +984,8 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
         onSettled={() => revalidator.revalidate()}
       />
 
+      <AppLogsDialog domain={logsSite?.domain ?? null} onClose={() => setLogsSite(null)} />
+
       <AlertDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
@@ -838,6 +996,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>Eliminare {deleteTarget?.domain}?</AlertDialogTitle>
             <AlertDialogDescription>
+              {deleteTarget?.kind === "node" ? "L'app viene fermata. " : ""}
               Il vhost nginx viene rimosso e la configurazione ricaricata. La
               document root e i file del sito restano sul filesystem.
             </AlertDialogDescription>

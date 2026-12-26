@@ -24,7 +24,7 @@ type agentRoute struct {
 	bodyLimit int64
 }
 
-var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "engine", "ssl"}
+var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "nodeVersion", "startCommand", "engine", "ssl"}
 
 var agentRoutes = map[string]agentRoute{
 	"POST /api/system/service-restart": {role: "operator", operation: "service.restart", fields: []string{"service"}},
@@ -77,6 +77,8 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/sites/create":     {role: "admin", operation: "site.create", fields: siteFields, result: true},
 	"POST /api/sites/update":     {role: "admin", operation: "site.update", fields: siteFields, result: true},
 	"POST /api/sites/toggle":     {role: "operator", operation: "site.toggle", fields: []string{"domain", "enabled"}, result: true},
+	"POST /api/sites/restart":    {role: "operator", operation: "site.app.restart", fields: []string{"domain"}, result: true},
+	"GET /api/sites/logs":        {role: "viewer", operation: "site.app.logs", fields: []string{"domain", "tail"}, result: true},
 	"POST /api/sites/ssl-issue":  {role: "admin", operation: "site.ssl.issue", fields: []string{"domain", "email"}, result: true},
 	"POST /api/sites/delete":     {role: "admin", operation: "site.delete", fields: []string{"domain"}, result: true},
 }

@@ -40,6 +40,9 @@ func refineSite(settings Object) error {
 	if kind == "proxy" && settings["proxyPort"] == nil {
 		return errors.New("proxyPort è obbligatorio per i siti proxy")
 	}
+	if kind == "node" && (settings["nodeVersion"] == nil || settings["startCommand"] == nil) {
+		return errors.New("nodeVersion e startCommand sono obbligatori per i siti Node.js")
+	}
 	if ssl, ok := settings.Object("ssl"); ok && ssl["mode"] == "manual" &&
 		(ssl["certPath"] == nil || ssl["keyPath"] == nil) {
 		return errors.New("certPath e keyPath sono obbligatori con SSL manuale")

@@ -394,6 +394,22 @@ const SiteDeleteOperation = z.object({
   }),
 });
 
+/** Riavvia l'app di un sito Node.js, ad esempio dopo averne cambiato i file. */
+const SiteAppRestartOperation = z.object({
+  type: z.literal("site.app.restart"),
+  payload: z.object({
+    domain: SiteDomain,
+  }),
+});
+
+const SiteAppLogsOperation = z.object({
+  type: z.literal("site.app.logs"),
+  payload: z.object({
+    domain: SiteDomain,
+    tail: z.number().int().min(1).max(5000).default(200),
+  }),
+});
+
 /** Emissione certificato Let's Encrypt via certbot (webroot): parte come job
  * asincrono nell'agent e restituisce subito un jobId (site.job). */
 const SiteSslIssueOperation = z.object({
@@ -457,6 +473,8 @@ export const Operation = z.discriminatedUnion("type", [
   SiteUpdateOperation,
   SiteToggleOperation,
   SiteDeleteOperation,
+  SiteAppRestartOperation,
+  SiteAppLogsOperation,
   SiteSslIssueOperation,
   SiteJobOperation,
   UserCreateOperation,
@@ -503,6 +521,8 @@ export type SiteCreateOperation = z.infer<typeof SiteCreateOperation>;
 export type SiteUpdateOperation = z.infer<typeof SiteUpdateOperation>;
 export type SiteToggleOperation = z.infer<typeof SiteToggleOperation>;
 export type SiteDeleteOperation = z.infer<typeof SiteDeleteOperation>;
+export type SiteAppRestartOperation = z.infer<typeof SiteAppRestartOperation>;
+export type SiteAppLogsOperation = z.infer<typeof SiteAppLogsOperation>;
 export type SiteSslIssueOperation = z.infer<typeof SiteSslIssueOperation>;
 export type SiteJobOperation = z.infer<typeof SiteJobOperation>;
 export type UserCreateOperation = z.infer<typeof UserCreateOperation>;

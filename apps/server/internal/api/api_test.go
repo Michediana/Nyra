@@ -260,6 +260,10 @@ func TestAgentRoutes(t *testing.T) {
 	if last.Operation.Payload["jobId"] != "j1" {
 		t.Errorf("jobId non inoltrato: %+v", last)
 	}
+	c.expect(200, "POST", "/api/sites/create", `{"domain":"a.test","kind":"node","nodeVersion":"24","startCommand":"npm start","root":"/etc"}`)
+	if p := last.Operation.Payload; p["nodeVersion"] != "24" || p["startCommand"] != "npm start" || len(p) != 4 {
+		t.Errorf("campi inattesi: %v", p)
+	}
 	// i campi sconosciuti, o con maiuscole diverse, non passano
 	if c.expect(200, "POST", "/api/files/mkdir", `{"path":"/a","name":"b","Path":"/c","x":1}`)["ok"] != true {
 		t.Error("manca ok")

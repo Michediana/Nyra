@@ -68,7 +68,7 @@ var engines = map[string]engine{
 
 var engineIDs = []string{"apache", "openlitespeed"}
 
-func init() { stack.InUse = usedBy }
+func init() { stack.InUse, stack.Upgraded = usedBy, upgraded }
 
 // usedBy elenca i siti che dipendono da un'app installata sotto /nyra.
 func usedBy(app, series string) []string {
@@ -79,7 +79,8 @@ func usedBy(app, series string) []string {
 	}
 	out := []string{}
 	for _, r := range records() {
-		if app == "nginx" || app == r.Engine || app == "php" && r.Kind == "php" && *r.PHPVersion == series {
+		if app == "nginx" || app == r.Engine || app == "php" && r.Kind == "php" && *r.PHPVersion == series ||
+			app == "node" && r.Kind == "node" && *r.NodeVersion == series {
 			out = append(out, r.Domain)
 		}
 	}
@@ -125,6 +126,9 @@ func (f frontend) engines() ([]string, error) {
 // checkRequirements dice subito cosa manca, invece di attivare un sito che
 // risponderebbe solo errori.
 func (r *record) checkRequirements(f frontend) error {
+	if r.Kind == "node" {
+		return r.checkNode(f)
+	}
 	if r.Engine != "nginx" {
 		available, err := f.engines()
 		if err != nil {

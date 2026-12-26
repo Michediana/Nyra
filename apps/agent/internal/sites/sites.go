@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,17 +29,19 @@ var mu sync.Mutex
 
 type site struct {
 	*record
-	CertificateReady bool `json:"certificateReady"`
-	Enabled          bool `json:"enabled"`
+	CertificateReady bool    `json:"certificateReady"`
+	Enabled          bool    `json:"enabled"`
+	AppState         *string `json:"appState"` // solo per i siti Node.js abilitati
 }
 
 type listResult struct {
 	Supported bool    `json:"supported"`
 	Message   *string `json:"message"`
 	Sites     []site  `json:"sites"`
-	// ciò che un sito può usare: versioni di PHP e web server dietro nginx
-	PHPVersions []string `json:"phpVersions"`
-	Engines     []string `json:"engines"`
+	// ciò che un sito può usare: versioni di PHP e Node.js, web server dietro nginx
+	PHPVersions  []string `json:"phpVersions"`
+	NodeVersions []string `json:"nodeVersions"`
+	Engines      []string `json:"engines"`
 }
 
 type mutateResult struct {
@@ -64,6 +67,9 @@ func List(*protocol.Request) (any, error) {
 	if out.PHPVersions, err = nginx.phpVersions(); err != nil {
 		return nil, err
 	}
+	if out.NodeVersions, err = nginx.nodeVersions(); err != nil {
+		return nil, err
+	}
 	if out.Engines, err = nginx.engines(); err != nil {
 		return nil, err
 	}
@@ -71,8 +77,15 @@ func List(*protocol.Request) (any, error) {
 		message := nginxMissing
 		out.Message = &message
 	}
-	for _, r := range records() {
-		out.Sites = append(out.Sites, site{r, r.certificateReady(), isEnabled(r.Domain)})
+	apps, owners := []*record{}, []int{}
+	for i, r := range records() {
+		out.Sites = append(out.Sites, site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain)})
+		if r.Kind == "node" && out.Sites[i].Enabled {
+			apps, owners = append(apps, r), append(owners, i)
+		}
+	}
+	for i, state := range appStates(apps) {
+		out.Sites[owners[i]].AppState = &state
 	}
 	return out, nil
 }
@@ -95,10 +108,13 @@ func Create(request *protocol.Request) (any, error) {
 	if err := r.checkRequirements(nginx); err != nil {
 		return nil, err
 	}
+	if err := r.assignPort(nil); err != nil {
+		return nil, err
+	}
 	r.Root = filepath.Join(system.WWWRoot(), r.Domain)
 	r.CreatedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 
-	if err := prepareRoot(r.Domain); err != nil {
+	if err := r.prepareRoot(); err != nil {
 		return nil, err
 	}
 	if err := r.isolate(nginx); err != nil {
@@ -122,7 +138,8 @@ func Create(request *protocol.Request) (any, error) {
 // prepareRoot crea la document root e vi mette una pagina segnaposto se è
 // vuota. Passa da os.Root perché la cartella dei siti è scrivibile da altri: se la cartella
 // è un symlink che esce, non ci scrive dentro.
-func prepareRoot(domain string) error {
+func (r *record) prepareRoot() error {
+	domain := r.Domain
 	if err := os.MkdirAll(system.WWWRoot(), 0o755); err != nil {
 		return err
 	}
@@ -153,11 +170,15 @@ func prepareRoot(domain string) error {
 	if _, err := directory.Readdirnames(1); !errors.Is(err, io.EOF) {
 		return err
 	}
-	page, err := www.OpenFile(filepath.Join(domain, "index.html"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	name, content := "index.html", fmt.Sprintf(placeholder, domain, domain)
+	if r.Kind == "node" {
+		name, content = "server.js", nodePlaceholder(content)
+	}
+	page, err := www.OpenFile(filepath.Join(domain, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(page, placeholder, domain, domain)
+	_, err = page.WriteString(content)
 	return errors.Join(err, page.Close())
 }
 
@@ -185,6 +206,9 @@ func Update(request *protocol.Request) (any, error) {
 	}
 	nginx := currentFrontend()
 	if err := r.checkRequirements(nginx); err != nil {
+		return nil, err
+	}
+	if err := r.assignPort(previous); err != nil {
 		return nil, err
 	}
 	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
@@ -262,7 +286,7 @@ func Delete(request *protocol.Request) (any, error) {
 	// prima il reload: nginx non deve più usare i log che stanno per sparire
 	warning, err := testAndReload()
 	if err != nil {
-		warning = err.Error() // il sito è già stato tolto
+		warning = strings.TrimSpace(err.Error() + "\n" + syncApps()) // il sito è già stato tolto
 	}
 	if err := removeSiteDir(domain); err != nil {
 		return nil, err

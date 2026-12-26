@@ -120,7 +120,7 @@ func TestSiteLifecycle(t *testing.T) {
 	created, _ := got["createdAt"].(string)
 	delete(got, "createdAt")
 	want := object{
-		"domain": "a.test", "aliases": []any{}, "kind": "static", "phpVersion": nil, "proxyPort": nil,
+		"domain": "a.test", "aliases": []any{}, "kind": "static", "phpVersion": nil, "proxyPort": nil, "nodeVersion": nil, "startCommand": nil, "appState": nil,
 		"engine": "nginx", "certificateReady": false, "enabled": true, "root": w.root + "/www/a.test",
 		"ssl": object{"mode": "none", "certPath": nil, "keyPath": nil, "redirectHttp": true, "letsencryptEmail": nil},
 	}
@@ -143,6 +143,9 @@ func TestSiteLifecycle(t *testing.T) {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
     }
 }
 `)

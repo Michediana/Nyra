@@ -32,6 +32,13 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Apache e OpenLiteSpeed hanno un solo file con tutti i loro siti abilitati, `/nyra/etc/<app>/sites.conf`, riscritto e verificato a ogni modifica. Se non è valido torna quello di prima.
 - OpenLiteSpeed legge i `.htaccess` solo all'avvio: dopo una modifica va riavviato.
 - OpenLiteSpeed si ricarica avviando un processo nuovo e nel frattempo ignora altri reload: l'agent aspetta che sia pronto, circa un secondo a modifica. I siti attivi continuano a rispondere.
+- Un sito Node.js è un'app che Nyra tiene accesa con un servizio suo, `nyra-site-<dominio>-<hash>`, e l'utente del sito. Serve l'nginx di Nyra. Il servizio c'è solo finché il sito è abilitato, e riparte da solo quando l'app si ferma.
+- Il comando di avvio lo esegue `sh` nella cartella del sito, quindi `npm install && npm start` va bene. Con `node server.js` si risparmia la memoria di npm, che altrimenti resta acceso.
+- L'app riceve `PORT`, `HOST` e `NODE_ENV=production`. La porta la sceglie Nyra tra 20000 e 29999 e non cambia. Può scrivere solo nella cartella del sito e in `/nyra/data/sites/<utente>`, che è la sua `HOME`.
+- Un'app che ignora `HOST` risponde anche da fuori sulla sua porta, senza passare da nginx: il pannello avvisa ma non lo impedisce. Le porte su `127.0.0.1` sono raggiungibili anche dagli altri siti del server.
+- Password e chiavi vanno in un file `.env` nella cartella del sito, che nginx non serve: il comando di avvio invece è leggibile da ogni utente del server. Il file lo legge l'app (`node --env-file=.env server.js`, dalla 20.6), non Nyra.
+- Dopo aver cambiato i file l'app va riavviata dal pannello. Un'app che non parte dà solo un avviso. I log stanno nel journal di systemd.
+- Nginx passa i WebSocket ai siti Node.js e ai reverse proxy; quelli già esistenti vanno salvati di nuovo.
 - Il vecchio nginx di sistema (apt) funziona ancora, ma solo con il PHP di sistema e senza Apache o OpenLiteSpeed. Se c'è quello di Nyra, viene usato quello.
 - Configurazione in `/nyra/panel/sites`, file in `/nyra/www`. Dove esiste già `/var/lib/nyra/sites` restano validi i percorsi di prima (`/var/lib/nyra/sites` e `/var/www`).
 
@@ -90,9 +97,9 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`in
 - Redis ascolta solo su `127.0.0.1` e sul socket, sempre con una password: senza, ogni sito leggerebbe i dati degli altri. Ogni serie ha la sua, in `/nyra/etc/redis/<serie>/redis.conf`, leggibile solo da root e dal servizio.
 - I moduli di Redis 8 (ricerca, JSON, serie temporali, filtri) sono spenti per risparmiare circa 12 MB per istanza: si attivano togliendo il `#` nella configurazione.
 - La chiave di Redis è quella in uso dal 16 dicembre 2026: la precedente (`5F4349D6BF53AA0C`) è stata compromessa e revocata.
-- Node.js non è un servizio, è solo il programma: una serie per numero principale (`24`), dalla 16. Un'app lo usa mettendo nel `PATH` `/nyra/data/node/<serie>/bin` (i pacchetti globali) e `/nyra/server/node/<serie>/current/bin`. Con `current` prende gli aggiornamenti al riavvio successivo.
+- Node.js non è un servizio, è solo il programma: una serie per numero principale (`24`), dalla 16. Un'app lo usa mettendo nel `PATH` `/nyra/data/node/<serie>/bin` (i pacchetti globali) e `/nyra/server/node/<serie>/current/bin`. Con `current` prende gli aggiornamenti al riavvio successivo. I siti Node.js lo fanno da sé.
 - `npm install -g` scrive in `/nyra/data/node/<serie>`, solo da root: così un aggiornamento non cancella i pacchetti. Quelli attivati con `corepack enable` invece vanno riattivati.
-- Nyra non sa quali app usano Node.js: rimuovere una serie non viene impedito.
+- Aggiornare una serie di Node.js riavvia i siti che la usano, e finché ce ne sono non si può rimuovere. Delle app avviate fuori da Nyra il pannello non sa nulla.
 - Node.js è firmato da singole persone: quando ne arriva una nuova, le sue versioni non si installano finché la chiave non è in `keys/node.asc`.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
 
@@ -110,6 +117,7 @@ NYRA_TEST_STACK=10.11.8,11.4.14 go test -run TestStackReal ./contract   # come s
 NYRA_TEST_MYSQL=8.4.11,26.10.0.1 go test -run TestMySQLReal ./contract   # come sopra, per MySQL
 NYRA_TEST_MONGODB=8.0.38,9.0.9 go test -run TestMongoDBReal ./contract   # come sopra, per MongoDB
 NYRA_TEST_NODE=24.23.0,26.15.1 go test -run TestNodeReal ./contract   # come sopra, per Node.js
+NYRA_TEST_NODE_SITES=24.23.0,26.15.1 go test -run TestNodeSitesReal ./contract   # come sopra, per i siti Node.js dietro nginx
 NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```

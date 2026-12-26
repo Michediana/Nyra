@@ -223,6 +223,12 @@ func (linux) upgrade(app *recipe, from Instance, to Version) (plan, error) {
 		}),
 		step("registro l'aggiornamento", func(func(string)) error { return save(p, to.Version) }),
 	)
+	if app.unit == nil {
+		steps = append(steps, step("riavvio i siti che lo usano", func(logLine func(string)) error {
+			Upgraded(app.ID, from.Series, logLine)
+			return nil
+		}))
+	}
 	return plan{steps, clean, func(err error) {
 		clean()
 		if err == nil {

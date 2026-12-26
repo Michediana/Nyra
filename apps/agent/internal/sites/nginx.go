@@ -97,16 +97,19 @@ func testAndReload() (warning string, err error) {
 	if stderr, err := nginx.run("-t"); err != nil {
 		return "", fmt.Errorf("la configurazione non supera nginx -t:\n%s", detail(stderr, err))
 	}
+	// le app solo ora: con una configurazione rifiutata restano come sono
+	warning = strings.TrimSpace(warning + "\n" + syncApps())
 	if stderr, err := nginx.run("-s", "reload"); err != nil {
-		return "configurazione valida ma reload non riuscito (nginx è in esecuzione?): " + detail(stderr, err), nil
+		return strings.TrimSpace("configurazione valida ma reload non riuscito (nginx è in esecuzione?): " + detail(stderr, err) + "\n" + warning), nil
 	}
 	return warning, nil
 }
 
 // rollback va chiamata dopo aver rimesso a posto i file, con l'eventuale
-// errore: riallinea anche i web server dietro nginx.
+// errore: riallinea anche i web server dietro nginx e le app.
 func rollback(cause error, restored ...error) error {
 	_, err := syncEngines()
+	syncApps()
 	return errors.Join(append([]error{cause}, append(restored, err)...)...)
 }
 
@@ -148,13 +151,17 @@ func (r *record) backendConf(f frontend) (string, error) {
 `, server.Port), nil
 	}
 	switch r.Kind {
-	case "proxy":
+	case "proxy", "node":
+		// Upgrade e Connection servono ai WebSocket
 		return fmt.Sprintf(`    location / {
         proxy_pass http://127.0.0.1:%d;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
     }
 `, *r.ProxyPort), nil
 	case "php":
@@ -202,7 +209,7 @@ func (r *record) nginxConf() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if nginx.managed && r.Engine == "nginx" && r.Kind != "proxy" {
+	if nginx.managed && r.Engine == "nginx" && !r.isProxy() {
 		// nginx legge i file di tutti i siti: un collegamento verso il file di
 		// un altro proprietario non va seguito
 		backend = "    disable_symlinks if_not_owner from=$document_root;\n" + backend

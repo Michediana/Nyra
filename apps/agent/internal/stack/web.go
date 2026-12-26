@@ -21,6 +21,10 @@ import (
 // modulo dei siti, che dipende da questo.
 var InUse = func(app, series string) []string { return nil }
 
+// Upgraded viene chiamata dopo l'aggiornamento di un programma che non è un
+// servizio, per riavviare chi lo usa. La imposta il modulo dei siti.
+var Upgraded = func(app, series string, logLine func(string)) {}
+
 // Installed legge i file dell'istanza, senza interrogare systemd. È nil se
 // l'app non è installata; series è ignorata per le app con una sola versione.
 func Installed(app, series string) (*Instance, error) {
@@ -72,9 +76,10 @@ func load(app *recipe, series string) (*Instance, error) {
 }
 
 // Program è un percorso dentro il programma, Config un file di configurazione,
-// Log un file nella cartella dei log.
+// Data un file dei dati, Log un file nella cartella dei log.
 func (i Instance) Program(name string) string { return filepath.Join(pathsOf(i).current(), name) }
 func (i Instance) Config(name string) string  { return pathsOf(i).config(name) }
+func (i Instance) Data(name string) string    { return filepath.Join(pathsOf(i).data(), name) }
 func (i Instance) Log(name string) string     { return filepath.Join(pathsOf(i).logs(), name) }
 
 // SiteSocket è il socket su cui PHP risponde per il sito di quell'utente.
