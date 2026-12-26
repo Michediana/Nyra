@@ -53,6 +53,14 @@ import {
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
+import {
   Table,
   TableBody,
   TableCell,
@@ -119,11 +127,20 @@ const ENGINES: Array<{ value: SiteEngine; label: string; hint: string }> = [
 ];
 
 const DOMAIN_PATTERN =
-  "[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*";
+  "[a-z0-9]([a-z0-9\\-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9\\-]*[a-z0-9])?)*";
 
-/** Stesso stile di Input, per i <select> nativi (non c'è un componente select). */
-const SELECT_CLASS =
-  "border-input h-9 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30";
+const MAX_ALIASES = 10;
+
+const splitAliases = (text: string) => text.split(/[\s,]+/).filter((alias) => alias.length > 0);
+
+/** Cosa non va negli alias, con le stesse regole dell'agent; "" se sono a posto. */
+function aliasesProblem(text: string): string {
+  const aliases = splitAliases(text);
+  const wrong = aliases.find((alias) => !new RegExp(`^(?:${DOMAIN_PATTERN})$`).test(alias));
+  if (wrong) return `"${wrong}" non è un dominio valido: usa solo minuscole, numeri, - e punti.`;
+  if (aliases.length > MAX_ALIASES) return `Puoi indicare al massimo ${MAX_ALIASES} alias.`;
+  return "";
+}
 
 export async function clientLoader() {
   const response = await apiFetch("/api/sites");
@@ -180,10 +197,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
     case "create":
     case "update": {
       const kind = String(formData.get("kind") ?? "static") as SiteKind;
-      const aliases = String(formData.get("aliases") ?? "")
-        .split(/[\s,]+/)
-        .map((alias) => alias.trim())
-        .filter((alias) => alias.length > 0);
+      const aliases = splitAliases(String(formData.get("aliases") ?? ""));
       const sslMode = String(formData.get("sslMode") ?? "none") as SiteSslMode;
       const certPath = String(formData.get("certPath") ?? "").trim();
       const keyPath = String(formData.get("keyPath") ?? "").trim();
@@ -653,6 +667,10 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                     autoComplete="off"
                     placeholder="es. www.miosito.it"
                     defaultValue={editing?.aliases.join(" ") ?? ""}
+                    onChange={(event) =>
+                      event.target.setCustomValidity(aliasesProblem(event.target.value))
+                    }
+                    onInvalid={() => setEditorTab("general")}
                   />
                 </div>
                 {editing ? (
@@ -670,40 +688,50 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
               >
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="site-kind">Tipo di sito</Label>
-                  <select
-                    id="site-kind"
+                  <Select
                     name="kind"
-                    className={SELECT_CLASS}
                     value={editorKind}
-                    onChange={(event) => setEditorKind(event.target.value as SiteKind)}
+                    onValueChange={(value) => setEditorKind(value as SiteKind)}
                   >
-                    <option value="static">Statico (solo file)</option>
-                    <option value="php">PHP (FPM)</option>
-                    <option value="node">Node.js</option>
-                    <option value="proxy">Reverse proxy</option>
-                  </select>
+                    <SelectTrigger id="site-kind" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="static">Statico (solo file)</SelectItem>
+                        <SelectItem value="php">PHP (FPM)</SelectItem>
+                        <SelectItem value="node">Node.js</SelectItem>
+                        <SelectItem value="proxy">Reverse proxy</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </div>
                 {usesEngine(editorKind) ? (
                   <div className="flex flex-col gap-2">
                     <Label htmlFor="site-engine">Web server</Label>
-                    <select
-                      id="site-engine"
+                    <Select
                       name="engine"
-                      className={SELECT_CLASS}
                       value={editorEngine}
-                      onChange={(event) => setEditorEngine(event.target.value as SiteEngine)}
+                      onValueChange={(value) => setEditorEngine(value as SiteEngine)}
                     >
-                      {ENGINES.map((item) => (
-                        <option
-                          key={item.value}
-                          value={item.value}
-                          disabled={!engineInstalled(item.value)}
-                        >
-                          {item.label}
-                          {engineInstalled(item.value) ? "" : " (non installato)"}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger id="site-engine" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {ENGINES.map((item) => (
+                            <SelectItem
+                              key={item.value}
+                              value={item.value}
+                              disabled={!engineInstalled(item.value)}
+                            >
+                              {item.label}
+                              {engineInstalled(item.value) ? "" : " (non installato)"}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
                     <p className="text-xs text-muted-foreground">
                       {ENGINES.find((item) => item.value === editorEngine)?.hint}
                       {engineMissing ? (
@@ -722,25 +750,34 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                 {editorKind === "php" ? (
                   <div className="flex flex-col gap-2">
                     <Label htmlFor="site-php">Versione PHP</Label>
-                    <select
-                      id="site-php"
-                      name="phpVersion"
-                      className={SELECT_CLASS}
-                      value={editorPhp}
-                      onChange={(event) => setEditorPhp(event.target.value)}
-                      required
-                      onInvalid={() => setEditorTab("backend")}
-                    >
-                      {phpOptions.length === 0 ? (
-                        <option value="">Nessuna versione installata</option>
-                      ) : null}
-                      {phpOptions.map((version) => (
-                        <option key={version} value={version}>
-                          PHP {version}
-                          {phpVersions.includes(version) ? "" : " (non installato)"}
-                        </option>
-                      ))}
-                    </select>
+                    {/* il campo obbligatorio è il select nascosto di Radix, senza onInvalid proprio */}
+                    <div onInvalidCapture={() => setEditorTab("backend")}>
+                      <Select
+                        name="phpVersion"
+                        value={editorPhp}
+                        onValueChange={(value) => setEditorPhp(value)}
+                        required
+                      >
+                        <SelectTrigger id="site-php" className="w-full">
+                          <SelectValue placeholder="Nessuna versione installata" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {phpOptions.length === 0 ? (
+                              <SelectItem value="none" disabled>
+                                Nessuna versione installata
+                              </SelectItem>
+                            ) : null}
+                            {phpOptions.map((version) => (
+                              <SelectItem key={version} value={version}>
+                                PHP {version}
+                                {phpVersions.includes(version) ? "" : " (non installato)"}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </div>
                     <p className="text-xs text-muted-foreground">
                       Altre versioni si installano dall&apos;
                       <Link to="/apps" className="font-medium underline underline-offset-4">
@@ -754,25 +791,34 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                   <>
                     <div className="flex flex-col gap-2">
                       <Label htmlFor="site-node">Versione Node.js</Label>
-                      <select
-                        id="site-node"
-                        name="nodeVersion"
-                        className={SELECT_CLASS}
-                        value={editorNode}
-                        onChange={(event) => setEditorNode(event.target.value)}
-                        required
-                        onInvalid={() => setEditorTab("backend")}
-                      >
-                        {nodeOptions.length === 0 ? (
-                          <option value="">Nessuna versione installata</option>
-                        ) : null}
-                        {nodeOptions.map((version) => (
-                          <option key={version} value={version}>
-                            Node.js {version}
-                            {nodeVersions.includes(version) ? "" : " (non installato)"}
-                          </option>
-                        ))}
-                      </select>
+                      {/* il campo obbligatorio è il select nascosto di Radix, senza onInvalid proprio */}
+                      <div onInvalidCapture={() => setEditorTab("backend")}>
+                        <Select
+                          name="nodeVersion"
+                          value={editorNode}
+                          onValueChange={(value) => setEditorNode(value)}
+                          required
+                        >
+                          <SelectTrigger id="site-node" className="w-full">
+                            <SelectValue placeholder="Nessuna versione installata" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {nodeOptions.length === 0 ? (
+                                <SelectItem value="none" disabled>
+                                  Nessuna versione installata
+                                </SelectItem>
+                              ) : null}
+                              {nodeOptions.map((version) => (
+                                <SelectItem key={version} value={version}>
+                                  Node.js {version}
+                                  {nodeVersions.includes(version) ? "" : " (non installato)"}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </div>
                       <p className="text-xs text-muted-foreground">
                         Altre versioni si installano dall&apos;
                         <Link to="/apps" className="font-medium underline underline-offset-4">
@@ -839,19 +885,24 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
               >
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="site-ssl-mode">Certificato</Label>
-                  <select
-                    id="site-ssl-mode"
+                  <Select
                     name="sslMode"
-                    className={SELECT_CLASS}
                     value={editorSslMode}
-                    onChange={(event) =>
-                      setEditorSslMode(event.target.value as SiteSslMode)
+                    onValueChange={(value) =>
+                      setEditorSslMode(value as SiteSslMode)
                     }
                   >
-                    <option value="none">Nessuno (solo HTTP)</option>
-                    <option value="letsencrypt">Let&apos;s Encrypt</option>
-                    <option value="manual">Manuale (percorsi cert/chiave)</option>
-                  </select>
+                    <SelectTrigger id="site-ssl-mode" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="none">Nessuno (solo HTTP)</SelectItem>
+                        <SelectItem value="letsencrypt">Let&apos;s Encrypt</SelectItem>
+                        <SelectItem value="manual">Manuale (percorsi cert/chiave)</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 {editorSslMode === "letsencrypt" ? (

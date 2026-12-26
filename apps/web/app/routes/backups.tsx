@@ -57,6 +57,14 @@ import {
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
+import {
   Table,
   TableBody,
   TableCell,
@@ -116,8 +124,8 @@ const ORIGINS: Record<Backup["origin"], string> = {
 const STACK_JOBS = "/api/stack/job";
 const COPY_JOBS = "/api/db/backups/job";
 
-const SELECT_CLASS =
-  "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+/** Le voci di Select non possono avere valore vuoto; nessun nome usa l'asterisco. */
+const ALL = "*";
 
 const formatTime = (date: string) =>
   new Date(date).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" });
@@ -352,19 +360,24 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
             ) : null}
           </h2>
           {sources.length > 1 ? (
-            <select
-              aria-label="Mostra i backup di"
-              className={`${SELECT_CLASS} sm:w-56`}
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
+            <Select
+              value={filter || ALL}
+              onValueChange={(value) => setFilter(value === ALL ? "" : value)}
             >
-              <option value="">Tutte le istanze</option>
-              {sources.map((id) => (
-                <option key={id} value={id}>
-                  {nameOf(id)}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger aria-label="Mostra i backup di" className="w-full sm:w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value={ALL}>Tutte le istanze</SelectItem>
+                  {sources.map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {nameOf(id)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           ) : null}
         </div>
         <p className="text-sm text-muted-foreground">
@@ -490,19 +503,26 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
           {saveTarget && saveTarget.instance.engine !== "redis" ? (
             <div className="flex flex-col gap-2">
               <Label htmlFor="backup-database">Database</Label>
-              <select
-                id="backup-database"
-                className={SELECT_CLASS}
-                value={saveTarget.database}
-                onChange={(event) => setSaveTarget({ ...saveTarget, database: event.target.value })}
+              <Select
+                value={saveTarget.database || ALL}
+                onValueChange={(value) =>
+                  setSaveTarget({ ...saveTarget, database: value === ALL ? "" : value })
+                }
               >
-                <option value="">Tutti</option>
-                {userDatabases(saveTarget.instance).map((database) => (
-                  <option key={database.name} value={database.name}>
-                    {database.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="backup-database" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value={ALL}>Tutti</SelectItem>
+                    {userDatabases(saveTarget.instance).map((database) => (
+                      <SelectItem key={database.name} value={database.name}>
+                        {database.name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </div>
           ) : (
             <p className="text-sm">Redis si salva tutto insieme.</p>
@@ -550,19 +570,24 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="backup-hour">Ora del server ({timeZone})</Label>
-                  <select
-                    id="backup-hour"
-                    className={SELECT_CLASS}
+                  <Select
+                    value={String(plan.hour)}
+                    onValueChange={(value) => setPlan({ ...plan, hour: Number(value) })}
                     disabled={!plan.enabled}
-                    value={plan.hour}
-                    onChange={(event) => setPlan({ ...plan, hour: Number(event.target.value) })}
                   >
-                    {Array.from({ length: 24 }, (_, hour) => (
-                      <option key={hour} value={hour}>
-                        {formatHour(hour)}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger id="backup-hour" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {Array.from({ length: 24 }, (_, hour) => (
+                          <SelectItem key={hour} value={String(hour)}>
+                            {formatHour(hour)}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="backup-keep">Backup da tenere</Label>
@@ -625,18 +650,23 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
           {restore && targetsOf(restore.backup).length > 1 ? (
             <div className="flex flex-col gap-2">
               <Label htmlFor="restore-target">Ripristina in</Label>
-              <select
-                id="restore-target"
-                className={SELECT_CLASS}
+              <Select
                 value={restore.instanceId}
-                onChange={(event) => setRestore({ ...restore, instanceId: event.target.value })}
+                onValueChange={(value) => setRestore({ ...restore, instanceId: value })}
               >
-                {targetsOf(restore.backup).map((instance) => (
-                  <option key={instance.appId} value={instance.appId}>
-                    {instance.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="restore-target" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {targetsOf(restore.backup).map((instance) => (
+                      <SelectItem key={instance.appId} value={instance.appId}>
+                        {instance.name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </div>
           ) : null}
           <AlertDialogFooter>

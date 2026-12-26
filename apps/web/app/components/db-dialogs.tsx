@@ -12,10 +12,15 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import type { DbInstance, DbUser } from "~/routes/database";
-
-const SELECT_CLASS =
-  "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 // come DbNewDatabaseName, DbNewUsername e DbPassword in @nyra/protocol
 const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$/;
@@ -206,22 +211,27 @@ export function NewDatabaseDialog({
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="db-access">Chi può usarlo</Label>
-            <select
-              id="db-access"
-              className={SELECT_CLASS}
+            <Select
               value={access}
-              onChange={(event) => setAccess(event.target.value)}
+              onValueChange={(value) => setAccess(value)}
             >
-              <option value="new">Un utente nuovo, solo per questo database</option>
-              {instance.users
-                .filter((user) => user.managed)
-                .map((user) => (
-                  <option key={user.name} value={`user:${user.name}`}>
-                    {user.name}
-                  </option>
-                ))}
-              <option value="none">Nessuno, per ora</option>
-            </select>
+              <SelectTrigger id="db-access" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="new">Un utente nuovo, solo per questo database</SelectItem>
+                  {instance.users
+                    .filter((user) => user.managed)
+                    .map((user) => (
+                      <SelectItem key={user.name} value={`user:${user.name}`}>
+                        {user.name}
+                      </SelectItem>
+                    ))}
+                  <SelectItem value="none">Nessuno, per ora</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
           {access === "new" ? (
             <>

@@ -31,6 +31,14 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { apiFetch } from "~/lib/api";
 
 /** DbBackupRemote in @nyra/protocol. */
@@ -52,9 +60,6 @@ export type Remote = {
   lastAttempt: string | null;
   lastError: string | null;
 };
-
-const SELECT_CLASS =
-  "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const formatTime = (date: string) =>
   new Date(date).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" });
@@ -222,18 +227,23 @@ function RemoteDialog({
           </DialogHeader>
           <div className="flex flex-col gap-2">
             <Label htmlFor="remote-kind">Destinazione</Label>
-            <select
-              id="remote-kind"
-              className={SELECT_CLASS}
+            <Select
               value={kind}
-              onChange={(event) => {
-                setKind(event.target.value === "sftp" ? "sftp" : "s3");
+              onValueChange={(value) => {
+                setKind(value === "sftp" ? "sftp" : "s3");
                 setHostKey(null);
               }}
             >
-              <option value="s3">S3 o compatibile (Amazon, Cloudflare R2, Backblaze…)</option>
-              <option value="sftp">SFTP (un altro server o uno spazio di backup)</option>
-            </select>
+              <SelectTrigger id="remote-kind" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="s3">S3 o compatibile (Amazon, Cloudflare R2, Backblaze…)</SelectItem>
+                  <SelectItem value="sftp">SFTP (un altro server o uno spazio di backup)</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
           {kind === "s3" ? (
             <>
@@ -269,15 +279,20 @@ function RemoteDialog({
               <Field {...bind("username")} label="Utente" />
               <div className="flex flex-col gap-2">
                 <Label htmlFor="remote-auth">Accesso con</Label>
-                <select
-                  id="remote-auth"
-                  className={SELECT_CLASS}
+                <Select
                   value={auth}
-                  onChange={(event) => setAuth(event.target.value === "key" ? "key" : "password")}
+                  onValueChange={(value) => setAuth(value === "key" ? "key" : "password")}
                 >
-                  <option value="password">Password</option>
-                  <option value="key">Chiave SSH di Nyra</option>
-                </select>
+                  <SelectTrigger id="remote-auth" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="password">Password</SelectItem>
+                      <SelectItem value="key">Chiave SSH di Nyra</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </div>
               {auth === "password" ? (
                 <Field

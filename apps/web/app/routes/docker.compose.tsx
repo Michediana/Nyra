@@ -387,7 +387,7 @@ export default function DockerCompose({ loaderData }: Route.ComponentProps) {
                   name="name"
                   autoComplete="off"
                   placeholder="es. wordpress (minuscole, numeri, - e _)"
-                  pattern="[a-z0-9][a-z0-9_-]*"
+                  pattern="[a-z0-9][a-z0-9_\-]*"
                   required
                 />
               </div>
