@@ -47,6 +47,9 @@ type recipe struct {
 	unit        func(p paths) string
 	// migrate aggiorna i dati dopo un aggiornamento, a servizio avviato
 	migrate func(p paths) command
+	// ready dice quale processo risponde, vuoto se il programma sta ancora
+	// partendo. Serve a chi per ricaricare si sostituisce con un processo nuovo
+	ready func(p paths) string
 	// test verifica la configurazione senza toccare il servizio
 	test func(p paths) command
 }

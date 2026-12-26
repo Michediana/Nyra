@@ -42,7 +42,7 @@ func startEngines(t *testing.T) webserver {
 	script("server/php/8.3/current/usr/sbin/php-fpm8.3", check("php"))
 	// OpenLiteSpeed viene verificato con systemd-run
 	script("bin/systemd-run", check("openlitespeed"))
-	script("bin/systemctl", `echo "$*" >> "$ROOT/systemctl.calls"; [ -e "$ROOT/stopped" ] && { echo "not active" >&2; exit 1; }; exit 0`+"\n")
+	script("bin/systemctl", `[ "$1" = reload ] && echo "$*" >> "$ROOT/systemctl.calls"; [ -e "$ROOT/stopped" ] && { echo "not active" >&2; exit 1; }; exit 0`+"\n")
 	return webserver{filesystem{start(t, "NYRA_HOME="+dir, "NYRA_FS_ROOT="+dir, "NYRA_WWW_ROOT="+dir+"/www",
 		"NYRA_SITES_ROOT="+dir+"/sites", "NYRA_NGINX_BIN=", "NYRA_NGINX_SITES_DIR=",
 		"PATH="+dir+"/bin:"+os.Getenv("PATH")), dir}}

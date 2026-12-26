@@ -259,12 +259,13 @@ func Delete(request *protocol.Request) (any, error) {
 			return nil, err
 		}
 	}
-	if err := os.RemoveAll(siteDir(domain)); err != nil {
-		return nil, err
-	}
+	// prima il reload: nginx non deve più usare i log che stanno per sparire
 	warning, err := testAndReload()
 	if err != nil {
 		warning = err.Error() // il sito è già stato tolto
+	}
+	if err := removeSiteDir(domain); err != nil {
+		return nil, err
 	}
 	if r.User != "" { // sessioni e file temporanei
 		if err := os.RemoveAll(siteData(siteUser(domain))); err != nil {
@@ -272,6 +273,18 @@ func Delete(request *protocol.Request) (any, error) {
 		}
 	}
 	return result(warning), nil
+}
+
+// removeSiteDir riprova: un reload chiesto poco prima e ancora in corso può
+// ricreare i log mentre la cartella viene cancellata.
+func removeSiteDir(domain string) (err error) {
+	for range 20 {
+		if err = os.RemoveAll(siteDir(domain)); err == nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return err
 }
 
 func replaceLink(link, domain string) error {

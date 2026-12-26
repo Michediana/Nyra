@@ -31,6 +31,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Nginx riceve sempre le richieste. Ogni sito statico o PHP sceglie se farsi servire da nginx stesso, da Apache o da OpenLiteSpeed (`engine`), che ascoltano solo su `127.0.0.1`.
 - Apache e OpenLiteSpeed hanno un solo file con tutti i loro siti abilitati, `/nyra/etc/<app>/sites.conf`, riscritto e verificato a ogni modifica. Se non è valido torna quello di prima.
 - OpenLiteSpeed legge i `.htaccess` solo all'avvio: dopo una modifica va riavviato.
+- OpenLiteSpeed si ricarica avviando un processo nuovo e nel frattempo ignora altri reload: l'agent aspetta che sia pronto, circa un secondo a modifica. I siti attivi continuano a rispondere.
 - Il vecchio nginx di sistema (apt) funziona ancora, ma solo con il PHP di sistema e senza Apache o OpenLiteSpeed. Se c'è quello di Nyra, viene usato quello.
 - Configurazione in `/nyra/panel/sites`, file in `/nyra/www`. Dove esiste già `/var/lib/nyra/sites` restano validi i percorsi di prima (`/var/lib/nyra/sites` e `/var/www`).
 

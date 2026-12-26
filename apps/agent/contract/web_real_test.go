@@ -195,6 +195,16 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 		}
 	}
 
+	// OpenLiteSpeed ignora un reload mentre ne sta già facendo uno: modifiche
+	// ravvicinate non devono perdersi
+	for i := range 3 {
+		domain := fmt.Sprintf("burst%d.test", i)
+		f.ok(t, "admin", "site.create", object{"domain": domain, "kind": "static", "engine": "openlitespeed"})
+		if got := shell("curl -s -o /dev/null -w '%{http_code}' -H 'Host: " + domain + "' http://127.0.0.1:8088/index.html"); got != "200" {
+			t.Errorf("%s is not active right after its creation: %s", domain, got)
+		}
+	}
+
 	// HTTPS: i server dietro nginx devono saperlo
 	certificate(t, "/etc/ssl/nyra-test")
 	for domain, site := range sites {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"nyra/agent/internal/system"
 )
@@ -115,6 +116,7 @@ include %[5]s
 			fmt.Sprintf("PIDFile=%[1]s/lshttpd.pid\nBindPaths=%[1]s:/tmp/lshttpd\nTemporaryFileSystem=/dev/shm:mode=1777\nExecReload=/bin/sh -c 'kill -USR1 $MAINPID'\n%[2]s\n",
 				p.runtime(), privileges))
 	},
+	ready: litespeedReady,
 	// -t esce con 1 per i soli avvisi, 2 per gli errori; ma se le cartelle in
 	// cui annota l'esito e tiene la memoria condivisa mancano, il codice è sbagliato
 	test: func(p paths) command {
@@ -122,6 +124,26 @@ include %[5]s
 			"-p", "TemporaryFileSystem=/dev/shm:mode=1777", "/bin/sh", "-c", `mkdir -p /tmp/lshttpd /dev/shm/ols; "$0" -t; [ $? -le 1 ]`,
 			litespeedBase(p) + "/bin/openlitespeed"}
 	},
+}
+
+// litespeedReady è il pid del processo principale, se ha già avviato quelli che
+// rispondono e systemd lo conosce: prima un segnale andrebbe al processo
+// vecchio, che lo ignora, o fermerebbe quello nuovo.
+func litespeedReady(p paths) string {
+	content, err := os.ReadFile(p.runtime() + "/lshttpd.pid")
+	pid := strings.TrimSpace(string(content))
+	if err != nil || pid == "" {
+		return ""
+	}
+	children, err := os.ReadFile("/proc/" + pid + "/task/" + pid + "/children")
+	if err != nil || len(children) == 0 {
+		return ""
+	}
+	known, _, err := system.Exec(nil, "systemctl", "show", "-P", "MainPID", p.service())
+	if err != nil || strings.TrimSpace(known) != pid {
+		return ""
+	}
+	return pid
 }
 
 // litespeedFolders sono le cartelle accanto al programma in cui scrive.

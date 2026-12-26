@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"nyra/agent/internal/system"
 )
@@ -98,4 +99,30 @@ func (i Instance) Test() error {
 }
 
 // Reload rilegge la configurazione senza interrompere le richieste in corso.
-func (i Instance) Reload() error { return linux{}.service(i, "reload") }
+// Ritorna quando la nuova configurazione è attiva, se il programma lo permette:
+// un reload chiesto mentre il precedente è in corso andrebbe perso.
+func (i Instance) Reload() error {
+	p, ready := pathsOf(i), recipeByID(i.App).ready
+	if ready == nil || serviceState(p.service()) != "active" {
+		return linux{}.service(i, "reload")
+	}
+	old, err := awaitReady(ready, p, "")
+	if err != nil {
+		return err
+	}
+	if err := (linux{}).service(i, "reload"); err != nil {
+		return err
+	}
+	_, err = awaitReady(ready, p, old)
+	return err
+}
+
+// awaitReady aspetta un processo pronto diverso da old.
+func awaitReady(ready func(paths) string, p paths, old string) (string, error) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if pid := ready(p); pid != "" && pid != old {
+			return pid, nil
+		}
+	}
+	return "", errors.New("il server non è tornato pronto entro 30 secondi")
+}
