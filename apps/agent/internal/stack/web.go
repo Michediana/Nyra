@@ -82,6 +82,9 @@ func (i Instance) Config(name string) string  { return pathsOf(i).config(name) }
 func (i Instance) Data(name string) string    { return filepath.Join(pathsOf(i).data(), name) }
 func (i Instance) Log(name string) string     { return filepath.Join(pathsOf(i).logs(), name) }
 
+// Service avvia o ferma il servizio.
+func (i Instance) Service(action string) error { return linux{}.service(i, action) }
+
 // SiteSocket è il socket su cui PHP risponde per il sito di quell'utente.
 func (i Instance) SiteSocket(user string) string {
 	return filepath.Join(pathsOf(i).runtime(), user+".sock")

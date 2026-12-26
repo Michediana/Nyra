@@ -240,6 +240,13 @@ func TestAgentRoutes(t *testing.T) {
 		case "fs.read":
 			return map[string]any{"ok": true, "result": map[string]any{
 				"name": "è +.txt", "contentBase64": base64.StdEncoding.EncodeToString([]byte("ciao"))}}
+		case "db.backup.read":
+			if r.Operation.Payload["id"] == "x" {
+				return map[string]any{"ok": false, "error": "backup non trovato"}
+			}
+			offset := int(r.Operation.Payload["offset"].(float64))
+			return map[string]any{"ok": true, "result": map[string]any{
+				"sizeBytes": 10, "contentBase64": []byte("ciao mondo"[offset:min(10, offset+4)])}}
 		case "fs.delete":
 			return map[string]any{"ok": false, "error": "non puoi"}
 		case "fs.rename":
@@ -286,6 +293,17 @@ func TestAgentRoutes(t *testing.T) {
 	if status != 200 || body["raw"] != "ciao" ||
 		response.Header.Get("Content-Disposition") != "attachment; filename*=UTF-8''%C3%A8%20%2B.txt" {
 		t.Errorf("download: %d %v %v", status, body, response.Header)
+	}
+	// un backup arriva un pezzo alla volta
+	status, body, response = c.do("GET", "/api/db/backups/download?id=mysql@8.4/a.sql.gz", "")
+	if status != 200 || body["raw"] != "ciao mondo" || response.Header.Get("Content-Length") != "10" ||
+		response.Header.Get("Content-Disposition") != "attachment; filename*=UTF-8''mysql-8.4_a.sql.gz" {
+		t.Errorf("backup: %d %v %v", status, body, response.Header)
+	}
+	c.expect(400, "GET", "/api/db/backups/download?id=x", "")
+	c.expect(200, "POST", "/api/db/backups/schedule", `{"instanceId":"mysql@8.4","enabled":true,"hour":3,"keep":7}`)
+	if p := last.Operation.Payload; p["enabled"] != true || p["hour"] != 3.0 || len(p) != 4 {
+		t.Errorf("campi inattesi: %v", p)
 	}
 	apps := c.expect(200, "GET", "/api/apps", "")
 	if len(apps["catalog"].([]any)) == 0 || apps["supported"] != true {

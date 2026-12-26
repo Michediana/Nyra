@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -194,13 +195,19 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 	}}, nil
 }
 
-func (linux) upgrade(app *recipe, from Instance, to Version) (plan, error) {
+func (linux) upgrade(app *recipe, from Instance, to Version, copyData bool) (plan, error) {
 	p := pathsOf(from)
+	copyData = copyData && app.Category == "database"
+	if copyData {
+		if err := roomForCopy(p); err != nil {
+			return plan{}, err
+		}
+	}
 	download, clean, err := prepare(app, p, to)
 	if err != nil {
 		return plan{}, err
 	}
-	switched := false
+	switched, copied := false, false
 	steps := append(download,
 		step("passo alla versione "+to.Version, func(logLine func(string)) error {
 			switched = true
@@ -209,6 +216,13 @@ func (linux) upgrade(app *recipe, from Instance, to Version) (plan, error) {
 			}
 			if err := execute(logLine, "", "systemctl", "stop", p.service()); err != nil {
 				return err
+			}
+			if copyData {
+				logLine("copio i dati in " + p.dataCopy())
+				if err := copyFolder(logLine, p.data(), p.dataCopy()); err != nil {
+					return err
+				}
+				copied = true
 			}
 			if err := activate(p, to.Version); err != nil {
 				return err
@@ -233,11 +247,19 @@ func (linux) upgrade(app *recipe, from Instance, to Version) (plan, error) {
 		clean()
 		if err == nil {
 			os.RemoveAll(p.release(from.Version))
+			if copied {
+				os.RemoveAll(p.dataCopy())
+			}
 			return
 		}
 		if switched { // torna alla versione che funzionava
 			if app.unit != nil {
 				system.Exec(nil, "systemctl", "stop", p.service())
+			}
+			if copied {
+				if err := restoreCopy(p); err != nil {
+					log.Printf("cannot restore the data of %s, the copy is in %s: %v", from.Name, p.dataCopy(), err)
+				}
 			}
 			if activate(p, from.Version) == nil && app.unit != nil {
 				system.Exec(nil, "systemctl", "start", p.service())
@@ -245,6 +267,59 @@ func (linux) upgrade(app *recipe, from Instance, to Version) (plan, error) {
 		}
 		os.RemoveAll(p.release(to.Version))
 	}}, nil
+}
+
+// roomForCopy controlla prima di fermare il servizio che i dati si possano copiare.
+func roomForCopy(p paths) error {
+	if _, err := os.Lstat(p.dataCopy()); err == nil {
+		return fmt.Errorf("un aggiornamento interrotto ha lasciato una copia dei dati in %s: se il database funziona eliminala, poi riprova", p.dataCopy())
+	}
+	// il codice di uscita non conta: il database può eliminare file durante la lettura
+	stdout, stderr, _ := system.Exec(nil, "du", "-s", "--block-size=1", p.data())
+	size, _, _ := strings.Cut(stdout, "\t")
+	needed, err := strconv.ParseInt(size, 10, 64)
+	if err != nil {
+		return fmt.Errorf("du: %s", strings.TrimSpace(stderr))
+	}
+	free, err := system.FreeBytes(filepath.Dir(p.data()))
+	if err != nil {
+		return err
+	}
+	needed += 512 << 20 // resta libero
+	if free < needed {
+		return fmt.Errorf("per copiare i dati servono %d MB liberi e ce ne sono %d: libera spazio oppure aggiorna senza copia",
+			needed>>20, free>>20)
+	}
+	return nil
+}
+
+// copyFolder lascia target solo se è completa.
+func copyFolder(logLine func(string), source, target string) error {
+	partial := target + ".partial"
+	if err := os.RemoveAll(partial); err != nil {
+		return err
+	}
+	// dove il filesystem lo permette (btrfs, XFS) la copia è immediata
+	if err := execute(logLine, "", "cp", "-a", "--reflink=auto", source, partial); err != nil {
+		os.RemoveAll(partial)
+		return err
+	}
+	return os.Rename(partial, target)
+}
+
+// restoreCopy rimette i dati copiati prima dell'aggiornamento.
+func restoreCopy(p paths) error {
+	failed := p.dataCopy() + ".failed"
+	if err := os.RemoveAll(failed); err != nil {
+		return err
+	}
+	if err := os.Rename(p.data(), failed); err != nil {
+		return err
+	}
+	if err := os.Rename(p.dataCopy(), p.data()); err != nil {
+		return errors.Join(err, os.Rename(failed, p.data()))
+	}
+	return os.RemoveAll(failed)
 }
 
 func (linux) remove(app *recipe, instance Instance, deleteData bool) (plan, error) {
@@ -269,7 +344,7 @@ func (linux) remove(app *recipe, instance Instance, deleteData bool) (plan, erro
 	if deleteData {
 		steps = append(steps, step("elimino dati, log e configurazione", func(logLine func(string)) error {
 			// etc per ultima: finché c'è, l'istanza resta visibile e si può riprovare
-			for _, dir := range []string{p.data(), p.logs(), p.etc()} {
+			for _, dir := range []string{p.data(), p.dataCopy(), p.logs(), p.etc()} {
 				logLine(dir)
 				if err := os.RemoveAll(dir); err != nil {
 					return err

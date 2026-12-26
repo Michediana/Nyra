@@ -9,6 +9,7 @@ import {
   MAX_COMPOSE_FILE_BYTES,
 } from "./docker.js";
 import { SiteDomain, SiteLetsencryptEmail, SiteSettings } from "./sites.js";
+import { DbBackupId, DbInstanceId } from "./db.js";
 import { StackAppId, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
@@ -211,7 +212,12 @@ const StackInstallOperation = z.object({
 /** Porta l'istanza della stessa serie alla versione indicata. */
 const StackUpgradeOperation = z.object({
   type: z.literal("stack.upgrade"),
-  payload: z.object({ app: StackAppId, version: StackVersionId }),
+  payload: z.object({
+    app: StackAppId,
+    version: StackVersionId,
+    /** Database: copia i dati e, se l'aggiornamento fallisce, li rimette. */
+    copyData: z.boolean().default(true),
+  }),
 });
 
 const StackRemoveOperation = z.object({
@@ -238,6 +244,47 @@ const StackJobOperation = z.object({
 const DbInstancesOperation = z.object({
   type: z.literal("db.instances"),
   payload: z.object({}),
+});
+
+const DbBackupListOperation = z.object({
+  type: z.literal("db.backup.list"),
+  payload: z.object({}),
+});
+
+/** Parte come job (stack.job), insieme alle installazioni. */
+const DbBackupCreateOperation = z.object({
+  type: z.literal("db.backup.create"),
+  payload: z.object({
+    instanceId: DbInstanceId,
+    /** Se manca, tutti. Redis si salva solo intero. */
+    database: z.string().min(1).max(255).optional(),
+  }),
+});
+
+/** Sostituisce il database, dopo averne salvato il contenuto. Job. */
+const DbBackupRestoreOperation = z.object({
+  type: z.literal("db.backup.restore"),
+  payload: z.object({ id: DbBackupId, instanceId: DbInstanceId }),
+});
+
+const DbBackupDeleteOperation = z.object({
+  type: z.literal("db.backup.delete"),
+  payload: z.object({ id: DbBackupId }),
+});
+
+const DbBackupReadOperation = z.object({
+  type: z.literal("db.backup.read"),
+  payload: z.object({ id: DbBackupId, offset: z.number().int().min(0).default(0) }),
+});
+
+const DbBackupScheduleOperation = z.object({
+  type: z.literal("db.backup.schedule"),
+  payload: z.object({
+    instanceId: DbInstanceId,
+    enabled: z.boolean(),
+    hour: z.number().int().min(0).max(23),
+    keep: z.number().int().min(1).max(365),
+  }),
 });
 
 const DockerInfoOperation = z.object({
@@ -455,6 +502,12 @@ export const Operation = z.discriminatedUnion("type", [
   StackJobOperation,
   StackCheckOperation,
   DbInstancesOperation,
+  DbBackupListOperation,
+  DbBackupCreateOperation,
+  DbBackupRestoreOperation,
+  DbBackupDeleteOperation,
+  DbBackupReadOperation,
+  DbBackupScheduleOperation,
   DockerInfoOperation,
   DockerContainerListOperation,
   DockerContainerActionOperation,

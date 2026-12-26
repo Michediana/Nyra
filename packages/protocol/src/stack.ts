@@ -80,7 +80,7 @@ export const StackListResult = z.object({
 });
 export type StackListResult = z.infer<typeof StackListResult>;
 
-export const StackAction = z.enum(["install", "upgrade", "remove"]);
+export const StackAction = z.enum(["install", "upgrade", "remove", "backup", "restore"]);
 export type StackAction = z.infer<typeof StackAction>;
 
 export const StackServiceAction = z.enum(["start", "stop", "restart"]);

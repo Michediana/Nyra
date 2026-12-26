@@ -21,6 +21,13 @@ func newSimulated() *simulated {
 	return &simulated{list: []Instance{instance}}
 }
 
+// Simulated: le istanze sono finte, quindi non si possono interrogare.
+func Simulated() bool {
+	b, _ := current()
+	_, ok := b.(*simulated)
+	return ok
+}
+
 func (*simulated) message() string {
 	return "modalità simulata: nessuna modifica reale al sistema"
 }
@@ -107,7 +114,7 @@ func (s *simulated) install(app *recipe, version Version) (plan, error) {
 	}), nil
 }
 
-func (s *simulated) upgrade(app *recipe, from Instance, to Version) (plan, error) {
+func (s *simulated) upgrade(app *recipe, from Instance, to Version, _ bool) (plan, error) {
 	return s.change(from.ID, func(old *Instance) *Instance {
 		next := newInstance(app, to.Version, old.Port)
 		next.Installed, next.ServiceState = true, old.ServiceState

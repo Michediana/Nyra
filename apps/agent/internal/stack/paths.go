@@ -23,10 +23,14 @@ func (p paths) server() string                { return p.folder("server") }
 func (p paths) release(version string) string { return filepath.Join(p.server(), version) }
 func (p paths) current() string               { return filepath.Join(p.server(), "current") }
 func (p paths) data() string                  { return p.folder("data") }
-func (p paths) logs() string                  { return p.folder("logs") }
-func (p paths) etc() string                   { return p.folder("etc") }
-func (p paths) config(name string) string     { return filepath.Join(p.etc(), name) }
-func (p paths) record() string                { return p.config("instance.json") }
+
+// dataCopy contiene i dati com'erano prima di un aggiornamento, finché non riesce.
+func (p paths) dataCopy() string { return p.data() + ".before-upgrade" }
+
+func (p paths) logs() string              { return p.folder("logs") }
+func (p paths) etc() string               { return p.folder("etc") }
+func (p paths) config(name string) string { return filepath.Join(p.etc(), name) }
+func (p paths) record() string            { return p.config("instance.json") }
 
 func (p paths) user() string { return cmp.Or(p.account, "nyra-"+p.app) }
 

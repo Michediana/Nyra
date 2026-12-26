@@ -47,10 +47,15 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/stack/check":      {role: "operator", operation: "stack.check"},
 	"POST /api/stack/service":    {role: "operator", operation: "stack.service", fields: []string{"app", "series", "action"}},
 	"POST /api/stack/install":    {role: "admin", operation: "stack.install", fields: []string{"app", "version"}, result: true},
-	"POST /api/stack/upgrade":    {role: "admin", operation: "stack.upgrade", fields: []string{"app", "version"}, result: true},
+	"POST /api/stack/upgrade":    {role: "admin", operation: "stack.upgrade", fields: []string{"app", "version", "copyData"}, result: true},
 	"POST /api/stack/remove":     {role: "admin", operation: "stack.remove", fields: []string{"app", "series", "deleteData"}, result: true},
 
-	"GET /api/db/instances": {role: "viewer", operation: "db.instances", result: true},
+	"GET /api/db/instances":         {role: "viewer", operation: "db.instances", result: true},
+	"GET /api/db/backups":           {role: "viewer", operation: "db.backup.list", result: true},
+	"POST /api/db/backups/create":   {role: "operator", operation: "db.backup.create", fields: []string{"instanceId", "database"}, result: true},
+	"POST /api/db/backups/restore":  {role: "admin", operation: "db.backup.restore", fields: []string{"id", "instanceId"}, result: true},
+	"POST /api/db/backups/delete":   {role: "admin", operation: "db.backup.delete", fields: []string{"id"}},
+	"POST /api/db/backups/schedule": {role: "admin", operation: "db.backup.schedule", fields: []string{"instanceId", "enabled", "hour", "keep"}},
 
 	"GET /api/docker":                    {role: "viewer", operation: "docker.info", result: true},
 	"GET /api/docker/stats":              {role: "viewer", operation: "docker.stats", result: true},
@@ -177,6 +182,64 @@ func (s *server) apps(w http.ResponseWriter, r *http.Request) {
 	reply(w, status)
 }
 
+// downloadBackup chiede il file all'agent un pezzo alla volta: può essere molto
+// più grande di un frame e della memoria.
+func (s *server) downloadBackup(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	var sent int64
+	for first := true; ; first = false {
+		payload := map[string]any{"id": id, "offset": sent}
+		var result json.RawMessage
+		if first {
+			var ok bool
+			if result, ok = s.runOperation(w, r, "db.backup.read", payload); !ok {
+				return
+			}
+		} else {
+			user := currentUser(r)
+			var err error
+			result, err = agentclient.Send(r.Context(),
+				agentclient.Identity{UserID: user.ID, Username: user.Username, Role: user.Role}, "db.backup.read", payload)
+			if err != nil {
+				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+				panic(http.ErrAbortHandler) // il browser deve vedere un download interrotto
+			}
+		}
+		var chunk struct {
+			SizeBytes int64  `json:"sizeBytes"`
+			Content   []byte `json:"contentBase64"`
+		}
+		if err := json.Unmarshal(result, &chunk); err != nil {
+			if first {
+				internalError(w, r, err)
+				return
+			}
+			panic(http.ErrAbortHandler)
+		}
+		if first {
+			attachment(w, strings.NewReplacer("@", "-", "/", "_").Replace(id), "application/gzip", chunk.SizeBytes)
+		}
+		if _, err := w.Write(chunk.Content); err != nil {
+			return // il browser ha annullato
+		}
+		sent += int64(len(chunk.Content))
+		if sent >= chunk.SizeBytes {
+			return
+		}
+		if len(chunk.Content) == 0 { // il file si è accorciato
+			panic(http.ErrAbortHandler)
+		}
+	}
+}
+
+func attachment(w http.ResponseWriter, name, contentType string, size int64) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.Header().Set("Content-Disposition",
+		"attachment; filename*=UTF-8''"+strings.ReplaceAll(url.QueryEscape(name), "+", "%20"))
+}
+
 func (s *server) download(w http.ResponseWriter, r *http.Request) {
 	result, ok := s.runOperation(w, r, "fs.read", map[string]any{"path": r.URL.Query().Get("path")})
 	if !ok {
@@ -190,10 +253,6 @@ func (s *server) download(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Length", strconv.Itoa(len(file.Content)))
-	w.Header().Set("Content-Disposition",
-		"attachment; filename*=UTF-8''"+strings.ReplaceAll(url.QueryEscape(file.Name), "+", "%20"))
+	attachment(w, file.Name, "application/octet-stream", int64(len(file.Content)))
 	w.Write(file.Content)
 }

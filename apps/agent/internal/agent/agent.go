@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"nyra/agent/internal/audit"
+	"nyra/agent/internal/backups"
 	"nyra/agent/internal/databases"
 	"nyra/agent/internal/docker"
 	"nyra/agent/internal/files"
@@ -85,6 +86,13 @@ var handlers = map[string]handler{
 	"pkg.service.restart": {"operator", packages.RestartService},
 	"pkg.apply":           {"admin", packages.Apply},
 	"db.instances":        {"viewer", databases.Instances},
+
+	"db.backup.list":     {"viewer", backups.List},
+	"db.backup.create":   {"operator", backups.Create},
+	"db.backup.restore":  {"admin", backups.Restore},
+	"db.backup.delete":   {"admin", backups.Delete},
+	"db.backup.read":     {"admin", backups.Read},
+	"db.backup.schedule": {"admin", backups.SetSchedule},
 
 	"stack.list":     {"viewer", stack.List},
 	"stack.versions": {"viewer", stack.Versions},

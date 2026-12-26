@@ -7,6 +7,7 @@ import (
 
 	"nyra/agent/internal/agent"
 	"nyra/agent/internal/audit"
+	"nyra/agent/internal/backups"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
@@ -31,5 +32,6 @@ func main() {
 	}
 	log.Printf("listening on %s (platform: %s)", path, system.Platform)
 	go stack.WatchUpdates()
+	go backups.Watch()
 	log.Fatal(agent.New(validator, auditLog).Serve(listener))
 }

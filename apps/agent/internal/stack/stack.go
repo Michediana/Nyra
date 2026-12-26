@@ -77,7 +77,8 @@ type backend interface {
 	versions(app *recipe) ([]Version, error)
 	instances() ([]Instance, error)
 	install(app *recipe, version Version) (plan, error)
-	upgrade(app *recipe, from Instance, to Version) (plan, error)
+	// copyData: se l'aggiornamento di un database fallisce tornano i dati di prima
+	upgrade(app *recipe, from Instance, to Version, copyData bool) (plan, error)
 	remove(app *recipe, instance Instance, deleteData bool) (plan, error)
 	service(instance Instance, action string) error
 }
@@ -200,7 +201,7 @@ type jobMeta struct {
 	Action string `json:"action"`
 }
 
-var runner = jobs.NewRunner[jobMeta]("un'altra installazione è già in corso: attendi che finisca")
+var runner = jobs.NewRunner[jobMeta]("un'altra operazione su app o database è già in corso: attendi che finisca")
 
 func start(p plan, meta jobMeta) (any, error) {
 	started, err := runner.Start(meta, p.steps, p.finally)
@@ -211,6 +212,13 @@ func start(p plan, meta jobMeta) (any, error) {
 		return nil, err
 	}
 	return started, nil
+}
+
+// StartJob esegue i backup insieme alle installazioni, uno alla volta: un
+// aggiornamento non deve fermare il database mentre lo si copia. L'unico errore
+// possibile è che un altro job sia in corso.
+func StartJob(i Instance, action string, steps []jobs.Step, finally func(error)) (any, error) {
+	return start(plan{steps: steps, finally: finally}, jobMeta{i.App, i.Series, action})
 }
 
 func Job(request *protocol.Request) (any, error) {
@@ -254,7 +262,7 @@ func Upgrade(request *protocol.Request) (any, error) {
 	if compare(version.Version, existing.Version) <= 0 {
 		return nil, fmt.Errorf("%s è già alla versione %s", existing.Name, existing.Version)
 	}
-	p, err := b.upgrade(app, *existing, version)
+	p, err := b.upgrade(app, *existing, version, request.Operation.Payload.Bool("copyData", true))
 	if err != nil {
 		return nil, err
 	}
@@ -371,6 +379,9 @@ func seriesOf(version string) string {
 	parts := strings.SplitN(version, ".", 3)
 	return strings.Join(parts[:min(2, len(parts))], ".")
 }
+
+// Older: la serie (o versione) a viene prima di b.
+func Older(a, b string) bool { return compare(a, b) < 0 }
 
 // compare ordina versioni numeriche ("11.4.9" < "11.4.14").
 func compare(a, b string) int {

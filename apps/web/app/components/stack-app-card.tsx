@@ -145,6 +145,8 @@ export function StackAppCard({
   const [showAll, setShowAll] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<StackInstance | null>(null);
+  const [upgradeTarget, setUpgradeTarget] = useState<StackInstance | null>(null);
+  const [copyData, setCopyData] = useState(true);
   const [deleteData, setDeleteData] = useState(false);
 
   const loadVersions = useCallback(async () => {
@@ -197,6 +199,9 @@ export function StackAppCard({
       setBusy(false);
     }
   };
+
+  const upgrade = (version: string, options: object = {}) =>
+    send("upgrade", { version, ...options }, `Aggiornamento — ${app.name} ${version}`);
 
   const refresh = useCallback(() => void revalidator.revalidate(), [revalidator]);
 
@@ -275,13 +280,14 @@ export function StackAppCard({
                     <Button
                       size="sm"
                       disabled={!isAdmin || busy}
-                      onClick={() =>
-                        send(
-                          "upgrade",
-                          { version: update },
-                          `Aggiornamento — ${app.name} ${update}`,
-                        )
-                      }
+                      onClick={() => {
+                        if (app.category !== "database") {
+                          void upgrade(update);
+                          return;
+                        }
+                        setCopyData(true);
+                        setUpgradeTarget(instance);
+                      }}
                     >
                       <RefreshCwIcon data-icon="inline-start" />
                       Aggiorna
@@ -507,6 +513,41 @@ export function StackAppCard({
               }}
             >
               {deleteData ? "Elimina tutto" : "Rimuovi"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={upgradeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setUpgradeTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Aggiornare {upgradeTarget?.name} alla {upgradeTarget?.update}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Il database si ferma per il tempo dell&apos;aggiornamento e della copia dei dati. La
+              copia serve solo a tornare indietro se l&apos;aggiornamento fallisce: poi viene
+              eliminata. Per conservarne una usa la pagina Backup.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Label className="font-normal">
+            <Checkbox checked={copyData} onCheckedChange={(value) => setCopyData(value === true)} />
+            Copia i dati prima di aggiornare (consigliato)
+          </Label>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (upgradeTarget?.update) void upgrade(upgradeTarget.update, { copyData });
+                setUpgradeTarget(null);
+              }}
+            >
+              Aggiorna
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

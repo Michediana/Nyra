@@ -1,0 +1,644 @@
+import { useCallback, useState } from "react";
+import { Link, useRevalidator, useRouteLoaderData } from "react-router";
+import {
+  ArchiveIcon,
+  CalendarClockIcon,
+  DownloadIcon,
+  EllipsisIcon,
+  RotateCcwIcon,
+  SaveIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { JobLogDialog } from "~/components/job-log-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
+import { Checkbox } from "~/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
+import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "~/components/ui/table";
+import { apiFetch } from "~/lib/api";
+import { formatBytes } from "~/lib/format";
+import type { clientLoader as dashboardLoader } from "./dashboard";
+import type { Route } from "./+types/backups";
+
+// Tipi speculari a @nyra/protocol (db.ts), come nelle altre pagine.
+type Backup = {
+  id: string;
+  instanceId: string;
+  engine: string;
+  series: string;
+  database: string | null;
+  sizeBytes: number;
+  createdAt: string;
+  origin: "manual" | "scheduled" | "restore";
+};
+
+type Schedule = {
+  instanceId: string;
+  enabled: boolean;
+  hour: number;
+  keep: number;
+  lastSuccess: string | null;
+  lastAttempt: string | null;
+  lastError: string | null;
+};
+
+type Instance = {
+  engine: string;
+  appId: string;
+  name: string;
+  managed: boolean;
+  ok: boolean;
+  error: string | null;
+  databases: { name: string }[];
+};
+
+const ORIGINS: Record<Backup["origin"], string> = {
+  manual: "manuale",
+  scheduled: "pianificato",
+  restore: "prima di un ripristino",
+};
+
+// database del programma, che Nyra non salva (vedi databases.go)
+const INTERNAL = ["information_schema", "performance_schema", "mysql", "sys", "admin", "config", "local"];
+
+const SELECT_CLASS =
+  "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+
+const formatTime = (date: string) =>
+  new Date(date).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" });
+
+const formatHour = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+
+const compareSeries = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+
+async function read<T>(path: string): Promise<T> {
+  const response = await apiFetch(path);
+  const body = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!response.ok || !body) {
+    throw new Error(body?.error ?? `lettura non riuscita (HTTP ${response.status})`);
+  }
+  return body;
+}
+
+export async function clientLoader() {
+  try {
+    const [list, databases] = await Promise.all([
+      read<{ backups: Backup[]; schedules: Schedule[]; timeZone: string }>("/api/db/backups"),
+      read<{ instances: Instance[] }>("/api/db/instances"),
+    ]);
+    return {
+      ...list,
+      instances: databases.instances.filter((instance) => instance.managed),
+      error: null,
+    };
+  } catch (error) {
+    return {
+      backups: [] as Backup[],
+      schedules: [] as Schedule[],
+      timeZone: "",
+      instances: [] as Instance[],
+      error: error instanceof Error ? error.message : "server non raggiungibile",
+    };
+  }
+}
+
+export default function Backups({ loaderData }: Route.ComponentProps) {
+  const { backups, schedules, timeZone, instances, error } = loaderData;
+  const role = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard")?.user.role;
+  const isAdmin = role === "admin";
+  const canCreate = isAdmin || role === "operator";
+  const { revalidate } = useRevalidator();
+
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState<{ id: string; title: string } | null>(null);
+  const [jobOpen, setJobOpen] = useState(false);
+  const [saveTarget, setSaveTarget] = useState<{ instance: Instance; database: string } | null>(null);
+  const [plan, setPlan] = useState<{
+    instance: Instance;
+    enabled: boolean;
+    hour: number;
+    keep: string;
+  } | null>(null);
+  const [restore, setRestore] = useState<{ backup: Backup; instanceId: string } | null>(null);
+  const [deleting, setDeleting] = useState<Backup | null>(null);
+  const [filter, setFilter] = useState("");
+
+  const refresh = useCallback(() => void revalidate(), [revalidate]);
+
+  /** Invia un'operazione; quelle lunghe aprono il log del job. */
+  const send = async (operation: string, payload: object, title?: string) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const response = await apiFetch(`/api/db/backups/${operation}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = (await response.json().catch(() => null)) as
+        | { jobId?: string; error?: string }
+        | null;
+      if (!response.ok) {
+        setFailure(body?.error ?? `operazione fallita (HTTP ${response.status})`);
+      } else if (body?.jobId && title) {
+        setJob({ id: body.jobId, title });
+        setJobOpen(true);
+      } else {
+        await revalidate();
+      }
+    } catch {
+      setFailure("server non raggiungibile");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const nameOf = (id: string) =>
+    instances.find((instance) => instance.appId === id)?.name ?? `${id} (non installato)`;
+  const userDatabases = (instance: Instance) =>
+    instance.databases.filter((database) => !INTERNAL.includes(database.name));
+  const targetsOf = (backup: Backup) =>
+    instances.filter(
+      (instance) =>
+        instance.engine === backup.engine &&
+        compareSeries(instance.appId.split("@")[1] ?? "", backup.series) >= 0,
+    );
+  const subject = (backup: Backup) => backup.database ?? "tutti i dati";
+
+  // anche le istanze disinstallate possono avere ancora dei backup
+  const sources = [...new Set(backups.map((backup) => backup.instanceId))].sort();
+  const listed = backups.filter((backup) => !sources.includes(filter) || backup.instanceId === filter);
+  const total = backups.reduce((sum, backup) => sum + backup.sizeBytes, 0);
+  const keep = Number(plan?.keep);
+  const keepValid = Number.isInteger(keep) && keep >= 1 && keep <= 365;
+
+  if (!error && instances.length === 0 && backups.length === 0) {
+    return (
+      <Empty className="flex-1 rounded-xl border border-dashed">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ArchiveIcon />
+          </EmptyMedia>
+          <EmptyTitle>Nessun database da salvare</EmptyTitle>
+          <EmptyDescription>
+            I backup riguardano i database installati dall&apos;
+            <Link to="/apps" className="underline underline-offset-4">
+              App Store
+            </Link>
+            .
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
+  return (
+    <div className="flex flex-1 flex-col gap-6">
+      {(error ?? failure) ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {error ?? failure}
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {instances.map((instance) => {
+          const schedule = schedules.find((item) => item.instanceId === instance.appId);
+          return (
+            <Card key={instance.appId} className="flex flex-col">
+              <CardHeader>
+                <CardTitle>{instance.name}</CardTitle>
+                <CardDescription>
+                  {schedule?.enabled
+                    ? `Ogni giorno alle ${formatHour(schedule.hour)} (${timeZone}, ora del server) · ne tiene ${schedule.keep} per database`
+                    : "Nessun backup automatico"}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col gap-1 text-sm">
+                {!instance.ok ? (
+                  <p className="text-destructive">Il database non risponde: {instance.error}</p>
+                ) : null}
+                {schedule?.lastError ? (
+                  <p className="text-destructive">
+                    Ultimo backup automatico non riuscito
+                    {schedule.lastAttempt ? ` (${formatTime(schedule.lastAttempt)})` : ""}:{" "}
+                    {schedule.lastError}
+                  </p>
+                ) : null}
+                {schedule?.lastSuccess ? (
+                  <p className="text-xs text-muted-foreground">
+                    Ultimo automatico riuscito: {formatTime(schedule.lastSuccess)}
+                  </p>
+                ) : null}
+              </CardContent>
+              <CardFooter className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={!canCreate || busy || !instance.ok}
+                  onClick={() => setSaveTarget({ instance, database: "" })}
+                >
+                  <SaveIcon data-icon="inline-start" />
+                  Salva ora
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!isAdmin || busy}
+                  onClick={() =>
+                    setPlan({
+                      instance,
+                      enabled: schedule?.enabled ?? true,
+                      hour: schedule?.hour ?? 3,
+                      keep: String(schedule?.keep ?? 7),
+                    })
+                  }
+                >
+                  <CalendarClockIcon data-icon="inline-start" />
+                  Pianifica
+                </Button>
+              </CardFooter>
+            </Card>
+          );
+        })}
+      </div>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">
+            Backup salvati{" "}
+            {backups.length > 0 ? (
+              <span className="text-sm font-normal text-muted-foreground">
+                {backups.length} · {formatBytes(total)}
+              </span>
+            ) : null}
+          </h2>
+          {sources.length > 1 ? (
+            <select
+              aria-label="Mostra i backup di"
+              className={`${SELECT_CLASS} sm:w-56`}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            >
+              <option value="">Tutte le istanze</option>
+              {sources.map((id) => (
+                <option key={id} value={id}>
+                  {nameOf(id)}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          I file sono su questo server, in /nyra/backups: scaricane una copia altrove. Utenti e
+          password dei database non sono inclusi.
+        </p>
+        {listed.length === 0 ? (
+          <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+            Nessun backup.
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Database</TableHead>
+                <TableHead>Istanza</TableHead>
+                <TableHead>Data</TableHead>
+                <TableHead>Origine</TableHead>
+                <TableHead className="text-right">Dimensione</TableHead>
+                <TableHead className="w-10">
+                  <span className="sr-only">Azioni</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {listed.map((backup) => (
+                <TableRow key={backup.id}>
+                  <TableCell className="font-medium">{subject(backup)}</TableCell>
+                  <TableCell>{nameOf(backup.instanceId)}</TableCell>
+                  <TableCell>{formatTime(backup.createdAt)}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline">{ORIGINS[backup.origin]}</Badge>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatBytes(backup.sizeBytes)}
+                  </TableCell>
+                  <TableCell>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={!isAdmin || busy}
+                          aria-label={`Azioni per il backup di ${subject(backup)}`}
+                        >
+                          <EllipsisIcon />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem asChild>
+                          <a
+                            href={`/api/db/backups/download?id=${encodeURIComponent(backup.id)}`}
+                            download
+                          >
+                            <DownloadIcon />
+                            Scarica
+                          </a>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            const targets = targetsOf(backup);
+                            const same = targets.find((item) => item.appId === backup.instanceId);
+                            setRestore({
+                              backup,
+                              instanceId: (same ?? targets[0])?.appId ?? "",
+                            });
+                          }}
+                        >
+                          <RotateCcwIcon />
+                          Ripristina
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => setDeleting(backup)}
+                        >
+                          <Trash2Icon />
+                          Elimina
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
+
+      <Dialog open={saveTarget !== null} onOpenChange={(open) => !open && setSaveTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Salva {saveTarget?.instance.name}</DialogTitle>
+            <DialogDescription>
+              Il database resta in funzione durante la copia. I backup fatti a mano restano finché
+              non li elimini.
+            </DialogDescription>
+          </DialogHeader>
+          {saveTarget && saveTarget.instance.engine !== "redis" ? (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="backup-database">Database</Label>
+              <select
+                id="backup-database"
+                className={SELECT_CLASS}
+                value={saveTarget.database}
+                onChange={(event) => setSaveTarget({ ...saveTarget, database: event.target.value })}
+              >
+                <option value="">Tutti</option>
+                {userDatabases(saveTarget.instance).map((database) => (
+                  <option key={database.name} value={database.name}>
+                    {database.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <p className="text-sm">Redis si salva tutto insieme.</p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSaveTarget(null)}>
+              Annulla
+            </Button>
+            <Button
+              onClick={() => {
+                if (!saveTarget) return;
+                const { instance, database } = saveTarget;
+                setSaveTarget(null);
+                void send(
+                  "create",
+                  { instanceId: instance.appId, ...(database ? { database } : {}) },
+                  `Backup — ${database || instance.name}`,
+                );
+              }}
+            >
+              <SaveIcon data-icon="inline-start" />
+              Salva
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={plan !== null} onOpenChange={(open) => !open && setPlan(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Backup automatico di {plan?.instance.name}</DialogTitle>
+            <DialogDescription>
+              Ogni giorno salva tutti i database, compresi quelli che creerai.
+            </DialogDescription>
+          </DialogHeader>
+          {plan ? (
+            <div className="flex flex-col gap-4">
+              <Label className="font-normal">
+                <Checkbox
+                  checked={plan.enabled}
+                  onCheckedChange={(value) => setPlan({ ...plan, enabled: value === true })}
+                />
+                Attivo
+              </Label>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="backup-hour">Ora del server ({timeZone})</Label>
+                  <select
+                    id="backup-hour"
+                    className={SELECT_CLASS}
+                    disabled={!plan.enabled}
+                    value={plan.hour}
+                    onChange={(event) => setPlan({ ...plan, hour: Number(event.target.value) })}
+                  >
+                    {Array.from({ length: 24 }, (_, hour) => (
+                      <option key={hour} value={hour}>
+                        {formatHour(hour)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="backup-keep">Backup da tenere</Label>
+                  <Input
+                    id="backup-keep"
+                    type="number"
+                    min={1}
+                    max={365}
+                    disabled={!plan.enabled}
+                    value={plan.keep}
+                    onChange={(event) => setPlan({ ...plan, keep: event.target.value })}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Per ogni database restano gli ultimi backup automatici; i più vecchi vengono
+                eliminati. Quelli fatti a mano non si toccano.
+              </p>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPlan(null)}>
+              Annulla
+            </Button>
+            <Button
+              disabled={!keepValid}
+              onClick={() => {
+                if (!plan) return;
+                setPlan(null);
+                void send("schedule", {
+                  instanceId: plan.instance.appId,
+                  enabled: plan.enabled,
+                  hour: plan.hour,
+                  keep,
+                });
+              }}
+            >
+              Salva
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={restore !== null} onOpenChange={(open) => !open && setRestore(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Ripristinare {restore ? subject(restore.backup) : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {restore?.instanceId
+                ? `I dati attuali verranno sostituiti con quelli del ${formatTime(restore.backup.createdAt)}. Prima Nyra ne salva una copia, che troverai in questo elenco. ${
+                    restore.backup.engine === "redis"
+                      ? "Redis verrà riavviato."
+                      : "Durante il ripristino i siti che usano questo database possono dare errori."
+                  }`
+                : "Non c'è un'istanza installata in cui ripristinarlo: serve la stessa app, della stessa serie o di una più recente."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {restore && targetsOf(restore.backup).length > 1 ? (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="restore-target">Ripristina in</Label>
+              <select
+                id="restore-target"
+                className={SELECT_CLASS}
+                value={restore.instanceId}
+                onChange={(event) => setRestore({ ...restore, instanceId: event.target.value })}
+              >
+                {targetsOf(restore.backup).map((instance) => (
+                  <option key={instance.appId} value={instance.appId}>
+                    {instance.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={!restore?.instanceId}
+              onClick={() => {
+                if (!restore) return;
+                void send(
+                  "restore",
+                  { id: restore.backup.id, instanceId: restore.instanceId },
+                  `Ripristino — ${subject(restore.backup)}`,
+                );
+                setRestore(null);
+              }}
+            >
+              Ripristina
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Eliminare il backup?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleting
+                ? `${subject(deleting)} di ${nameOf(deleting.instanceId)}, ${formatTime(deleting.createdAt)}. Non si può annullare.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (deleting) void send("delete", { id: deleting.id });
+                setDeleting(null);
+              }}
+            >
+              Elimina
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <JobLogDialog
+        open={jobOpen}
+        onOpenChange={setJobOpen}
+        jobId={job?.id ?? null}
+        title={job?.title ?? ""}
+        pollPath="/api/stack/job"
+        onSettled={refresh}
+      />
+    </div>
+  );
+}

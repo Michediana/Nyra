@@ -13,6 +13,7 @@ export default [
     route("docker/compose", "routes/docker.compose.tsx"),
     route("webserver", "routes/webserver.tsx"),
     route("database", "routes/database.tsx"),
+    route("backups", "routes/backups.tsx"),
     route("terminal", "routes/terminal.tsx"),
   ]),
   route("docker/hub-search", "routes/docker.hub.search.ts"),

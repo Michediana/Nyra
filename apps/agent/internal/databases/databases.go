@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,6 +28,7 @@ type instance struct {
 	Name         string     `json:"name"`
 	Version      *string    `json:"version"`
 	ServiceState *string    `json:"serviceState"`
+	Managed      bool       `json:"managed"` // sotto /nyra: se ne può fare il backup
 	OK           bool       `json:"ok"`
 	Error        *string    `json:"error"`
 	Databases    []database `json:"databases"`
@@ -58,12 +60,38 @@ var managedEngines = map[string]func(stack.Instance) ([]database, error){
 }
 
 func Instances(*protocol.Request) (any, error) {
+	out := result{Instances: []instance{}}
 	if packages.Simulated() {
-		return simulated(), nil
+		out = simulated()
+	} else if err := fromCatalog(&out); err != nil {
+		return nil, err
 	}
-	status, err := packages.CurrentStatus()
+	managed, err := stack.Instances()
 	if err != nil {
 		return nil, err
+	}
+	for _, current := range managed {
+		if managedEngines[current.App] == nil {
+			continue
+		}
+		item := instance{
+			Engine: current.App, AppID: current.ID, Name: current.Name, OK: true, Managed: true,
+			Version: &current.Version, ServiceState: current.ServiceState,
+		}
+		if item.Databases, err = managedDatabases(current); err != nil {
+			message := err.Error()
+			item.OK, item.Error, item.Databases = false, &message, []database{}
+		}
+		out.Instances = append(out.Instances, item)
+	}
+	return out, nil
+}
+
+// fromCatalog aggiunge gli engine installati nel sistema.
+func fromCatalog(out *result) error {
+	status, err := packages.CurrentStatus()
+	if err != nil {
+		return err
 	}
 	installed := map[string]packages.AppStatus{}
 	for _, app := range status.Apps {
@@ -71,7 +99,6 @@ func Instances(*protocol.Request) (any, error) {
 			installed[app.ID] = app
 		}
 	}
-	out := result{Instances: []instance{}}
 	for _, app := range packages.Catalog {
 		list, known := engines[app.Family]
 		current, ok := installed[app.ID]
@@ -89,24 +116,34 @@ func Instances(*protocol.Request) (any, error) {
 		}
 		out.Instances = append(out.Instances, item)
 	}
-	managed, err := stack.Instances()
+	return nil
+}
+
+func managedDatabases(i stack.Instance) ([]database, error) {
+	if stack.Simulated() {
+		return simulatedDatabases[i.App], nil
+	}
+	return managedEngines[i.App](i)
+}
+
+// internal sono i database del programma stesso, non dell'utente.
+var internal = map[string][]string{
+	"mariadb": {"information_schema", "performance_schema", "mysql", "sys"},
+	"mysql":   {"information_schema", "performance_schema", "mysql", "sys"},
+	"mongodb": {"admin", "config", "local"},
+}
+
+// Names elenca i database creati dagli utenti in un'istanza sotto /nyra.
+func Names(i stack.Instance) ([]string, error) {
+	list, err := managedDatabases(i)
 	if err != nil {
 		return nil, err
 	}
-	for _, current := range managed {
-		list, known := managedEngines[current.App]
-		if !known {
-			continue
+	out := []string{}
+	for _, item := range list {
+		if !slices.Contains(internal[i.App], item.Name) {
+			out = append(out, item.Name)
 		}
-		item := instance{
-			Engine: current.App, AppID: current.ID, Name: current.Name, OK: true,
-			Version: &current.Version, ServiceState: current.ServiceState,
-		}
-		if item.Databases, err = list(current); err != nil {
-			message := err.Error()
-			item.OK, item.Error, item.Databases = false, &message, []database{}
-		}
-		out.Instances = append(out.Instances, item)
 	}
 	return out, nil
 }
@@ -197,14 +234,11 @@ func mongoDatabases() ([]database, error) {
 	return mongoQuery("mongosh", "--quiet", "--eval", mongoScript)
 }
 
-// managedMongo fa leggere la password a mongosh: tra gli argomenti la vedrebbero
-// tutti gli utenti del sistema.
 func managedMongo(i stack.Instance) ([]database, error) {
-	file, err := json.Marshal(i.MongoPasswordFile())
+	login, err := i.MongoLogin()
 	if err != nil {
 		return nil, err
 	}
-	login := fmt.Sprintf(`db = connect("mongodb://127.0.0.1:%d/admin", "admin", require("fs").readFileSync(%s, "utf8").trim()); `, i.Port, file)
 	return mongoQuery(i.Client("mongosh"), "--quiet", "--nodb", "--eval", login+mongoScript)
 }
 
@@ -255,6 +289,15 @@ func number(text string) *int64 {
 	}
 	return &value
 }
+
+var simulatedDatabases = func() map[string][]database {
+	n := func(value int64) *int64 { return &value }
+	sql := []database{{"mysql", n(31), n(2_490_368)}, {"negozio", n(48), n(96_468_992)}, {"wordpress", n(12), n(18_874_368)}}
+	return map[string][]database{
+		"mariadb": sql, "mysql": sql, "redis": {{Name: "db0", ObjectCount: n(128)}},
+		"mongodb": {{"admin", n(2), n(40_960)}, {"catalogo", n(5), n(7_340_032)}},
+	}
+}()
 
 // simulated sono dati finti per sviluppare l'interfaccia.
 func simulated() result {

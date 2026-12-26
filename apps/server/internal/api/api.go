@@ -52,6 +52,7 @@ func New(st *store.Store, webDir string) http.Handler {
 	api.HandleFunc("GET /api/terminal/ws", s.require("admin", s.terminal))
 	api.HandleFunc("GET /api/apps", s.require("viewer", s.apps))
 	api.HandleFunc("GET /api/files/download", s.require("viewer", s.download))
+	api.HandleFunc("GET /api/db/backups/download", s.require("admin", s.downloadBackup))
 	api.HandleFunc("GET /api/docker/hub/search", s.require("viewer", s.hubSearch))
 	api.HandleFunc("GET /api/docker/hub/tags", s.require("viewer", s.hubTags))
 	for pattern, route := range agentRoutes {

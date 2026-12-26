@@ -87,14 +87,14 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`in
 - `apt upgrade` **non aggiorna** queste app: vanno aggiornate dal pannello.
 - L'agent cerca le versioni nuove delle app installate all'avvio e ogni 12 ore (dopo un errore, ogni 15 minuti) e non aggiorna mai da solo. `stack.list` risponde con l'ultimo esito, senza usare la rete; `stack.check` avvia subito un controllo. L'esito resta in memoria, non su disco.
 - Si propone solo la versione più recente della stessa serie; per i web server anche la serie stabile successiva. Il pannello avvisa anche quando una serie è fuori supporto o lo sarà entro 90 giorni.
-- Se un aggiornamento fallisce si torna alla versione precedente. Non viene fatto un backup dei dati.
+- Se un aggiornamento fallisce si torna alla versione precedente. Per i database, con i dati di prima (vedi i backup).
 - La rimozione conserva i dati, salvo richiesta esplicita. Con i dati conservati non si può installare una versione più vecchia.
 - MariaDB ascolta solo su `127.0.0.1`; l'utente `root` entra solo dal socket e solo come root di sistema.
 - Per MySQL vale lo stesso. Le versioni sono quelle firmate con la chiave attuale di Oracle (da dicembre 2023), solo per CPU x86-64: per ARM Oracle non pubblica `.deb`.
 - In MySQL sono spenti `performance_schema`, che occupa circa 250 MB, e il registro binario, che cresce sul disco per 30 giorni: si riattivano in `/nyra/etc/mysql/<serie>/my.cnf`.
-- MySQL converte i dati al primo avvio della versione nuova. Se l'aggiornamento fallisce dopo la conversione, la versione precedente potrebbe rifiutarli: conviene fare prima un backup.
+- MySQL converte i dati al primo avvio della versione nuova. Senza la copia fatta prima dell'aggiornamento, dopo un errore la versione precedente potrebbe rifiutarli.
 - MongoDB ascolta solo su `127.0.0.1` e chiede sempre l'accesso. L'utente `admin` di ogni serie ha la password in `/nyra/etc/mongodb/<serie>/admin-password`, leggibile solo da root e dal servizio: se la cambi in MongoDB, aggiorna anche il file, che serve al pannello.
-- La cache di MongoDB è al minimo (256 MB) invece che a metà della RAM: si alza in `mongod.conf`, nella stessa cartella. Il programma occupa circa 500 MB di disco per versione, più di metà per `mongosh`.
+- La cache di MongoDB è al minimo (256 MB) invece che a metà della RAM: si alza in `mongod.conf`, nella stessa cartella. Il programma occupa circa 500 MB di disco per versione, più di metà per `mongosh`, e gli strumenti per i backup. Chi l'ha installato prima che ci fossero deve aggiornarlo, o rimuoverlo conservando i dati e reinstallarlo.
 - MongoDB richiede una CPU con AVX (o ARMv8.2-A): dove manca, il pannello lo dice invece di elencare le versioni. Ogni generazione ha una chiave sua: la 10 non comparirà finché non la si aggiunge in `mongodb.go`.
 - Redis ascolta solo su `127.0.0.1` e sul socket, sempre con una password: senza, ogni sito leggerebbe i dati degli altri. Ogni serie ha la sua, in `/nyra/etc/redis/<serie>/redis.conf`, leggibile solo da root e dal servizio.
 - I moduli di Redis 8 (ricerca, JSON, serie temporali, filtri) sono spenti per risparmiare circa 12 MB per istanza: si attivano togliendo il `#` nella configurazione.
@@ -104,6 +104,20 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`in
 - Aggiornare una serie di Node.js riavvia i siti che la usano, e finché ce ne sono non si può rimuovere. Delle app avviate fuori da Nyra il pannello non sa nulla.
 - Node.js è firmato da singole persone: quando ne arriva una nuova, le sue versioni non si installano finché la chiave non è in `keys/node.asc`.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
+
+## Backup dei database
+
+Riguardano MariaDB, MySQL, MongoDB e Redis installati sotto `/nyra` (`internal/backups`), non quelli installati nel sistema.
+
+- Un file compresso per database in `/nyra/backups/<app>/<serie>`, leggibile solo da root. L'elenco si ricava dai nomi dei file. Restano anche dopo la rimozione dell'app e dei suoi dati.
+- Li fanno gli strumenti dell'istanza (`mariadb-dump`, `mysqldump`, `mongodump`, `redis-cli --rdb`), a servizio acceso. La copia è coerente per le tabelle InnoDB e per Redis; in MongoDB e nelle tabelle MyISAM le scritture durante la copia possono entrarci in parte.
+- Non contengono gli utenti dei database, né i database di sistema.
+- Il ripristino verifica il file, salva il database attuale e poi lo sostituisce: ciò che non è nel backup sparisce. Va bene la stessa serie o una più recente. Redis viene riavviato, e con `appendonly yes` va prima disattivato.
+- Il client SQL usa `--binary-mode`: il contenuto di un backup non può lanciare comandi come root.
+- I backup pianificati partono all'ora scelta, nel fuso del server; se era spento, appena riparte. Dopo un errore si riprova ogni ora. Si eliminano solo i più vecchi tra quelli pianificati, e solo dei database appena salvati. La pianificazione è in `/nyra/panel/backups.json`.
+- Backup, installazioni e aggiornamenti vanno uno alla volta, nello stesso runner (`stack.job`).
+- Ci si ferma quando sul disco resterebbero meno di 512 MB.
+- L'aggiornamento di un database copia prima i suoi dati in `/nyra/data/<app>/<serie>.before-upgrade`: se fallisce tornano al loro posto, altrimenti la copia viene eliminata.
 
 ## Comandi
 

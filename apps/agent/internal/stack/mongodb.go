@@ -3,6 +3,7 @@ package stack
 import (
 	"crypto/rand"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -46,10 +47,19 @@ var mongodb = &recipe{
 	Description: "Database a documenti, dai pacchetti ufficiali di mongodb.org. " +
 		"Ogni versione ha un utente admin con una sua password.",
 	port:     27017,
-	packages: always(`^(mongodb-org-server|mongodb-mongosh)$`),
-	binaries: []string{"usr/bin/mongod", "usr/bin/mongosh"},
+	packages: always(`^(mongodb-org-server|mongodb-mongosh|mongodb-database-tools)$`),
+	binaries: []string{"usr/bin/mongod", "usr/bin/mongosh", "usr/bin/mongodump", "usr/bin/mongorestore"},
 	versions: mongodbVersions,
-	secret:   mongodbPassword,
+	// degli strumenti servono solo quelli per i backup: ognuno pesa decine di MB
+	arrange: func(root string, _ paths) error {
+		for _, name := range []string{"bsondump", "mongoexport", "mongofiles", "mongoimport", "mongostat", "mongotop"} {
+			if err := os.RemoveAll(root + "/usr/bin/" + name); err != nil {
+				return err
+			}
+		}
+		return nil
+	},
+	secret: mongodbPassword,
 	config: func(p paths) (map[string]string, error) {
 		return map[string]string{
 			mongodbPassword: rand.Text() + "\n",
@@ -144,6 +154,13 @@ WantedBy=multi-user.target
 
 // MongoPasswordFile contiene la password dell'utente admin.
 func (i Instance) MongoPasswordFile() string { return i.Config(mongodbPassword) }
+
+// MongoLogin è l'inizio di uno script di mongosh che entra come admin. La
+// password la legge mongosh: tra gli argomenti la vedrebbero tutti.
+func (i Instance) MongoLogin() (string, error) {
+	file, err := json.Marshal(i.MongoPasswordFile())
+	return fmt.Sprintf(`db = connect("mongodb://127.0.0.1:%d/admin", "admin", require("fs").readFileSync(%s, "utf8").trim()); `, i.Port, file), err
+}
 
 var (
 	mongodbFolder  = regexp.MustCompile(`/mongodb-org/(\d+)(\.\d+)/</Prefix>`)

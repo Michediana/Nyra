@@ -47,10 +47,11 @@ func TestPackagesSimulated(t *testing.T) {
 
 	wantDB := `{"instances":[{"appId":"mariadb11.4","databases":[{"name":"information_schema","objectCount":79,"sizeBytes":0},` +
 		`{"name":"mysql","objectCount":31,"sizeBytes":2490368},{"name":"wordpress","objectCount":12,"sizeBytes":18874368}],` +
-		`"engine":"mariadb","error":null,"name":"MariaDB 11.4 LTS","ok":true,"serviceState":"active","version":"1:11.4.5+maria~deb12"},` +
+		`"engine":"mariadb","error":null,"managed":false,"name":"MariaDB 11.4 LTS","ok":true,"serviceState":"active","version":"1:11.4.5+maria~deb12"},` +
 		`{"appId":"redis","databases":[{"name":"db0","objectCount":128,"sizeBytes":null}],"engine":"redis","error":null,` +
-		`"name":"Redis","ok":true,"serviceState":"active","version":"7.4.2-1"}]}`
-	if got := toJSON(f.ok(t, "viewer", "db.instances", object{})); got != wantDB {
+		`"managed":false,"name":"Redis","ok":true,"serviceState":"active","version":"7.4.2-1"}`
+	got := toJSON(f.ok(t, "viewer", "db.instances", object{}))
+	if !strings.HasPrefix(got, wantDB) || !strings.Contains(got, `"appId":"mariadb@10.11"`) {
 		t.Errorf("unexpected instances: %s", got)
 	}
 	f.fails(t, "admin", "pkg.apply", object{"appId": "bash", "action": "install"}, "invalid request")
