@@ -53,7 +53,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 
 ## App sotto `/nyra`
 
-Nginx, Apache, OpenLiteSpeed, PHP, MariaDB e Redis (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
+Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL e Redis (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
 
 | Percorso | Contenuto |
 |---|---|
@@ -75,12 +75,15 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB e Redis (`internal/stack`). Nyra scar
 - Un'app che serve dei siti non si può rimuovere.
 - La cartella si cambia con `NYRA_HOME`. Fuori restano il servizio `nyra-<app>@<serie>`, il socket in `/run` e le librerie di sistema, installate con apt.
 - Si possono installare solo versioni che l'indice ufficiale pubblica per la distribuzione e la CPU in uso.
-- Firma e hash li verifica apt, con una configurazione separata e la sola chiave del produttore, inclusa nell'agent (`internal/stack/keys`).
+- Firma e hash li verifica apt, con una configurazione separata e la sola chiave del produttore, inclusa nell'agent (`internal/stack/keys`). I pacchetti di MySQL sono file singoli con la firma accanto: li verifica `gpgv`, con la stessa regola.
 - Gli script dei pacchetti non vengono eseguiti e i permessi setuid vengono tolti.
 - `apt upgrade` **non aggiorna** queste app: vanno aggiornate dal pannello.
 - Se un aggiornamento fallisce si torna alla versione precedente. Non viene fatto un backup dei dati.
 - La rimozione conserva i dati, salvo richiesta esplicita. Con i dati conservati non si può installare una versione più vecchia.
 - MariaDB ascolta solo su `127.0.0.1`; l'utente `root` entra solo dal socket e solo come root di sistema.
+- Per MySQL vale lo stesso. Le versioni sono quelle firmate con la chiave attuale di Oracle (da dicembre 2023), solo per CPU x86-64: per ARM Oracle non pubblica `.deb`.
+- In MySQL sono spenti `performance_schema`, che occupa circa 250 MB, e il registro binario, che cresce sul disco per 30 giorni: si riattivano in `/nyra/etc/mysql/<serie>/my.cnf`.
+- MySQL converte i dati al primo avvio della versione nuova. Se l'aggiornamento fallisce dopo la conversione, la versione precedente potrebbe rifiutarli: conviene fare prima un backup.
 - Redis ascolta solo su `127.0.0.1` e sul socket, sempre con una password: senza, ogni sito leggerebbe i dati degli altri. Ogni serie ha la sua, in `/nyra/etc/redis/<serie>/redis.conf`, leggibile solo da root e dal servizio.
 - I moduli di Redis 8 (ricerca, JSON, serie temporali, filtri) sono spenti per risparmiare circa 12 MB per istanza: si attivano togliendo il `#` nella configurazione.
 - La chiave di Redis è quella in uso dal 16 dicembre 2026: la precedente (`5F4349D6BF53AA0C`) è stata compromessa e revocata.
@@ -93,10 +96,11 @@ Da `apps/agent`:
 ```sh
 go run .                # avvia l'agent, come `pnpm dev:agent`; dopo una modifica va riavviato
 go build -o nyra-agent .
-go test ./contract      # test di contratto
+go test ./...           # tutti i test
 NYRA_TEST_DOCKER=1 go test ./contract   # anche con il Docker vero (crea e rimuove risorse nyra-test-*)
 NYRA_TEST_PACKAGES=redis,nginx go test ./contract   # installa davvero: solo da root in una macchina usa e getta
 NYRA_TEST_STACK=10.11.8,11.4.14 go test -run TestStackReal ./contract   # come sopra, per MariaDB sotto /nyra
+NYRA_TEST_MYSQL=8.4.11,26.10.0.1 go test -run TestMySQLReal ./contract   # come sopra, per MySQL
 NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```

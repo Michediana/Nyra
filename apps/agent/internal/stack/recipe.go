@@ -22,7 +22,7 @@ type recipe struct {
 	account  string                             // utente del servizio, "nyra-<app>" se vuoto
 	port     int                                // prima porta da provare, 0 se l'app non ne usa
 	fixed    []int                              // porte obbligatorie, al posto di port
-	packages func(series string) *regexp.Regexp // pacchetti da estrarre, tra quelli del repository
+	packages func(series string) *regexp.Regexp // pacchetti da estrarre, tra quelli del repository apt
 	skip     *regexp.Regexp                     // librerie richieste dai pacchetti ma inutili qui
 	system   []string                           // altri pacchetti di sistema necessari
 	binaries []string                           // di questi si verificano le librerie; percorsi relativi, anche con *
@@ -54,16 +54,18 @@ type recipe struct {
 	test func(p paths) command
 }
 
-// source è il repository che pubblica una versione.
+// source dice dove si trova una versione: in un repository apt oppure, se files
+// non è vuoto, in singoli pacchetti con la firma accanto (<url>.asc).
 type source struct {
 	url, component string
 	key            []byte
 	pin            string // versione del pacchetto, se il repository ne ha più d'una
+	files          []string
 }
 
 type command []string
 
-var recipes = []*recipe{nginx, apache, openlitespeed, php, mariadb, redis}
+var recipes = []*recipe{nginx, apache, openlitespeed, php, mariadb, mysql, redis}
 
 func recipeByID(id string) *recipe {
 	for _, app := range recipes {

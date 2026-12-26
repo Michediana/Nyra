@@ -50,6 +50,9 @@ var managedEngines = map[string]func(stack.Instance) ([]database, error){
 	"mariadb": func(i stack.Instance) ([]database, error) {
 		return sqlQueryWith(i.Client("mariadb"), "--no-defaults", "--socket="+i.Socket(), "--user=root")
 	},
+	"mysql": func(i stack.Instance) ([]database, error) {
+		return sqlQueryWith(i.Client("mysql"), "--no-defaults", "--socket="+i.Socket(), "--user=root")
+	},
 	"redis": managedRedis,
 }
 

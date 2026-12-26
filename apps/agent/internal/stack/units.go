@@ -48,3 +48,33 @@ ReadWritePaths=%[5]s
 WantedBy=multi-user.target
 `, name, kind, start, p.runtimeName(), writable, extra)
 }
+
+// sqlUnit è il servizio di MariaDB e MySQL.
+func sqlUnit(p paths, name, binary string) string {
+	return fmt.Sprintf(`# Creato da Nyra: viene riscritto a ogni installazione.
+[Unit]
+Description=%[9]s %[1]s (Nyra)
+After=network.target
+
+[Service]
+Type=notify
+User=%[2]s
+Group=%[2]s
+ExecStart=%[3]s/usr/sbin/%[10]s --defaults-file=%[4]s --port=%[5]d
+RuntimeDirectory=%[6]s
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=900
+TimeoutStopSec=900
+LimitNOFILE=32768
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=%[7]s %[8]s
+
+[Install]
+WantedBy=multi-user.target
+`, p.series, p.user(), p.current(), p.config("my.cnf"), p.port, p.runtimeName(), p.data(), p.logs(), name, binary)
+}

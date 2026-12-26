@@ -57,34 +57,7 @@ bind-address = 127.0.0.1
 		return command{"runuser", "-u", p.user(), "--", p.current() + "/usr/bin/mariadb-install-db", "--defaults-file=" + p.config("my.cnf"),
 			"--basedir=" + p.current() + "/usr", "--datadir=" + p.data(), "--skip-test-db"}
 	},
-	unit: func(p paths) string {
-		return fmt.Sprintf(`# Creato da Nyra: viene riscritto a ogni installazione.
-[Unit]
-Description=MariaDB %[1]s (Nyra)
-After=network.target
-
-[Service]
-Type=notify
-User=%[2]s
-Group=%[2]s
-ExecStart=%[3]s/usr/sbin/mariadbd --defaults-file=%[4]s --port=%[5]d
-RuntimeDirectory=%[6]s
-RuntimeDirectoryMode=0755
-Restart=on-failure
-RestartSec=5
-TimeoutStartSec=900
-TimeoutStopSec=900
-LimitNOFILE=32768
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
-ProtectSystem=strict
-ReadWritePaths=%[7]s %[8]s
-
-[Install]
-WantedBy=multi-user.target
-`, p.series, p.user(), p.current(), p.config("my.cnf"), p.port, p.runtimeName(), p.data(), p.logs())
-	},
+	unit: func(p paths) string { return sqlUnit(p, "MariaDB", "mariadbd") },
 	migrate: func(p paths) command {
 		return command{p.current() + "/usr/bin/mariadb-upgrade", "--defaults-file=" + p.config("my.cnf"), "--user=root"}
 	},

@@ -29,6 +29,8 @@ func (*simulated) message() string {
 var simulatedVersions = map[string][][3]string{
 	"mariadb": {{"13.1.2", "rolling"}, {"11.4.14", "lts", "2029-05-29"}, {"11.4.13", "lts", "2029-05-29"},
 		{"10.11.20", "lts", "2028-02-16"}, {"10.11.19", "lts", "2028-02-16"}, {"10.6.28", "eol"}},
+	"mysql": {{"26.10.0.1", "rolling"}, {"9.7.4.1", "lts"}, {"8.4.13.1", "lts"}, {"8.4.13", "lts"}, {"8.4.11", "lts"},
+		{"8.0.46", "eol"}},
 	"redis":         {{"8.12.2", "stable"}, {"8.12.1", "stable"}, {"7.4.12", "stable"}, {"7.0.15", "eol"}},
 	"nginx":         {{"1.31.11", "rolling"}, {"1.30.9", "stable"}, {"1.30.8", "stable"}, {"1.28.3", "eol"}},
 	"apache":        {{"2.4.71", "stable"}},

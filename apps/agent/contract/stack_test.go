@@ -84,6 +84,18 @@ func TestStackSimulated(t *testing.T) {
 	f.succeed(t, "stack.remove", redis(object{"series": "8.12"}))
 	f.fails(t, "admin", "stack.install", redis(object{"version": "8.12.1"}), "più recente")
 
+	// MySQL e MariaDB insieme; una revisione ("8.4.13.1") è un aggiornamento
+	mysql := func(extra object) object {
+		extra["app"] = "mysql"
+		return extra
+	}
+	f.succeed(t, "stack.install", mysql(object{"version": "8.4.13"}))
+	if got := f.stack(t, "mysql@8.4"); got["port"] == f.stack(t, "mariadb@10.11")["port"] {
+		t.Errorf("MySQL and MariaDB should run on different ports: %v", got)
+	}
+	f.succeed(t, "stack.upgrade", mysql(object{"version": "8.4.13.1"}))
+	f.fails(t, "admin", "stack.upgrade", mysql(object{"version": "8.4.13"}), "già alla versione")
+
 	// un web server ha una sola versione, che si aggiorna anche tra serie diverse
 	nginx := func(extra object) object {
 		extra["app"] = "nginx"

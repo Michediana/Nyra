@@ -225,6 +225,7 @@
                     "openlitespeed",
                     "php",
                     "mariadb",
+                    "mysql",
                     "redis"
                   ]
                 }
@@ -257,6 +258,7 @@
                     "openlitespeed",
                     "php",
                     "mariadb",
+                    "mysql",
                     "redis"
                   ]
                 },
@@ -294,6 +296,7 @@
                     "openlitespeed",
                     "php",
                     "mariadb",
+                    "mysql",
                     "redis"
                   ]
                 },
@@ -331,6 +334,7 @@
                     "openlitespeed",
                     "php",
                     "mariadb",
+                    "mysql",
                     "redis"
                   ]
                 },
@@ -372,6 +376,7 @@
                     "openlitespeed",
                     "php",
                     "mariadb",
+                    "mysql",
                     "redis"
                   ]
                 },

@@ -282,9 +282,7 @@ func uninstall(p paths) error {
 	return os.RemoveAll(p.server())
 }
 
-// prepare restituisce i passi che portano il programma in p.release(version):
-// apt verifica firma e hash usando solo la chiave dell'app e una configurazione
-// propria, senza toccare i repository del sistema.
+// prepare restituisce i passi che portano il programma in p.release(version).
 func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean func(), err error) {
 	version, from := wanted.Version, wanted.source
 	_, codename := packages.Distro()
@@ -297,15 +295,70 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 		os.RemoveAll(dir)
 		os.RemoveAll(partial)
 	}
-	key, list, debs := filepath.Join(dir, "key.asc"), filepath.Join(dir, "sources.list"), filepath.Join(dir, "debs")
+	debs := filepath.Join(dir, "debs")
+	if err := os.Mkdir(debs, 0o700); err != nil {
+		clean()
+		return nil, nil, err
+	}
+	if len(from.files) > 0 {
+		steps = []jobs.Step{signedFiles(app, version, from, dir, debs)}
+	} else if steps, err = aptPackages(app, wanted, codename, dir, debs); err != nil {
+		clean()
+		return nil, nil, err
+	}
+	return append(steps,
+		step("estraggo in "+p.release(version), func(logLine func(string)) error {
+			if err := os.RemoveAll(partial); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(partial, 0o755); err != nil {
+				return err
+			}
+			files, err := filepath.Glob(filepath.Join(debs, "*.deb"))
+			if err != nil {
+				return err
+			}
+			for _, file := range files {
+				if err := execute(logLine, "", "dpkg-deb", "-x", file, partial); err != nil {
+					return err
+				}
+			}
+			if app.arrange != nil {
+				if err := app.arrange(partial, p); err != nil {
+					return err
+				}
+			}
+			return nil
+		}),
+		step("installo le librerie di sistema necessarie", func(logLine func(string)) error {
+			return libraries(app, debs, partial, logLine)
+		}),
+		step("attivo il programma", func(func(string)) error {
+			if err := dropSetuid(partial); err != nil {
+				return err
+			}
+			if err := os.RemoveAll(p.release(version)); err != nil {
+				return err
+			}
+			return os.Rename(partial, p.release(version))
+		}),
+	), clean, nil
+}
+
+// aptPackages scarica in debs i pacchetti da un repository: apt verifica firma e
+// hash usando solo la chiave dell'app e una configurazione propria, in dir,
+// senza toccare i repository del sistema.
+func aptPackages(app *recipe, wanted Version, codename, dir, debs string) ([]jobs.Step, error) {
+	version, from := wanted.Version, wanted.source
+	key, list := filepath.Join(dir, "key.asc"), filepath.Join(dir, "sources.list")
 	line := fmt.Sprintf("deb [arch=%s signed-by=%s] %s %s %s\n", runtime.GOARCH, key, from.url, codename, from.component)
-	for _, folder := range []string{"parts", "lists/partial", "cache/archives/partial", "debs"} {
+	var err error
+	for _, folder := range []string{"parts", "lists/partial", "cache/archives/partial"} {
 		err = errors.Join(err, os.MkdirAll(filepath.Join(dir, folder), 0o700))
 	}
 	err = errors.Join(err, os.WriteFile(key, from.key, 0o600), os.WriteFile(list, []byte(line), 0o600))
 	if err != nil {
-		clean()
-		return nil, nil, err
+		return nil, err
 	}
 	options := []string{
 		"-o", "Dir::Etc::sourcelist=" + list,
@@ -350,42 +403,7 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 			}
 			return execute(logLine, debs, apt(append([]string{"download"}, names...)...)...)
 		}),
-		step("estraggo in "+p.release(version), func(logLine func(string)) error {
-			if err := os.RemoveAll(partial); err != nil {
-				return err
-			}
-			if err := os.MkdirAll(partial, 0o755); err != nil {
-				return err
-			}
-			files, err := filepath.Glob(filepath.Join(debs, "*.deb"))
-			if err != nil {
-				return err
-			}
-			for _, file := range files {
-				if err := execute(logLine, "", "dpkg-deb", "-x", file, partial); err != nil {
-					return err
-				}
-			}
-			if app.arrange != nil {
-				if err := app.arrange(partial, p); err != nil {
-					return err
-				}
-			}
-			return nil
-		}),
-		step("installo le librerie di sistema necessarie", func(logLine func(string)) error {
-			return libraries(app, debs, partial, logLine)
-		}),
-		step("attivo il programma", func(func(string)) error {
-			if err := dropSetuid(partial); err != nil {
-				return err
-			}
-			if err := os.RemoveAll(p.release(version)); err != nil {
-				return err
-			}
-			return os.Rename(partial, p.release(version))
-		}),
-	}, clean, nil
+	}, nil
 }
 
 // pinned chiede a apt la versione scelta per i pacchetti che la pubblicano
@@ -490,8 +508,7 @@ func libraries(app *recipe, debs, root string, logLine func(string)) error {
 		}
 	}
 	slices.Sort(names)
-	install := command{"apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y", "--no-install-recommends"}
-	if err := execute(logLine, "", append(install, names...)...); err != nil {
+	if err := execute(logLine, "", aptInstall(names...)...); err != nil {
 		return err
 	}
 	binaries := []string{}
@@ -518,6 +535,10 @@ func libraries(app *recipe, debs, root string, logLine func(string)) error {
 		}
 	}
 	return nil
+}
+
+func aptInstall(names ...string) command {
+	return append(command{"apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y", "--no-install-recommends"}, names...)
 }
 
 // activate sposta "current" in un colpo solo.
