@@ -227,7 +227,8 @@
                     "mariadb",
                     "mysql",
                     "mongodb",
-                    "redis"
+                    "redis",
+                    "node"
                   ]
                 }
               },
@@ -261,7 +262,8 @@
                     "mariadb",
                     "mysql",
                     "mongodb",
-                    "redis"
+                    "redis",
+                    "node"
                   ]
                 },
                 "version": {
@@ -300,7 +302,8 @@
                     "mariadb",
                     "mysql",
                     "mongodb",
-                    "redis"
+                    "redis",
+                    "node"
                   ]
                 },
                 "version": {
@@ -339,7 +342,8 @@
                     "mariadb",
                     "mysql",
                     "mongodb",
-                    "redis"
+                    "redis",
+                    "node"
                   ]
                 },
                 "series": {
@@ -382,7 +386,8 @@
                     "mariadb",
                     "mysql",
                     "mongodb",
-                    "redis"
+                    "redis",
+                    "node"
                   ]
                 },
                 "series": {

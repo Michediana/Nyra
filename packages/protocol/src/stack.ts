@@ -3,10 +3,10 @@ import { PkgJobId, PkgJobState, ServiceState } from "./catalog.js";
 
 /** App che Nyra installa da sé sotto /nyra, estraendo i pacchetti ufficiali
  * firmati: più serie della stessa app possono convivere, tranne per i web server. */
-export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "mariadb", "mysql", "mongodb", "redis"]);
+export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "mariadb", "mysql", "mongodb", "redis", "node"]);
 export type StackAppId = z.infer<typeof StackAppId>;
 
-/** Serie di una versione ("11.4"): identifica l'istanza e la sua cartella. */
+/** Serie di una versione ("11.4", "24" per Node.js): identifica l'istanza e la sua cartella. */
 export const StackSeries = z.string().regex(/^\d{1,4}(\.\d{1,4})?$/, "invalid series");
 export type StackSeries = z.infer<typeof StackSeries>;
 
@@ -40,7 +40,7 @@ export const StackApp = z.object({
   id: StackAppId,
   name: z.string(),
   description: z.string(),
-  category: z.enum(["webserver", "php", "database"]),
+  category: z.enum(["webserver", "php", "runtime", "database"]),
   /** true quando si può installare una sola versione alla volta. */
   single: z.boolean(),
 });
@@ -57,7 +57,7 @@ export const StackInstance = z.object({
   port: z.number().int(),
   /** false quando l'app è stata rimossa conservando i dati. */
   installed: z.boolean(),
-  /** null quando l'app non è installata. */
+  /** null quando l'app non è installata o non è un servizio (Node.js). */
   serviceState: ServiceState.nullable(),
 });
 export type StackInstance = z.infer<typeof StackInstance>;

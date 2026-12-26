@@ -272,6 +272,9 @@ func Service(request *protocol.Request) (any, error) {
 	if !instance.Installed {
 		return nil, fmt.Errorf("%s non è installato", instance.Name)
 	}
+	if recipeOf(request).unit == nil {
+		return nil, fmt.Errorf("%s non è un servizio: si avviano le app che lo usano", instance.Name)
+	}
 	return nil, b.service(*instance, request.Operation.Payload.String("action"))
 }
 
@@ -320,7 +323,7 @@ func find(b backend, app *recipe, series string) (*Instance, error) {
 }
 
 func newInstance(app *recipe, version string, port int) Instance {
-	series := seriesOf(version)
+	series := app.seriesOf(version)
 	instance := Instance{
 		ID: app.ID + "@" + series, App: app.ID, Name: app.Name + " " + series,
 		Series: series, Version: version, Port: port,
@@ -329,6 +332,13 @@ func newInstance(app *recipe, version string, port int) Instance {
 		instance.ID, instance.Name = app.ID, app.Name
 	}
 	return instance
+}
+
+func (app *recipe) seriesOf(version string) string {
+	if app.major {
+		version, _, _ = strings.Cut(version, ".")
+	}
+	return seriesOf(version)
 }
 
 // seriesOf: "11.4.14" appartiene alla serie "11.4".

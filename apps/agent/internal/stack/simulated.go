@@ -33,6 +33,8 @@ var simulatedVersions = map[string][][3]string{
 		{"8.0.46", "eol"}},
 	"mongodb": {{"9.0.9", "stable", "2031-10-31"}, {"8.0.40", "stable", "2029-10-31"}, {"8.0.38", "stable", "2029-10-31"},
 		{"8.2.12", "eol", "2026-07-31"}},
+	"node": {{"26.15.1", "lts", "2029-04-30"}, {"24.24.0", "lts", "2028-04-30"}, {"24.23.0", "lts", "2028-04-30"},
+		{"20.20.2", "eol", "2026-04-30"}},
 	"redis":         {{"8.12.2", "stable"}, {"8.12.1", "stable"}, {"7.4.12", "stable"}, {"7.0.15", "eol"}},
 	"nginx":         {{"1.31.11", "rolling"}, {"1.30.9", "stable"}, {"1.30.8", "stable"}, {"1.28.3", "eol"}},
 	"apache":        {{"2.4.71", "stable"}},
@@ -47,7 +49,7 @@ func (*simulated) versions(app *recipe) ([]Version, error) {
 		out = append(out, Version{Version: "13.2.1", Series: "13.2", Support: "rolling", Prerelease: true})
 	}
 	for _, item := range simulatedVersions[app.ID] {
-		version := Version{Version: item[0], Series: seriesOf(item[0]), Support: item[1]}
+		version := Version{Version: item[0], Series: app.seriesOf(item[0]), Support: item[1]}
 		if item[2] != "" {
 			version.SupportEndsAt = &item[2]
 		}
@@ -96,8 +98,11 @@ func (s *simulated) install(app *recipe, version Version) (plan, error) {
 		if old != nil {
 			next.Port = old.Port
 		}
-		active := "active"
-		next.Installed, next.ServiceState = true, &active
+		next.Installed = true
+		if app.unit != nil {
+			active := "active"
+			next.ServiceState = &active
+		}
 		return &next
 	}), nil
 }

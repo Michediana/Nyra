@@ -72,9 +72,35 @@ func TestSignedFiles(t *testing.T) {
 	tampered.Close()
 	build("6.0-1", "app_6.0-1_amd64.deb") // senza firma
 
+	// un archivio vale solo se il suo SHA-256 è nell'elenco firmato
+	write := func(file, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(site, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" // di "abc"
+	write("app-1.0.tar.gz", "abc")
+	write("app-2.0.tar.gz", "altered")
+	write("app-3.0.tar.gz", "abc")
+	write("good", sum+"  app-1.0.tar.gz\n"+sum+"  app-2.0.tar.gz\n")
+	write("forged", sum+"  app-1.0.tar.gz\n")
+	run("gpg", "--batch", "-u", "vendor@example.com", "--detach-sign", filepath.Join(site, "good"))
+	run("gpg", "--batch", "-u", "other@example.com", "--detach-sign", filepath.Join(site, "forged"))
+
 	server := httptest.NewServer(http.FileServer(http.Dir(site)))
 	defer server.Close()
 	key := run("gpg", "--armor", "--export", "vendor@example.com")
+	check := func(name, want string, err error, found []string, log string) {
+		t.Helper()
+		if want == "" {
+			if err != nil || len(found) != 1 {
+				t.Errorf("%s should be accepted: %v %v\n%s", name, err, found, log)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), want) || len(found) != 0 {
+			t.Errorf("%s should fail with %q: %v %v\n%s", name, want, err, found, log)
+		}
+	}
 	for version, want := range map[string]string{
 		"2.0-1": "", "3.0-1": "firma non valida", "4.0-1": "diverso da quello richiesto",
 		"5.0-1": "firma non valida", "6.0-1": "HTTP 404",
@@ -88,12 +114,21 @@ func TestSignedFiles(t *testing.T) {
 		log := ""
 		err := signedFiles(&recipe{Name: "App"}, version, from, dir, debs).Run(func(line string) { log += line + "\n" })
 		found, _ := filepath.Glob(filepath.Join(debs, "*"))
-		if want == "" {
-			if err != nil || len(found) != 1 {
-				t.Errorf("%s should be accepted: %v %v\n%s", version, err, found, log)
-			}
-		} else if err == nil || !strings.Contains(err.Error(), want) || len(found) != 0 {
-			t.Errorf("%s should fail with %q: %v %v\n%s", version, want, err, found, log)
+		check(version, want, err, found, log)
+	}
+	for _, item := range [][3]string{
+		{"good", "app-1.0", ""}, {"good", "app-2.0", "non corrisponde"}, {"good", "app-3.0", "non corrisponde"},
+		{"forged", "app-1.0", "firma non valida"}, {"missing", "app-1.0", "HTTP 404"},
+	} {
+		dir := t.TempDir()
+		debs := filepath.Join(dir, "debs")
+		if err := os.Mkdir(debs, 0o700); err != nil {
+			t.Fatal(err)
 		}
+		from := source{key: key, files: []string{server.URL + "/" + item[1] + ".tar.gz"}, sums: server.URL + "/" + item[0]}
+		log := ""
+		err := signedFiles(&recipe{Name: "App"}, "1", from, dir, debs).Run(func(line string) { log += line + "\n" })
+		found, _ := filepath.Glob(filepath.Join(debs, "*"))
+		check(item[0]+"/"+item[1], item[2], err, found, log)
 	}
 }

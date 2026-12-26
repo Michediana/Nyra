@@ -114,13 +114,14 @@ type PkgJob = {
   error: string | null;
 };
 
-const CATEGORY_TITLES: Record<AppCategory, string> = {
+const CATEGORY_TITLES: Record<StackApp["category"], string> = {
   webserver: "Web server",
   php: "Versioni PHP",
+  runtime: "Runtime",
   database: "Database",
 };
 
-const CATEGORY_ORDER: AppCategory[] = ["webserver", "php", "database"];
+const CATEGORY_ORDER: StackApp["category"][] = ["webserver", "php", "runtime", "database"];
 
 const ACTION_TITLES: Record<PkgAction, string> = {
   install: "Installazione",

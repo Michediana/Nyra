@@ -10,7 +10,7 @@ import (
 // siti, ma il codice di ogni sito gira con un utente suo (vedi il modulo sites).
 const WebUser = "nyra-www"
 
-// recipe descrive come installare un'app dai suoi pacchetti .deb ufficiali.
+// recipe descrive come installare un'app dai suoi pacchetti ufficiali.
 type recipe struct {
 	ID          string `json:"id"` // gli id sono quelli di StackAppId
 	Name        string `json:"name"`
@@ -18,6 +18,9 @@ type recipe struct {
 	Category    string `json:"category"`
 	// Single: una sola versione installata alla volta (i web server)
 	Single bool `json:"single"`
+
+	// major: la serie è il solo primo numero, "24" invece di "24.1"
+	major bool
 
 	account  string                             // utente del servizio, "nyra-<app>" se vuoto
 	port     int                                // prima porta da provare, 0 se l'app non ne usa
@@ -44,7 +47,8 @@ type recipe struct {
 	// initialized: la cartella dei dati contiene già un database
 	initialized func(p paths) bool
 	initialize  func(p paths) command
-	unit        func(p paths) string
+	// unit è il servizio di systemd, nil se l'app è solo un programma
+	unit func(p paths) string
 	// migrate aggiorna i dati dopo un aggiornamento, a servizio avviato
 	migrate func(p paths) command
 	// ready dice quale processo risponde, vuoto se il programma sta ancora
@@ -55,18 +59,20 @@ type recipe struct {
 }
 
 // source dice dove si trova una versione: in un repository apt oppure, se files
-// non è vuoto, in singoli pacchetti con la firma accanto (<url>.asc).
+// non è vuoto, in singoli file: pacchetti con la firma accanto (<url>.asc) o, se
+// c'è sums, archivi .tar.gz elencati lì con il loro SHA-256 (firma: <sums>.sig).
 type source struct {
 	url, component string
 	suite          string // se vuota è il nome della distribuzione, come "noble"
 	key            []byte
 	pin            string // versione del pacchetto, se il repository ne ha più d'una
 	files          []string
+	sums           string
 }
 
 type command []string
 
-var recipes = []*recipe{nginx, apache, openlitespeed, php, mariadb, mysql, mongodb, redis}
+var recipes = []*recipe{nginx, apache, openlitespeed, php, mariadb, mysql, mongodb, redis, node}
 
 func recipeByID(id string) *recipe {
 	for _, app := range recipes {

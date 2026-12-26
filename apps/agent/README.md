@@ -53,7 +53,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 
 ## App sotto `/nyra`
 
-Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB e Redis (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
+Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
 
 | Percorso | Contenuto |
 |---|---|
@@ -75,7 +75,7 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB e Redis (`internal/st
 - Un'app che serve dei siti non si può rimuovere.
 - La cartella si cambia con `NYRA_HOME`. Fuori restano il servizio `nyra-<app>@<serie>`, il socket in `/run` e le librerie di sistema, installate con apt.
 - Si possono installare solo versioni che l'indice ufficiale pubblica per la distribuzione e la CPU in uso.
-- Firma e hash li verifica apt, con una configurazione separata e la sola chiave del produttore, inclusa nell'agent (`internal/stack/keys`). I pacchetti di MySQL sono file singoli con la firma accanto: li verifica `gpgv`, con la stessa regola.
+- Firma e hash li verifica apt, con una configurazione separata e la sola chiave del produttore, inclusa nell'agent (`internal/stack/keys`). I pacchetti di MySQL sono file singoli con la firma accanto: li verifica `gpgv`, con la stessa regola. Così anche l'elenco degli SHA-256 di Node.js, che è un archivio e non un `.deb`.
 - Gli script dei pacchetti non vengono eseguiti e i permessi setuid vengono tolti.
 - `apt upgrade` **non aggiorna** queste app: vanno aggiornate dal pannello.
 - Se un aggiornamento fallisce si torna alla versione precedente. Non viene fatto un backup dei dati.
@@ -90,6 +90,10 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB e Redis (`internal/st
 - Redis ascolta solo su `127.0.0.1` e sul socket, sempre con una password: senza, ogni sito leggerebbe i dati degli altri. Ogni serie ha la sua, in `/nyra/etc/redis/<serie>/redis.conf`, leggibile solo da root e dal servizio.
 - I moduli di Redis 8 (ricerca, JSON, serie temporali, filtri) sono spenti per risparmiare circa 12 MB per istanza: si attivano togliendo il `#` nella configurazione.
 - La chiave di Redis è quella in uso dal 16 dicembre 2026: la precedente (`5F4349D6BF53AA0C`) è stata compromessa e revocata.
+- Node.js non è un servizio, è solo il programma: una serie per numero principale (`24`), dalla 16. Un'app lo usa mettendo nel `PATH` `/nyra/data/node/<serie>/bin` (i pacchetti globali) e `/nyra/server/node/<serie>/current/bin`. Con `current` prende gli aggiornamenti al riavvio successivo.
+- `npm install -g` scrive in `/nyra/data/node/<serie>`, solo da root: così un aggiornamento non cancella i pacchetti. Quelli attivati con `corepack enable` invece vanno riattivati.
+- Nyra non sa quali app usano Node.js: rimuovere una serie non viene impedito.
+- Node.js è firmato da singole persone: quando ne arriva una nuova, le sue versioni non si installano finché la chiave non è in `keys/node.asc`.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
 
 ## Comandi
@@ -105,6 +109,7 @@ NYRA_TEST_PACKAGES=redis,nginx go test ./contract   # installa davvero: solo da 
 NYRA_TEST_STACK=10.11.8,11.4.14 go test -run TestStackReal ./contract   # come sopra, per MariaDB sotto /nyra
 NYRA_TEST_MYSQL=8.4.11,26.10.0.1 go test -run TestMySQLReal ./contract   # come sopra, per MySQL
 NYRA_TEST_MONGODB=8.0.38,9.0.9 go test -run TestMongoDBReal ./contract   # come sopra, per MongoDB
+NYRA_TEST_NODE=24.23.0,26.15.1 go test -run TestNodeReal ./contract   # come sopra, per Node.js
 NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```

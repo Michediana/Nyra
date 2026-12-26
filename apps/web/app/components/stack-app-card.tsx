@@ -47,7 +47,7 @@ export type StackApp = {
   id: string;
   name: string;
   description: string;
-  category: "webserver" | "php" | "database";
+  category: "webserver" | "php" | "runtime" | "database";
   /** una sola versione installata alla volta */
   single: boolean;
 };
@@ -104,7 +104,15 @@ function SupportBadge({ version }: { version: StackVersion }) {
 }
 
 function StateBadge({ instance }: { instance: StackInstance }) {
-  if (!instance.installed) return <Badge variant="outline">rimosso, dati e configurazione conservati</Badge>;
+  if (!instance.installed) {
+    return (
+      <Badge variant="outline">
+        {instance.app === "node"
+          ? "rimosso, pacchetti globali conservati"
+          : "rimosso, dati e configurazione conservati"}
+      </Badge>
+    );
+  }
   switch (instance.serviceState) {
     case "active":
       return (
@@ -121,9 +129,11 @@ function StateBadge({ instance }: { instance: StackInstance }) {
   }
 }
 
-/** Chi può raggiungere l'app. PHP non usa porte: risponde su un socket. */
+/** Chi può raggiungere l'app. PHP non usa porte: risponde su un socket. Node.js
+ * non è un servizio: serve sapere dove sono i suoi programmi. */
 function reachability(instance: StackInstance): string | null {
   if (instance.app === "nginx") return "Porte 80 e 443, riceve tutti i siti";
+  if (instance.app === "node") return `Programmi in /nyra/server/node/${instance.series}/current/bin`;
   if (instance.port === 0) return null;
   return `Porta ${instance.port}, solo da questo server`;
 }
@@ -292,7 +302,7 @@ export function StackAppCard({
                       Aggiorna
                     </Button>
                   ) : null}
-                  {instance.installed ? (
+                  {instance.installed && app.category === "runtime" ? null : instance.installed ? (
                     <>
                       <Button
                         variant="outline"
@@ -389,7 +399,9 @@ export function StackAppCard({
                 ? "Se ne può installare una alla volta."
                 : app.category === "database"
                   ? "Serie diverse possono funzionare insieme, ognuna con i propri dati e la propria porta."
-                  : "Serie diverse possono funzionare insieme: ogni sito sceglie la sua."}
+                  : app.category === "runtime"
+                    ? "Serie diverse possono stare insieme: ogni app usa la sua."
+                    : "Serie diverse possono funzionare insieme: ogni sito sceglie la sua."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex max-h-80 flex-col gap-2 overflow-y-auto" role="radiogroup">
@@ -473,9 +485,13 @@ export function StackAppCard({
                 : `Eliminare i dati di ${removeTarget?.name ?? ""}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {removeTarget?.installed
-                ? "Il servizio verrà fermato e il programma rimosso. Dati e configurazione restano sul server e si ritrovano reinstallando la stessa app."
-                : `${app.category === "database" ? "Tutti i database, la" : "La"} configurazione e i log verranno eliminati. Non si può annullare.`}
+              {app.category === "runtime"
+                ? removeTarget?.installed
+                  ? "Le app che usano questa versione non potranno più ripartire. I pacchetti globali di npm restano sul server e si ritrovano reinstallando la stessa serie."
+                  : "I pacchetti globali di npm verranno eliminati. Non si può annullare."
+                : removeTarget?.installed
+                  ? "Il servizio verrà fermato e il programma rimosso. Dati e configurazione restano sul server e si ritrovano reinstallando la stessa app."
+                  : `${app.category === "database" ? "Tutti i database, la" : "La"} configurazione e i log verranno eliminati. Non si può annullare.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {removeTarget?.installed ? (
@@ -486,7 +502,9 @@ export function StackAppCard({
               />
               {app.category === "database"
                 ? "Elimina anche tutti i database, senza possibilità di recupero"
-                : "Elimina anche configurazione e log, senza possibilità di recupero"}
+                : app.category === "runtime"
+                  ? "Elimina anche i pacchetti globali di npm, senza possibilità di recupero"
+                  : "Elimina anche configurazione e log, senza possibilità di recupero"}
             </Label>
           ) : null}
           <AlertDialogFooter>

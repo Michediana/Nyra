@@ -96,6 +96,20 @@ func TestStackSimulated(t *testing.T) {
 	f.succeed(t, "stack.upgrade", mysql(object{"version": "8.4.13.1"}))
 	f.fails(t, "admin", "stack.upgrade", mysql(object{"version": "8.4.13"}), "già alla versione")
 
+	// Node.js non è un servizio e la sua serie è il solo primo numero
+	node := func(extra object) object {
+		extra["app"] = "node"
+		return extra
+	}
+	f.succeed(t, "stack.install", node(object{"version": "24.23.0"}))
+	f.succeed(t, "stack.install", node(object{"version": "26.15.1"}))
+	if got := f.stack(t, "node@24"); got["name"] != "Node.js 24" || got["serviceState"] != nil || got["port"] != 0.0 || got["installed"] != true {
+		t.Errorf("unexpected Node.js: %v", got)
+	}
+	f.fails(t, "operator", "stack.service", node(object{"series": "24", "action": "start"}), "non è un servizio")
+	f.succeed(t, "stack.upgrade", node(object{"version": "24.24.0"}))
+	f.succeed(t, "stack.remove", node(object{"series": "26", "deleteData": true}))
+
 	// un web server ha una sola versione, che si aggiorna anche tra serie diverse
 	nginx := func(extra object) object {
 		extra["app"] = "nginx"

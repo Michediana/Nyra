@@ -55,7 +55,7 @@ func (linux) instances() ([]Instance, error) {
 			if instance == nil { // rimossa nel frattempo
 				continue
 			}
-			if instance.Installed {
+			if instance.Installed && app.unit != nil {
 				state := serviceState(pathsOf(*instance).service())
 				instance.ServiceState = &state
 			}
@@ -107,30 +107,25 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 	steps := append(download,
 		step("preparo utente, cartelle e configurazione", func(logLine func(string)) error {
 			started = true
-			if err := ensureUser(p.user()); err != nil {
+			if app.unit == nil { // niente utente né log: è solo un programma
+				if err := os.MkdirAll(p.data(), 0o755); err != nil {
+					return err
+				}
+			} else if err := folders(app, p); err != nil {
 				return err
 			}
 			if err := os.MkdirAll(p.etc(), 0o755); err != nil {
 				return err
 			}
-			for dir, owner := range map[string]string{p.data(): p.user(), p.logs(): logsOwner(app, p)} {
-				// l'utente dell'app deve poter attraversare le cartelle superiori
-				if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-					return err
-				}
-				if err := os.Mkdir(dir, 0o750); err != nil && !errors.Is(err, fs.ErrExist) {
-					return err
-				}
-				if err := own(dir, owner); err != nil {
-					return err
-				}
-			}
 			if err := activate(p, version.Version); err != nil {
 				return err
 			}
-			files, err := app.config(p)
-			if err != nil {
-				return err
+			files := map[string]string{}
+			if app.config != nil {
+				var err error
+				if files, err = app.config(p); err != nil {
+					return err
+				}
 			}
 			for name, content := range files {
 				// una configurazione già presente può contenere modifiche dell'utente
@@ -158,8 +153,8 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 			return execute(logLine, "", app.initialize(p)...)
 		}))
 	}
-	steps = append(steps,
-		step("avvio "+p.service(), func(logLine func(string)) error {
+	if app.unit != nil {
+		steps = append(steps, step("avvio "+p.service(), func(logLine func(string)) error {
 			if port != 0 {
 				logLine(fmt.Sprintf("porta %d", port))
 			}
@@ -182,9 +177,9 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 				return nil
 			}
 			return execute(logLine, "", app.migrate(p)...)
-		}),
-		step("registro l'installazione", func(func(string)) error { return save(p, version.Version) }),
-	)
+		}))
+	}
+	steps = append(steps, step("registro l'installazione", func(func(string)) error { return save(p, version.Version) }))
 	return plan{steps, clean, func(err error) {
 		clean()
 		if err == nil || !started {
@@ -209,6 +204,9 @@ func (linux) upgrade(app *recipe, from Instance, to Version) (plan, error) {
 	steps := append(download,
 		step("passo alla versione "+to.Version, func(logLine func(string)) error {
 			switched = true
+			if app.unit == nil {
+				return activate(p, to.Version)
+			}
 			if err := execute(logLine, "", "systemctl", "stop", p.service()); err != nil {
 				return err
 			}
@@ -232,8 +230,10 @@ func (linux) upgrade(app *recipe, from Instance, to Version) (plan, error) {
 			return
 		}
 		if switched { // torna alla versione che funzionava
-			system.Exec(nil, "systemctl", "stop", p.service())
-			if activate(p, from.Version) == nil {
+			if app.unit != nil {
+				system.Exec(nil, "systemctl", "stop", p.service())
+			}
+			if activate(p, from.Version) == nil && app.unit != nil {
 				system.Exec(nil, "systemctl", "start", p.service())
 			}
 		}
@@ -241,12 +241,23 @@ func (linux) upgrade(app *recipe, from Instance, to Version) (plan, error) {
 	}}, nil
 }
 
-func (linux) remove(_ *recipe, instance Instance, deleteData bool) (plan, error) {
+func (linux) remove(app *recipe, instance Instance, deleteData bool) (plan, error) {
 	p := pathsOf(instance)
 	var steps []jobs.Step
+	if app.unit == nil {
+		// senza pacchetti globali non resta niente da conservare
+		entries, err := os.ReadDir(p.data())
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return plan{}, err
+		}
+		deleteData = deleteData || len(entries) == 0
+	}
 	if instance.Installed {
+		if app.unit != nil {
+			steps = append(steps,
+				jobs.Step{Label: "fermo " + p.service(), Binary: "systemctl", Args: []string{"disable", "--now", p.service()}})
+		}
 		steps = append(steps,
-			jobs.Step{Label: "fermo " + p.service(), Binary: "systemctl", Args: []string{"disable", "--now", p.service()}},
 			step("rimuovo il programma", func(func(string)) error { return uninstall(p) }))
 	}
 	if deleteData {
@@ -314,12 +325,16 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 			if err := os.MkdirAll(partial, 0o755); err != nil {
 				return err
 			}
-			files, err := filepath.Glob(filepath.Join(debs, "*.deb"))
+			files, err := filepath.Glob(filepath.Join(debs, "*"))
 			if err != nil {
 				return err
 			}
 			for _, file := range files {
-				if err := execute(logLine, "", "dpkg-deb", "-x", file, partial); err != nil {
+				extract := command{"dpkg-deb", "-x", file, partial}
+				if strings.HasSuffix(file, ".tar.gz") {
+					extract = command{"tar", "--no-same-owner", "--strip-components=1", "-C", partial, "-xzf", file}
+				}
+				if err := execute(logLine, "", extract...); err != nil {
 					return err
 				}
 			}
@@ -539,6 +554,26 @@ func libraries(app *recipe, debs, root string, logLine func(string)) error {
 
 func aptInstall(names ...string) command {
 	return append(command{"apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y", "--no-install-recommends"}, names...)
+}
+
+// folders crea l'utente del servizio e le sue cartelle.
+func folders(app *recipe, p paths) error {
+	if err := ensureUser(p.user()); err != nil {
+		return err
+	}
+	for dir, owner := range map[string]string{p.data(): p.user(), p.logs(): logsOwner(app, p)} {
+		// l'utente dell'app deve poter attraversare le cartelle superiori
+		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+			return err
+		}
+		if err := os.Mkdir(dir, 0o750); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		if err := own(dir, owner); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // activate sposta "current" in un colpo solo.
