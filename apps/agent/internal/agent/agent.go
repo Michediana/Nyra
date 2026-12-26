@@ -100,6 +100,13 @@ var handlers = map[string]handler{
 	"db.backup.read":     {"admin", backups.Read},
 	"db.backup.schedule": {"admin", backups.SetSchedule},
 
+	"db.backup.fetch":         {"admin", backups.Fetch},
+	"db.backup.job":           {"viewer", backups.CopyJob},
+	"db.backup.remote.set":    {"admin", backups.SetOffsite},
+	"db.backup.remote.remove": {"admin", backups.RemoveOffsite},
+	"db.backup.remote.key":    {"admin", backups.OffsiteKey},
+	"db.backup.remote.sync":   {"operator", backups.SyncOffsite},
+
 	"stack.list":     {"viewer", stack.List},
 	"stack.versions": {"viewer", stack.Versions},
 	"stack.job":      {"viewer", stack.Job},

@@ -7,6 +7,7 @@
 package backups
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -43,6 +44,8 @@ type backup struct {
 	SizeBytes  int64   `json:"sizeBytes"`
 	CreatedAt  string  `json:"createdAt"`
 	Origin     string  `json:"origin"`
+	Local      bool    `json:"local"`  // è su questo server
+	Remote     bool    `json:"remote"` // ce n'è una copia fuori, secondo l'ultimo elenco letto
 
 	path string
 }
@@ -51,7 +54,38 @@ func root() string { return filepath.Join(system.Home(), "backups") }
 
 var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore|delete)(?:_(.+))?\.(?:sql|archive|rdb)\.gz$`)
 
-// all elenca i backup, dal più recente.
+// parse ricava un backup dal nome del file, nil se non è uno dei nostri.
+func parse(engine, series, name string, size int64) *backup {
+	match := fileName.FindStringSubmatch(name)
+	if match == nil {
+		return nil
+	}
+	created, err := time.Parse(timeFormat, match[1])
+	if err != nil {
+		return nil
+	}
+	out := &backup{
+		InstanceID: engine + "@" + series, Engine: engine, Series: series, SizeBytes: size,
+		CreatedAt: created.Format(time.RFC3339), Origin: match[2], path: filepath.Join(root(), engine, series, name),
+	}
+	out.ID = out.InstanceID + "/" + name
+	if match[3] != "" {
+		database, err := url.PathUnescape(match[3])
+		if err != nil {
+			return nil
+		}
+		out.Database = &database
+	}
+	return out
+}
+
+func sortBackups(list []backup) {
+	slices.SortFunc(list, func(a, b backup) int {
+		return cmp.Or(strings.Compare(b.CreatedAt, a.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+}
+
+// all elenca i backup su questo server, dal più recente.
 func all() ([]backup, error) {
 	files, err := filepath.Glob(filepath.Join(root(), "*", "*", "*.gz"))
 	if err != nil {
@@ -60,14 +94,6 @@ func all() ([]backup, error) {
 	out := []backup{}
 	for _, file := range files {
 		name, folder := filepath.Base(file), filepath.Dir(file)
-		match := fileName.FindStringSubmatch(name)
-		if match == nil {
-			continue
-		}
-		created, err := time.Parse(timeFormat, match[1])
-		if err != nil {
-			continue
-		}
 		info, err := os.Lstat(file)
 		if errors.Is(err, fs.ErrNotExist) { // eliminato nel frattempo
 			continue
@@ -78,34 +104,19 @@ func all() ([]backup, error) {
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		engine, series := filepath.Base(filepath.Dir(folder)), filepath.Base(folder)
-		item := backup{
-			InstanceID: engine + "@" + series, Engine: engine, Series: series, SizeBytes: info.Size(),
-			CreatedAt: created.Format(time.RFC3339), Origin: match[2], path: file,
+		if item := parse(filepath.Base(filepath.Dir(folder)), filepath.Base(folder), name, info.Size()); item != nil {
+			item.Local = true
+			out = append(out, *item)
 		}
-		item.ID = item.InstanceID + "/" + name
-		if match[3] != "" {
-			database, err := url.PathUnescape(match[3])
-			if err != nil {
-				continue
-			}
-			item.Database = &database
-		}
-		out = append(out, item)
 	}
-	slices.SortFunc(out, func(a, b backup) int {
-		if a.CreatedAt != b.CreatedAt {
-			return strings.Compare(b.CreatedAt, a.CreatedAt)
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
+	sortBackups(out)
 	return out, nil
 }
 
-// lookup cerca un backup tra quelli esistenti: l'id ricevuto non diventa mai
+// lookup cerca un backup tra quelli esistenti, qui o fuori: l'id ricevuto non diventa mai
 // un percorso.
 func lookup(id string) (*backup, error) {
-	list, err := all()
+	list, err := everywhere()
 	if err != nil {
 		return nil, err
 	}

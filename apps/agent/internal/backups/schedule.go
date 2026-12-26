@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"nyra/agent/internal/jobs"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
 )
@@ -88,12 +89,32 @@ func changeSchedule(instanceID string, change func(*schedule)) error {
 	return system.WriteAtomic(schedulesFile(), append(content, '\n'), 0o600)
 }
 
-// Watch avvia i backup pianificati. Non ritorna mai.
+// changed sveglia Watch quando un job può aver creato un backup.
+var changed = make(chan struct{}, 1)
+
+// start avvia un job che crea backup: alla fine si copiano subito fuori.
+func start(i stack.Instance, action string, steps []jobs.Step, finally func(error)) (any, error) {
+	return stack.StartJob(i, action, steps, func(err error) {
+		if finally != nil {
+			finally(err)
+		}
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+}
+
+// Watch avvia i backup pianificati e le copie esterne. Non ritorna mai.
 func Watch() {
 	removePartial()
 	for {
 		runDue(time.Now())
-		time.Sleep(time.Minute)
+		syncIfDue(time.Now())
+		select {
+		case <-changed:
+		case <-time.After(time.Minute):
+		}
 	}
 }
 
@@ -117,7 +138,7 @@ func runDue(now time.Time) {
 			continue
 		}
 		// se un'altra operazione è in corso si riprova tra un minuto
-		if _, err := stack.StartJob(*instance, "backup", scheduledSteps(*instance, item.Keep), func(err error) {
+		if _, err := start(*instance, "backup", scheduledSteps(*instance, item.Keep), func(err error) {
 			finished := time.Now()
 			if err != nil {
 				log.Printf("scheduled backup of %s: %v", item.InstanceID, err)

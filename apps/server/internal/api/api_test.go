@@ -309,6 +309,14 @@ func TestAgentRoutes(t *testing.T) {
 	if p := last.Operation.Payload; p["enabled"] != true || p["hour"] != 3.0 || len(p) != 4 {
 		t.Errorf("campi inattesi: %v", p)
 	}
+	c.expect(200, "POST", "/api/db/backups/remote", `{"kind":"sftp","folder":"a","keep":0,"host":"h","port":22,"username":"u","auth":"password","password":"p","hostKey":"k","saved":true}`)
+	if p := last.Operation.Payload; last.Operation.Type != "db.backup.remote.set" || p["hostKey"] != "k" || p["keep"] != 0.0 || len(p) != 9 {
+		t.Errorf("campi inattesi: %v", p)
+	}
+	c.expect(200, "POST", "/api/db/backups/delete", `{"id":"x","remote":true}`)
+	if last.Operation.Payload["remote"] != true {
+		t.Errorf("campi inattesi: %+v", last)
+	}
 	apps := c.expect(200, "GET", "/api/apps", "")
 	if len(apps["catalog"].([]any)) == 0 || apps["supported"] != true {
 		t.Errorf("catalogo mancante: %v", apps)

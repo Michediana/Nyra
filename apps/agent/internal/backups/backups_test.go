@@ -97,3 +97,64 @@ func TestStore(t *testing.T) {
 		t.Errorf("restano %d file", len(entries))
 	}
 }
+
+func TestReconcile(t *testing.T) {
+	item := func(name string, size int64, local bool) backup {
+		b := parse("mariadb", "11.4", name, size)
+		if b == nil {
+			t.Fatalf("nome non riconosciuto: %s", name)
+		}
+		b.Local, b.Remote = local, !local
+		return *b
+	}
+	local := []backup{
+		item("20260505T030000Z_scheduled_a.sql.gz", 1, true),
+		item("20260504T030000Z_scheduled_a.sql.gz", 1, true),
+		item("20260504T030000Z_scheduled_b.sql.gz", 1, true),
+		item("20260101T030000Z_manual_a.sql.gz", 1, true),
+		item("20260102T030000Z_manual_a.sql.gz", 7, true),
+	}
+	outside := []backup{
+		item("20260504T030000Z_scheduled_a.sql.gz", 1, false),
+		item("20260503T030000Z_scheduled_a.sql.gz", 1, false),
+		item("20260502T030000Z_scheduled_a.sql.gz", 1, false),
+		item("20260401T030000Z_scheduled_eliminato.sql.gz", 1, false),
+		item("20260101T040000Z_manual_a.sql.gz", 1, false),
+		item("20260102T030000Z_manual_a.sql.gz", 6, false), // dimensione diversa: si ricopia
+	}
+	names := func(list []backup) string {
+		out := []string{}
+		for _, b := range list {
+			out = append(out, strings.TrimSuffix(filepath.Base(b.path), ".sql.gz"))
+		}
+		return strings.Join(out, " ")
+	}
+	for keep, want := range map[int][2]string{
+		0: {"20260505T030000Z_scheduled_a 20260504T030000Z_scheduled_b 20260102T030000Z_manual_a 20260101T030000Z_manual_a", ""},
+		3: {"20260505T030000Z_scheduled_a 20260504T030000Z_scheduled_b 20260102T030000Z_manual_a 20260101T030000Z_manual_a", "20260502T030000Z_scheduled_a"},
+		1: {"20260505T030000Z_scheduled_a 20260504T030000Z_scheduled_b 20260102T030000Z_manual_a 20260101T030000Z_manual_a",
+			"20260504T030000Z_scheduled_a 20260503T030000Z_scheduled_a 20260502T030000Z_scheduled_a"},
+	} {
+		upload, remove := reconcile(local, outside, keep)
+		if got := [2]string{names(upload), names(remove)}; got != want {
+			t.Errorf("keep %d: %q", keep, got)
+		}
+	}
+	// non si ricopia ciò che verrebbe subito eliminato
+	if upload, remove := reconcile(local[:2], nil, 1); names(upload) != "20260505T030000Z_scheduled_a" || len(remove) != 0 {
+		t.Errorf("%q %q", names(upload), names(remove))
+	}
+}
+
+// I nomi arrivano da fuori: non devono uscire dalla cartella dei backup.
+func TestRemoteNames(t *testing.T) {
+	const good = "20260505T030000Z_manual_a.sql.gz"
+	files := map[string]int64{"mariadb/11.4/" + good: 1}
+	for _, bad := range []string{good, "x/11.4/" + good, "mariadb/../" + good, "mariadb/11.4/../" + good, "/mariadb/11.4/" + good,
+		"mariadb/11.4/altro.txt", `mariadb/11.4/20260505T030000Z_manual_a\..\..\b.sql.gz`, "mariadb/11.4/20260505T030000Z_manual_a/b.sql.gz"} {
+		files[bad] = 1
+	}
+	if got := remoteBackups(files); len(got) != 1 || got[0].remoteName() != "mariadb/11.4/"+good {
+		t.Errorf("%+v", got)
+	}
+}

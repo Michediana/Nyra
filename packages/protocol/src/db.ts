@@ -81,6 +81,10 @@ export const DbBackup = z.object({
   createdAt: z.string(),
   /** restore, delete: fatto prima di un ripristino o di un'eliminazione. */
   origin: z.enum(["manual", "scheduled", "restore", "delete"]),
+  /** È su questo server. */
+  local: z.boolean(),
+  /** Ce n'è una copia fuori, secondo l'ultimo elenco letto. */
+  remote: z.boolean(),
 });
 export type DbBackup = z.infer<typeof DbBackup>;
 
@@ -99,12 +103,81 @@ export const DbBackupSchedule = z.object({
 });
 export type DbBackupSchedule = z.infer<typeof DbBackupSchedule>;
 
+/** Cartella di destinazione: niente "." o "..", con SFTP può essere assoluta. */
+const RemoteFolder = z
+  .string()
+  .max(200)
+  .regex(/^\/?[A-Za-z0-9_][A-Za-z0-9._-]*(\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/, "invalid folder");
+/** Backup pianificati da tenere per ogni database; 0: tutti. */
+const RemoteKeep = z.number().int().min(0).max(3650);
+const RemoteText = z.string().regex(/^[^\x00-\x1f\x7f]{1,512}$/, "invalid value");
+
+/** Un segreto che manca resta quello di prima, se il server e l'utente non cambiano. */
+export const DbBackupRemoteSettings = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("s3"),
+    folder: RemoteFolder,
+    keep: RemoteKeep,
+    endpoint: z.string().max(300).regex(/^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/, "invalid endpoint"),
+    region: z.string().regex(/^[A-Za-z0-9-]{1,64}$/, "invalid region"),
+    bucket: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$/, "invalid bucket"),
+    accessKey: z.string().regex(/^[^\s\x00-\x1f\x7f\/,=]{1,256}$/, "invalid access key"),
+    secretKey: RemoteText.optional(),
+  }),
+  z.object({
+    kind: z.literal("sftp"),
+    folder: RemoteFolder,
+    keep: RemoteKeep,
+    host: z.string().max(253).regex(/^[A-Za-z0-9][A-Za-z0-9.:_-]*$/, "invalid host"),
+    port: z.number().int().min(1).max(65535),
+    username: RemoteText,
+    auth: z.enum(["password", "key"]),
+    password: RemoteText.optional(),
+    /** Confermata dall'utente: "ssh-ed25519 SHA256:…". */
+    hostKey: z.string().max(200).optional(),
+  }),
+]);
+export type DbBackupRemoteSettings = z.infer<typeof DbBackupRemoteSettings>;
+
+/** Se la chiave del server SFTP non è quella attesa, saved è false e hostKey è da
+ * confermare rimandandola. */
+export const DbBackupRemoteSetResult = z.object({
+  saved: z.boolean(),
+  hostKey: z.string().nullable(),
+  jobId: z.string().nullable(),
+});
+export type DbBackupRemoteSetResult = z.infer<typeof DbBackupRemoteSetResult>;
+
+/** La destinazione, senza segreti. I campi dell'altro tipo sono vuoti. */
+export const DbBackupRemote = z.object({
+  kind: z.enum(["s3", "sftp"]),
+  folder: z.string(),
+  keep: z.number(),
+  endpoint: z.string(),
+  region: z.string(),
+  bucket: z.string(),
+  /** Come username, solo per gli admin. */
+  accessKey: z.string(),
+  host: z.string(),
+  port: z.number(),
+  username: z.string(),
+  hostKey: z.string(),
+  auth: z.enum(["password", "key"]),
+  /** L'elenco delle copie è stato letto dall'avvio dell'agent. */
+  known: z.boolean(),
+  lastSuccess: z.string().nullable(),
+  lastAttempt: z.string().nullable(),
+  lastError: z.string().nullable(),
+});
+export type DbBackupRemote = z.infer<typeof DbBackupRemote>;
+
 export const DbBackupListResult = z.object({
   /** Dal più recente. */
   backups: z.array(DbBackup),
   schedules: z.array(DbBackupSchedule),
   /** Fuso orario del server, come "CET". */
   timeZone: z.string(),
+  remote: DbBackupRemote.nullable(),
 });
 export type DbBackupListResult = z.infer<typeof DbBackupListResult>;
 

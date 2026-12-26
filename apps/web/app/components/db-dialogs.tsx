@@ -368,28 +368,34 @@ export function UserDialog({
   );
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
+/** La copia automatica richiede HTTPS o localhost: altrimenti non compare. */
+export function CopyButton({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
+  if (!navigator.clipboard) return null;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={`Copia ${label}`}
+      onClick={() =>
+        void navigator.clipboard.writeText(value).then(
+          () => setCopied(true),
+          () => {},
+        )
+      }
+    >
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </Button>
+  );
+}
+
+function CopyRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
       <dt className="w-24 shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 flex-1 font-mono break-all">{value}</dd>
-      {/* la copia automatica richiede HTTPS o localhost */}
-      {navigator.clipboard ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Copia ${label.toLowerCase()}`}
-          onClick={() =>
-            void navigator.clipboard.writeText(value).then(
-              () => setCopied(true),
-              () => {},
-            )
-          }
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </Button>
-      ) : null}
+      <CopyButton label={label.toLowerCase()} value={value} />
     </div>
   );
 }

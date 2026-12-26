@@ -3,12 +3,14 @@ import { Link, useRevalidator, useRouteLoaderData } from "react-router";
 import {
   ArchiveIcon,
   CalendarClockIcon,
+  CloudDownloadIcon,
   DownloadIcon,
   EllipsisIcon,
   RotateCcwIcon,
   SaveIcon,
   Trash2Icon,
 } from "lucide-react";
+import { RemoteCard, type Remote } from "~/components/backup-remote";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import {
   AlertDialog,
@@ -77,6 +79,10 @@ type Backup = {
   sizeBytes: number;
   createdAt: string;
   origin: "manual" | "scheduled" | "restore" | "delete";
+  /** su questo server */
+  local: boolean;
+  /** fuori, secondo l'ultimo elenco letto */
+  remote: boolean;
 };
 
 type Schedule = {
@@ -106,6 +112,10 @@ const ORIGINS: Record<Backup["origin"], string> = {
   delete: "prima dell'eliminazione",
 };
 
+/** Le copie verso l'esterno hanno una coda a parte. */
+const STACK_JOBS = "/api/stack/job";
+const COPY_JOBS = "/api/db/backups/job";
+
 const SELECT_CLASS =
   "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
@@ -128,7 +138,12 @@ async function read<T>(path: string): Promise<T> {
 export async function clientLoader() {
   try {
     const [list, databases] = await Promise.all([
-      read<{ backups: Backup[]; schedules: Schedule[]; timeZone: string }>("/api/db/backups"),
+      read<{
+        backups: Backup[];
+        schedules: Schedule[];
+        timeZone: string;
+        remote: Remote | null;
+      }>("/api/db/backups"),
       read<{ instances: Instance[] }>("/api/db/instances"),
     ]);
     return {
@@ -141,6 +156,7 @@ export async function clientLoader() {
       backups: [] as Backup[],
       schedules: [] as Schedule[],
       timeZone: "",
+      remote: null,
       instances: [] as Instance[],
       error: error instanceof Error ? error.message : "server non raggiungibile",
     };
@@ -148,7 +164,7 @@ export async function clientLoader() {
 }
 
 export default function Backups({ loaderData }: Route.ComponentProps) {
-  const { backups, schedules, timeZone, instances, error } = loaderData;
+  const { backups, schedules, timeZone, remote, instances, error } = loaderData;
   const role = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard")?.user.role;
   const isAdmin = role === "admin";
   const canCreate = isAdmin || role === "operator";
@@ -156,7 +172,7 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
 
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [job, setJob] = useState<{ id: string; title: string } | null>(null);
+  const [job, setJob] = useState<{ id: string; title: string; path: string } | null>(null);
   const [jobOpen, setJobOpen] = useState(false);
   const [saveTarget, setSaveTarget] = useState<{ instance: Instance; database: string } | null>(null);
   const [plan, setPlan] = useState<{
@@ -166,10 +182,15 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
     keep: string;
   } | null>(null);
   const [restore, setRestore] = useState<{ backup: Backup; instanceId: string } | null>(null);
-  const [deleting, setDeleting] = useState<Backup | null>(null);
+  const [deleting, setDeleting] = useState<{ backup: Backup; remote: boolean } | null>(null);
   const [filter, setFilter] = useState("");
 
   const refresh = useCallback(() => void revalidate(), [revalidate]);
+
+  const openJob = (id: string, title: string, path: string) => {
+    setJob({ id, title, path });
+    setJobOpen(true);
+  };
 
   /** Invia un'operazione; quelle lunghe aprono il log del job. */
   const send = async (operation: string, payload: object, title?: string) => {
@@ -187,8 +208,7 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
       if (!response.ok) {
         setFailure(body?.error ?? `operazione fallita (HTTP ${response.status})`);
       } else if (body?.jobId && title) {
-        setJob({ id: body.jobId, title });
-        setJobOpen(true);
+        openJob(body.jobId, title, operation === "fetch" ? COPY_JOBS : STACK_JOBS);
       } else {
         await revalidate();
       }
@@ -214,11 +234,12 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
   // anche le istanze disinstallate possono avere ancora dei backup
   const sources = [...new Set(backups.map((backup) => backup.instanceId))].sort();
   const listed = backups.filter((backup) => !sources.includes(filter) || backup.instanceId === filter);
-  const total = backups.reduce((sum, backup) => sum + backup.sizeBytes, 0);
+  const total = backups.reduce((sum, backup) => sum + (backup.local ? backup.sizeBytes : 0), 0);
+  const showPlace = remote !== null || backups.some((backup) => backup.remote);
   const keep = Number(plan?.keep);
   const keepValid = Number.isInteger(keep) && keep >= 1 && keep <= 365;
 
-  if (!error && instances.length === 0 && backups.length === 0) {
+  if (!error && instances.length === 0 && backups.length === 0 && !remote && !isAdmin) {
     return (
       <Empty className="flex-1 rounded-xl border border-dashed">
         <EmptyHeader>
@@ -310,13 +331,23 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
         })}
       </div>
 
+      {error ? null : (
+        <RemoteCard
+          remote={remote}
+          isAdmin={isAdmin}
+          canSync={canCreate}
+          onJob={(id, title) => openJob(id, title, COPY_JOBS)}
+          onChanged={refresh}
+        />
+      )}
+
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">
             Backup salvati{" "}
             {backups.length > 0 ? (
               <span className="text-sm font-normal text-muted-foreground">
-                {backups.length} · {formatBytes(total)}
+                {backups.length} · {formatBytes(total)} su questo server
               </span>
             ) : null}
           </h2>
@@ -337,8 +368,8 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
           ) : null}
         </div>
         <p className="text-sm text-muted-foreground">
-          I file sono su questo server, in /nyra/backups: scaricane una copia altrove. Utenti e
-          password dei database non sono inclusi.
+          I file su questo server sono in /nyra/backups. Utenti e password dei database non sono
+          inclusi.
         </p>
         {listed.length === 0 ? (
           <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
@@ -352,6 +383,7 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
                 <TableHead>Istanza</TableHead>
                 <TableHead>Data</TableHead>
                 <TableHead>Origine</TableHead>
+                {showPlace ? <TableHead>Dove</TableHead> : null}
                 <TableHead className="text-right">Dimensione</TableHead>
                 <TableHead className="w-10">
                   <span className="sr-only">Azioni</span>
@@ -367,6 +399,15 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
                   <TableCell>
                     <Badge variant="outline">{ORIGINS[backup.origin]}</Badge>
                   </TableCell>
+                  {showPlace ? (
+                    <TableCell className={backup.remote ? undefined : "text-muted-foreground"}>
+                      {backup.local
+                        ? backup.remote
+                          ? "Qui e fuori"
+                          : "Solo qui"
+                        : "Solo fuori"}
+                    </TableCell>
+                  ) : null}
                   <TableCell className="text-right tabular-nums">
                     {formatBytes(backup.sizeBytes)}
                   </TableCell>
@@ -383,15 +424,30 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem asChild>
-                          <a
-                            href={`/api/db/backups/download?id=${encodeURIComponent(backup.id)}`}
-                            download
+                        {backup.local ? (
+                          <DropdownMenuItem asChild>
+                            <a
+                              href={`/api/db/backups/download?id=${encodeURIComponent(backup.id)}`}
+                              download
+                            >
+                              <DownloadIcon />
+                              Scarica
+                            </a>
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              void send(
+                                "fetch",
+                                { id: backup.id },
+                                `Riporto sul server — ${subject(backup)}`,
+                              )
+                            }
                           >
-                            <DownloadIcon />
-                            Scarica
-                          </a>
-                        </DropdownMenuItem>
+                            <CloudDownloadIcon />
+                            Riporta sul server
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           onSelect={() => {
                             const targets = targetsOf(backup);
@@ -407,7 +463,7 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           variant="destructive"
-                          onSelect={() => setDeleting(backup)}
+                          onSelect={() => setDeleting({ backup, remote: !backup.local })}
                         >
                           <Trash2Icon />
                           Elimina
@@ -610,16 +666,31 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
             <AlertDialogTitle>Eliminare il backup?</AlertDialogTitle>
             <AlertDialogDescription>
               {deleting
-                ? `${subject(deleting)} di ${nameOf(deleting.instanceId)}, ${formatTime(deleting.createdAt)}. Non si può annullare.`
+                ? `${subject(deleting.backup)} di ${nameOf(deleting.backup.instanceId)}, ${formatTime(deleting.backup.createdAt)}. ${
+                    deleting.backup.remote && !deleting.remote
+                      ? "La copia fuori dal server resta."
+                      : "Non si può annullare."
+                  }`
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleting?.backup.local && deleting.backup.remote ? (
+            <Label className="font-normal">
+              <Checkbox
+                checked={deleting.remote}
+                onCheckedChange={(value) => setDeleting({ ...deleting, remote: value === true })}
+              />
+              Elimina anche la copia fuori dal server
+            </Label>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel>Annulla</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                if (deleting) void send("delete", { id: deleting.id });
+                if (deleting) {
+                  void send("delete", { id: deleting.backup.id, remote: deleting.remote });
+                }
                 setDeleting(null);
               }}
             >
@@ -634,7 +705,7 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
         onOpenChange={setJobOpen}
         jobId={job?.id ?? null}
         title={job?.title ?? ""}
-        pollPath="/api/stack/job"
+        pollPath={job?.path ?? STACK_JOBS}
         onSettled={refresh}
       />
     </div>

@@ -126,8 +126,19 @@ Riguardano MariaDB, MySQL, MongoDB e Redis installati sotto `/nyra` (`internal/b
 - Il client SQL usa `--binary-mode`: il contenuto di un backup non può lanciare comandi come root.
 - I backup pianificati partono all'ora scelta, nel fuso del server; se era spento, appena riparte. Dopo un errore si riprova ogni ora. Si eliminano solo i più vecchi tra quelli pianificati, e solo dei database appena salvati. La pianificazione è in `/nyra/panel/backups.json`.
 - Backup, installazioni e aggiornamenti vanno uno alla volta, nello stesso runner (`stack.job`).
+- Ogni backup si può copiare anche fuori (`internal/remote`): S3 o compatibile, oppure SFTP. Vedi sotto.
 - Ci si ferma quando sul disco resterebbero meno di 512 MB.
 - L'aggiornamento di un database copia prima i suoi dati in `/nyra/data/<app>/<serie>.before-upgrade`: se fallisce tornano al loro posto, altrimenti la copia viene eliminata.
+
+### Copie fuori dal server
+
+- Una destinazione sola, in `/nyra/panel/backup-remote.json` (solo root, con le credenziali; il pannello non le mostra più). Prima di salvarla si prova a scrivere, elencare ed eliminare un file.
+- I file hanno gli stessi nomi che in `/nyra/backups`. A ogni giro si confrontano i due elenchi e si copia ciò che manca: una copia interrotta si recupera da sola. Un giro parte dopo ogni backup, all'avvio dell'agent e una volta al giorno; dopo un errore, dopo un'ora.
+- Là restano gli ultimi N backup pianificati di ogni database, anche quando qui sono già stati eliminati. Gli altri non si eliminano mai da soli. Con "Tutti" bastano credenziali che non possono eliminare.
+- Un server nuovo con la stessa destinazione e la stessa cartella ritrova i backup e li ripristina. Due server non devono usare la stessa cartella: eliminerebbero l'uno i backup dell'altro.
+- S3: indirizzi nella forma `endpoint/bucket`, firma v4 con il controllo del contenuto, a pezzi oltre i 64 MB. SFTP: con password o con la chiave di Nyra (`/nyra/panel/backup-key`); la chiave del server si conferma la prima volta e poi non può cambiare.
+- I file non sono cifrati da Nyra: chi ha accesso alla destinazione può leggerli, e modificarli prima di un ripristino.
+- Le copie hanno un runner a parte (`db.backup.job`): non bloccano installazioni e backup.
 
 ## Comandi
 
@@ -145,6 +156,8 @@ NYRA_TEST_MONGODB=8.0.38,9.0.9 go test -run TestMongoDBReal ./contract   # come 
 NYRA_TEST_NODE=24.23.0,26.15.1 go test -run TestNodeReal ./contract   # come sopra, per Node.js
 NYRA_TEST_NODE_SITES=24.23.0,26.15.1 go test -run TestNodeSitesReal ./contract   # come sopra, per i siti Node.js dietro nginx
 NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis
+NYRA_TEST_OFFSITE= go test -run TestOffsiteReal ./contract   # come sopra: copie esterne con OpenSSH, o con il servizio S3 indicato
+NYRA_TEST_S3=http://127.0.0.1:7070,bucket,chiave,segreto go test -run TestS3Real ./internal/remote   # non installa niente
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```
 

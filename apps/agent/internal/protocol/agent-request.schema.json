@@ -800,6 +800,10 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 400
+                },
+                "remote": {
+                  "default": false,
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -878,6 +882,232 @@
                 "hour",
                 "keep"
               ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.backup.fetch"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.backup.job"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "jobId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "jobId"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.backup.remote.set"
+            },
+            "payload": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "s3"
+                    },
+                    "folder": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^\\/?[A-Za-z0-9_][A-Za-z0-9._-]*(\\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$"
+                    },
+                    "keep": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3650
+                    },
+                    "endpoint": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "pattern": "^https?:\\/\\/[A-Za-z0-9.-]+(:\\d{1,5})?\\/?$"
+                    },
+                    "region": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    },
+                    "bucket": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$"
+                    },
+                    "accessKey": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f\\x7f\\/,=]{1,256}$"
+                    },
+                    "secretKey": {
+                      "type": "string",
+                      "pattern": "^[^\\x00-\\x1f\\x7f]{1,512}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "folder",
+                    "keep",
+                    "endpoint",
+                    "region",
+                    "bucket",
+                    "accessKey"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "sftp"
+                    },
+                    "folder": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^\\/?[A-Za-z0-9_][A-Za-z0-9._-]*(\\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$"
+                    },
+                    "keep": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3650
+                    },
+                    "host": {
+                      "type": "string",
+                      "maxLength": 253,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9.:_-]*$"
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "username": {
+                      "type": "string",
+                      "pattern": "^[^\\x00-\\x1f\\x7f]{1,512}$"
+                    },
+                    "auth": {
+                      "type": "string",
+                      "enum": [
+                        "password",
+                        "key"
+                      ]
+                    },
+                    "password": {
+                      "type": "string",
+                      "pattern": "^[^\\x00-\\x1f\\x7f]{1,512}$"
+                    },
+                    "hostKey": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "folder",
+                    "keep",
+                    "host",
+                    "port",
+                    "username",
+                    "auth"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.backup.remote.remove"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.backup.remote.key"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.backup.remote.sync"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
             }
           },
           "required": [

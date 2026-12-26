@@ -18,13 +18,14 @@ import (
 const chunkBytes = 5 << 20
 
 type listResult struct {
-	Backups   []backup   `json:"backups"`
-	Schedules []schedule `json:"schedules"`
-	TimeZone  string     `json:"timeZone"`
+	Backups   []backup     `json:"backups"`
+	Schedules []schedule   `json:"schedules"`
+	TimeZone  string       `json:"timeZone"`
+	Remote    *offsiteInfo `json:"remote"`
 }
 
-func List(*protocol.Request) (any, error) {
-	list, err := all()
+func List(request *protocol.Request) (any, error) {
+	list, err := everywhere()
 	if err != nil {
 		return nil, err
 	}
@@ -32,8 +33,12 @@ func List(*protocol.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	outside, err := describe(request.Identity.Role)
+	if err != nil {
+		return nil, err
+	}
 	zone, _ := time.Now().Zone()
-	return listResult{list, schedules, zone}, nil
+	return listResult{list, schedules, zone, outside}, nil
 }
 
 func find(id string) (*stack.Instance, error) {
@@ -83,7 +88,7 @@ func saveNow(i stack.Instance, database, origin string, logLine func(string)) er
 	if err != nil {
 		return err
 	}
-	logLine(fmt.Sprintf("%s (%.1f MB)", path, float64(info.Size())/(1<<20)))
+	logLine(fmt.Sprintf("%s (%s)", path, megabytes(info.Size())))
 	return nil
 }
 
@@ -109,7 +114,7 @@ func Create(request *protocol.Request) (any, error) {
 	for _, database := range available {
 		steps = append(steps, save(*instance, database, manual))
 	}
-	return stack.StartJob(*instance, "backup", steps, nil)
+	return start(*instance, "backup", steps, nil)
 }
 
 // scheduledSteps salva tutto: un database che non si riesce a leggere non deve
@@ -161,14 +166,18 @@ func Restore(request *protocol.Request) (any, error) {
 	} else if b.Engine != "redis" {
 		return nil, errors.New("il nome del backup non indica il database")
 	}
-	steps := []jobs.Step{{Label: "controllo il backup", Run: func(func(string)) error { return verify(b) }}}
+	steps := []jobs.Step{}
+	if !b.Local {
+		steps = append(steps, downloadStep(b))
+	}
+	steps = append(steps, jobs.Step{Label: "controllo il backup", Run: func(func(string)) error { return verify(b) }})
 	safe := slices.Contains(existing, database)
 	if safe {
 		step := save(*instance, database, beforeRestore)
 		step.Label = "salvo i dati attuali di " + label(*instance, database)
 		steps = append(steps, step)
 	}
-	return stack.StartJob(*instance, "restore", append(steps, jobs.Step{
+	return start(*instance, "restore", append(steps, jobs.Step{
 		Label: "ripristino " + label(*instance, database),
 		Run: func(logLine func(string)) error {
 			err := load(*instance, b, logLine)
@@ -200,7 +209,7 @@ func DeleteDatabase(request *protocol.Request) (any, error) {
 	if payload.Bool("backup", true) {
 		steps = append(steps, save(*instance, name, beforeDelete))
 	}
-	return stack.StartJob(*instance, "drop", append(steps, jobs.Step{
+	return start(*instance, "drop", append(steps, jobs.Step{
 		Label: "elimino " + label(*instance, name),
 		Run:   func(func(string)) error { return databases.Drop(*instance, name) },
 	}), nil)
@@ -211,6 +220,18 @@ func Delete(request *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	outside := request.Operation.Payload.Bool("remote", false)
+	if !b.Local && !outside {
+		return nil, errors.New("il backup è solo fuori dal server")
+	}
+	if outside && b.Remote {
+		if err := removeOutside(b); err != nil {
+			return nil, err
+		}
+	}
+	if !b.Local {
+		return nil, nil
+	}
 	return nil, os.Remove(b.path)
 }
 
@@ -219,6 +240,9 @@ func Read(request *protocol.Request) (any, error) {
 	b, err := lookup(request.Operation.Payload.String("id"))
 	if err != nil {
 		return nil, err
+	}
+	if !b.Local {
+		return nil, errors.New("il backup è solo fuori dal server: prima riportalo qui")
 	}
 	offset := 0
 	if value := request.Operation.Payload.OptionalInt("offset"); value != nil {

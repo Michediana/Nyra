@@ -11,6 +11,7 @@ import {
 import { SiteDomain, SiteLetsencryptEmail, SiteSettings } from "./sites.js";
 import {
   DbBackupId,
+  DbBackupRemoteSettings,
   DbExistingName,
   DbInstanceId,
   DbManagedInstanceId,
@@ -329,7 +330,11 @@ const DbBackupRestoreOperation = z.object({
 
 const DbBackupDeleteOperation = z.object({
   type: z.literal("db.backup.delete"),
-  payload: z.object({ id: DbBackupId }),
+  payload: z.object({
+    id: DbBackupId,
+    /** Anche la copia fuori dal server. */
+    remote: z.boolean().default(false),
+  }),
 });
 
 const DbBackupReadOperation = z.object({
@@ -345,6 +350,40 @@ const DbBackupScheduleOperation = z.object({
     hour: z.number().int().min(0).max(23),
     keep: z.number().int().min(1).max(365),
   }),
+});
+
+/** Riporta sul server un backup che è solo fuori. Job (db.backup.job). */
+const DbBackupFetchOperation = z.object({
+  type: z.literal("db.backup.fetch"),
+  payload: z.object({ id: DbBackupId }),
+});
+
+const DbBackupJobOperation = z.object({
+  type: z.literal("db.backup.job"),
+  payload: z.object({ jobId: z.string().min(1).max(64) }),
+});
+
+/** Prova la destinazione, la salva e comincia a copiare. */
+const DbBackupRemoteSetOperation = z.object({
+  type: z.literal("db.backup.remote.set"),
+  payload: DbBackupRemoteSettings,
+});
+
+const DbBackupRemoteRemoveOperation = z.object({
+  type: z.literal("db.backup.remote.remove"),
+  payload: z.object({}),
+});
+
+/** Chiave pubblica con cui Nyra entra nei server SFTP. */
+const DbBackupRemoteKeyOperation = z.object({
+  type: z.literal("db.backup.remote.key"),
+  payload: z.object({}),
+});
+
+/** Copia subito ciò che manca. Job (db.backup.job). */
+const DbBackupRemoteSyncOperation = z.object({
+  type: z.literal("db.backup.remote.sync"),
+  payload: z.object({}),
 });
 
 const DockerInfoOperation = z.object({
@@ -573,6 +612,12 @@ export const Operation = z.discriminatedUnion("type", [
   DbBackupDeleteOperation,
   DbBackupReadOperation,
   DbBackupScheduleOperation,
+  DbBackupFetchOperation,
+  DbBackupJobOperation,
+  DbBackupRemoteSetOperation,
+  DbBackupRemoteRemoveOperation,
+  DbBackupRemoteKeyOperation,
+  DbBackupRemoteSyncOperation,
   DockerInfoOperation,
   DockerContainerListOperation,
   DockerContainerActionOperation,

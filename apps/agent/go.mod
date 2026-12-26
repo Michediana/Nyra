@@ -4,8 +4,13 @@ go 1.27.5
 
 require (
 	github.com/Microsoft/go-winio v0.6.4
+	github.com/pkg/sftp v1.13.13
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	golang.org/x/sys v0.49.0
+	golang.org/x/crypto v0.62.0
+	golang.org/x/sys v0.51.0
 )
 
-require golang.org/x/text v0.14.0 // indirect
+require (
+	github.com/kr/fs v0.1.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
+)
