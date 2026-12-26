@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 // Generato da Zod: `pnpm --filter @nyra/protocol schema`. Non modificare a mano.
@@ -106,6 +107,7 @@ func (v *Validator) Parse(payload []byte) (*Request, error) {
 		return nil, errors.New("unknown operation type")
 	}
 	if err := schema.Validate(operation); err != nil {
+		hideValues(err)
 		return nil, fmt.Errorf("operation: %w", err)
 	}
 	parsed := Operation{Type: opType, Payload: operation["payload"].(map[string]any)}
@@ -123,6 +125,21 @@ func (v *Validator) Parse(payload []byte) (*Request, error) {
 		},
 		Operation: parsed,
 	}, nil
+}
+
+// hideValues toglie dall'errore i testi rifiutati: finisce nei log del server, e
+// uno potrebbe essere una password.
+func hideValues(err error) {
+	var invalid *jsonschema.ValidationError
+	if !errors.As(err, &invalid) {
+		return
+	}
+	if pattern, ok := invalid.ErrorKind.(*kind.Pattern); ok {
+		pattern.Got = "…"
+	}
+	for _, cause := range invalid.Causes {
+		hideValues(cause)
+	}
 }
 
 func dig(value any, keys ...string) any {

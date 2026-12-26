@@ -20,6 +20,7 @@ type database struct {
 	Name        string `json:"name"`
 	ObjectCount *int64 `json:"objectCount"` // tabelle, chiavi o collezioni
 	SizeBytes   *int64 `json:"sizeBytes"`
+	System      bool   `json:"system"` // del programma stesso, non dell'utente
 }
 
 type instance struct {
@@ -31,6 +32,8 @@ type instance struct {
 	Managed      bool       `json:"managed"` // sotto /nyra: se ne può fare il backup
 	OK           bool       `json:"ok"`
 	Error        *string    `json:"error"`
+	Port         *int       `json:"port"`  // solo sotto /nyra
+	Users        []user     `json:"users"` // solo sotto /nyra
 	Databases    []database `json:"databases"`
 }
 
@@ -50,10 +53,10 @@ var engines = map[string]func() ([]database, error){
 // client e il proprio socket.
 var managedEngines = map[string]func(stack.Instance) ([]database, error){
 	"mariadb": func(i stack.Instance) ([]database, error) {
-		return sqlQueryWith(i.Client("mariadb"), "--no-defaults", "--socket="+i.Socket(), "--user=root")
+		return sqlQueryWith(i.Client("mariadb"), sqlAccess(i)...)
 	},
 	"mysql": func(i stack.Instance) ([]database, error) {
-		return sqlQueryWith(i.Client("mysql"), "--no-defaults", "--socket="+i.Socket(), "--user=root")
+		return sqlQueryWith(i.Client("mysql"), sqlAccess(i)...)
 	},
 	"mongodb": managedMongo,
 	"redis":   managedRedis,
@@ -78,9 +81,16 @@ func Instances(*protocol.Request) (any, error) {
 			Engine: current.App, AppID: current.ID, Name: current.Name, OK: true, Managed: true,
 			Version: &current.Version, ServiceState: current.ServiceState,
 		}
-		if item.Databases, err = managedDatabases(current); err != nil {
+		item.Port = &current.Port
+		if item.Databases, err = managedDatabases(current); err == nil {
+			item.Users, err = managedUsers(current)
+		}
+		if err != nil {
 			message := err.Error()
 			item.OK, item.Error, item.Databases = false, &message, []database{}
+		}
+		if item.Users == nil {
+			item.Users = []user{}
 		}
 		out.Instances = append(out.Instances, item)
 	}
@@ -106,7 +116,7 @@ func fromCatalog(out *result) error {
 			continue
 		}
 		item := instance{
-			Engine: app.Family, AppID: app.ID, Name: app.Name, OK: true,
+			Engine: app.Family, AppID: app.ID, Name: app.Name, OK: true, Users: []user{},
 			Version: current.InstalledVersion, ServiceState: current.ServiceState,
 		}
 		// un engine fermo non deve nascondere gli altri
@@ -114,6 +124,7 @@ func fromCatalog(out *result) error {
 			message := err.Error()
 			item.OK, item.Error, item.Databases = false, &message, []database{}
 		}
+		markSystem(app.Family, item.Databases)
 		out.Instances = append(out.Instances, item)
 	}
 	return nil
@@ -121,9 +132,17 @@ func fromCatalog(out *result) error {
 
 func managedDatabases(i stack.Instance) ([]database, error) {
 	if stack.Simulated() {
-		return simulatedDatabases[i.App], nil
+		return fake.databases(i.ID, i.App), nil
 	}
-	return managedEngines[i.App](i)
+	list, err := managedEngines[i.App](i)
+	markSystem(i.App, list)
+	return list, err
+}
+
+func markSystem(app string, list []database) {
+	for i := range list {
+		list[i].System = slices.Contains(internal[app], list[i].Name)
+	}
 }
 
 // internal sono i database del programma stesso, non dell'utente.
@@ -141,7 +160,7 @@ func Names(i stack.Instance) ([]string, error) {
 	}
 	out := []string{}
 	for _, item := range list {
-		if !slices.Contains(internal[i.App], item.Name) {
+		if !item.System {
 			out = append(out, item.Name)
 		}
 	}
@@ -178,7 +197,7 @@ func sqlQueryWith(client string, args ...string) ([]database, error) {
 	out := []database{}
 	for _, line := range strings.Split(stdout, "\n") {
 		if fields := strings.Split(strings.TrimSuffix(line, "\r"), "\t"); len(fields) == 3 {
-			out = append(out, database{fields[0], number(fields[1]), number(fields[2])})
+			out = append(out, database{Name: fields[0], ObjectCount: number(fields[1]), SizeBytes: number(fields[2])})
 		}
 	}
 	return out, nil
@@ -288,35 +307,4 @@ func number(text string) *int64 {
 		return nil
 	}
 	return &value
-}
-
-var simulatedDatabases = func() map[string][]database {
-	n := func(value int64) *int64 { return &value }
-	sql := []database{{"mysql", n(31), n(2_490_368)}, {"negozio", n(48), n(96_468_992)}, {"wordpress", n(12), n(18_874_368)}}
-	return map[string][]database{
-		"mariadb": sql, "mysql": sql, "redis": {{Name: "db0", ObjectCount: n(128)}},
-		"mongodb": {{"admin", n(2), n(40_960)}, {"catalogo", n(5), n(7_340_032)}},
-	}
-}()
-
-// simulated sono dati finti per sviluppare l'interfaccia.
-func simulated() result {
-	n := func(value int64) *int64 { return &value }
-	s := func(value string) *string { return &value }
-	return result{Instances: []instance{
-		{
-			Engine: "mariadb", AppID: "mariadb11.4", Name: "MariaDB 11.4 LTS",
-			Version: s("1:11.4.5+maria~deb12"), ServiceState: s("active"), OK: true,
-			Databases: []database{
-				{"information_schema", n(79), n(0)},
-				{"mysql", n(31), n(2_490_368)},
-				{"wordpress", n(12), n(18_874_368)},
-			},
-		},
-		{
-			Engine: "redis", AppID: "redis", Name: "Redis",
-			Version: s("7.4.2-1"), ServiceState: s("active"), OK: true,
-			Databases: []database{{Name: "db0", ObjectCount: n(128)}},
-		},
-	}}
 }

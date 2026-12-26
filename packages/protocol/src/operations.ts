@@ -9,7 +9,15 @@ import {
   MAX_COMPOSE_FILE_BYTES,
 } from "./docker.js";
 import { SiteDomain, SiteLetsencryptEmail, SiteSettings } from "./sites.js";
-import { DbBackupId, DbInstanceId } from "./db.js";
+import {
+  DbBackupId,
+  DbExistingName,
+  DbInstanceId,
+  DbManagedInstanceId,
+  DbNewDatabaseName,
+  DbNewUsername,
+  DbPassword,
+} from "./db.js";
 import { StackAppId, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
@@ -244,6 +252,58 @@ const StackJobOperation = z.object({
 const DbInstancesOperation = z.object({
   type: z.literal("db.instances"),
   payload: z.object({}),
+});
+
+/** Con username il database è accessibile a quell'utente: nuovo se c'è anche la
+ * password, altrimenti già esistente. */
+const DbDatabaseCreateOperation = z.object({
+  type: z.literal("db.database.create"),
+  payload: z
+    .object({
+      instanceId: DbManagedInstanceId,
+      name: DbNewDatabaseName,
+      username: DbExistingName.optional(),
+      password: DbPassword.optional(),
+    })
+    .refine((value) => value.password === undefined || DbNewUsername.safeParse(value.username).success, {
+      message: "invalid username",
+    }),
+});
+
+/** Parte come job (stack.job): prima salva il database. */
+const DbDatabaseDeleteOperation = z.object({
+  type: z.literal("db.database.delete"),
+  payload: z.object({
+    instanceId: DbManagedInstanceId,
+    name: DbExistingName,
+    backup: z.boolean().default(true),
+  }),
+});
+
+const DbUserCreateOperation = z.object({
+  type: z.literal("db.user.create"),
+  payload: z.object({
+    instanceId: DbManagedInstanceId,
+    username: DbNewUsername,
+    password: DbPassword,
+    databases: z.array(DbExistingName).max(1000),
+  }),
+});
+
+/** Cambia solo ciò che è presente. databases è l'elenco completo. */
+const DbUserUpdateOperation = z.object({
+  type: z.literal("db.user.update"),
+  payload: z.object({
+    instanceId: DbManagedInstanceId,
+    username: DbExistingName,
+    password: DbPassword.optional(),
+    databases: z.array(DbExistingName).max(1000).optional(),
+  }),
+});
+
+const DbUserDeleteOperation = z.object({
+  type: z.literal("db.user.delete"),
+  payload: z.object({ instanceId: DbManagedInstanceId, username: DbExistingName }),
 });
 
 const DbBackupListOperation = z.object({
@@ -502,6 +562,11 @@ export const Operation = z.discriminatedUnion("type", [
   StackJobOperation,
   StackCheckOperation,
   DbInstancesOperation,
+  DbDatabaseCreateOperation,
+  DbDatabaseDeleteOperation,
+  DbUserCreateOperation,
+  DbUserUpdateOperation,
+  DbUserDeleteOperation,
   DbBackupListOperation,
   DbBackupCreateOperation,
   DbBackupRestoreOperation,

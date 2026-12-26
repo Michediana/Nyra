@@ -28,6 +28,8 @@ const (
 	scheduled = "scheduled"
 	// beforeRestore è la copia di sicurezza fatta prima di un ripristino
 	beforeRestore = "restore"
+	// beforeDelete è quella fatta prima di eliminare il database
+	beforeDelete = "delete"
 )
 
 var extensions = map[string]string{"mariadb": "sql", "mysql": "sql", "mongodb": "archive", "redis": "rdb"}
@@ -47,7 +49,7 @@ type backup struct {
 
 func root() string { return filepath.Join(system.Home(), "backups") }
 
-var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore)(?:_(.+))?\.(?:sql|archive|rdb)\.gz$`)
+var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore|delete)(?:_(.+))?\.(?:sql|archive|rdb)\.gz$`)
 
 // all elenca i backup, dal più recente.
 func all() ([]backup, error) {

@@ -180,6 +180,32 @@ func Restore(request *protocol.Request) (any, error) {
 	}), nil)
 }
 
+// DeleteDatabase elimina un database, salvo richiesta contraria dopo averlo
+// salvato.
+func DeleteDatabase(request *protocol.Request) (any, error) {
+	payload := request.Operation.Payload
+	instance, err := find(payload.String("instanceId"))
+	if err != nil {
+		return nil, err
+	}
+	name := payload.String("name")
+	available, err := contents(*instance)
+	if err != nil {
+		return nil, err
+	}
+	if name == "" || !slices.Contains(available, name) {
+		return nil, fmt.Errorf("il database %s non esiste in %s", name, instance.Name)
+	}
+	steps := []jobs.Step{}
+	if payload.Bool("backup", true) {
+		steps = append(steps, save(*instance, name, beforeDelete))
+	}
+	return stack.StartJob(*instance, "drop", append(steps, jobs.Step{
+		Label: "elimino " + label(*instance, name),
+		Run:   func(func(string)) error { return databases.Drop(*instance, name) },
+	}), nil)
+}
+
 func Delete(request *protocol.Request) (any, error) {
 	b, err := lookup(request.Operation.Payload.String("id"))
 	if err != nil {

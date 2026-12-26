@@ -294,6 +294,10 @@ func TestAgentRoutes(t *testing.T) {
 		response.Header.Get("Content-Disposition") != "attachment; filename*=UTF-8''%C3%A8%20%2B.txt" {
 		t.Errorf("download: %d %v %v", status, body, response.Header)
 	}
+	c.expect(200, "POST", "/api/db/users/create", `{"instanceId":"mysql@8.4","username":"a","password":"segretissima","databases":["x"],"host":"%"}`)
+	if p := last.Operation.Payload; p["password"] != "segretissima" || len(p) != 4 {
+		t.Errorf("campi inattesi: %v", p)
+	}
 	// un backup arriva un pezzo alla volta
 	status, body, response = c.do("GET", "/api/db/backups/download?id=mysql@8.4/a.sql.gz", "")
 	if status != 200 || body["raw"] != "ciao mondo" || response.Header.Get("Content-Length") != "10" ||

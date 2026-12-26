@@ -10,8 +10,21 @@ export const DbDatabaseInfo = z.object({
   /** Tabelle (SQL), chiavi (Redis) o collezioni (MongoDB); null se ignoto. */
   objectCount: z.number().nullable(),
   sizeBytes: z.number().nullable(),
+  /** Del programma stesso, non creato dall'utente. */
+  system: z.boolean(),
 });
 export type DbDatabaseInfo = z.infer<typeof DbDatabaseInfo>;
+
+export const DbUser = z.object({
+  name: z.string(),
+  /** Da dove può entrare (SQL) o database in cui è definito (MongoDB). */
+  scope: z.string(),
+  databases: z.array(z.string()),
+  allDatabases: z.boolean(),
+  /** Si può modificare dal pannello. */
+  managed: z.boolean(),
+});
+export type DbUser = z.infer<typeof DbUser>;
 
 /** Un engine installato con l'elenco dei suoi database. L'interrogazione può
  * fallire anche con l'engine installato (servizio fermo, auth): in quel caso
@@ -27,6 +40,9 @@ export const DbInstance = z.object({
   managed: z.boolean(),
   ok: z.boolean(),
   error: z.string().nullable(),
+  /** Solo per le istanze sotto /nyra. */
+  port: z.number().int().nullable(),
+  users: z.array(DbUser),
   databases: z.array(DbDatabaseInfo),
 });
 export type DbInstance = z.infer<typeof DbInstance>;
@@ -41,6 +57,16 @@ export const DbInstanceId = z
   .string()
   .regex(/^(mariadb|mysql|mongodb|redis)@\d{1,4}(\.\d{1,4})?$/, "invalid instance");
 
+/** Istanze in cui Nyra crea database e utenti: in Redis i database sono numerati. */
+export const DbManagedInstanceId = DbInstanceId.regex(/^(mariadb|mysql|mongodb)@/, "invalid instance");
+
+export const DbNewDatabaseName = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$/, "invalid database name");
+/** 32 è il massimo di MySQL. */
+export const DbNewUsername = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/, "invalid username");
+export const DbPassword = z.string().regex(/^[^\x00-\x1f\x7f]{8,128}$/, "invalid password");
+/** Nome già esistente, creato anche fuori da Nyra: l'agent lo cerca tra quelli presenti. */
+export const DbExistingName = z.string().min(1).max(255);
+
 /** Id di un backup, da db.backup.list. L'agent lo cerca tra quelli esistenti. */
 export const DbBackupId = z.string().min(1).max(400);
 
@@ -53,8 +79,8 @@ export const DbBackup = z.object({
   database: z.string().nullable(),
   sizeBytes: z.number(),
   createdAt: z.string(),
-  /** restore: copia di sicurezza fatta prima di un ripristino. */
-  origin: z.enum(["manual", "scheduled", "restore"]),
+  /** restore, delete: fatto prima di un ripristino o di un'eliminazione. */
+  origin: z.enum(["manual", "scheduled", "restore", "delete"]),
 });
 export type DbBackup = z.infer<typeof DbBackup>;
 

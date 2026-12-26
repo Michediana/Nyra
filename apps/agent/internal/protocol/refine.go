@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -11,9 +12,17 @@ import (
 var pathFields = []string{"path", "source", "destinationDir"}
 var nameFields = []string{"name", "newName"}
 
+// newUsername corrisponde a DbNewUsername.
+var newUsername = regexp.MustCompile(`\A[A-Za-z0-9_][A-Za-z0-9_-]{0,31}\z`)
+
 func refine(op Operation) error {
 	if op.Type == "site.create" || op.Type == "site.update" {
 		return refineSite(op.Payload)
+	}
+	if op.Type == "db.database.create" && op.Payload["password"] != nil {
+		if name, _ := op.Payload["username"].(string); !newUsername.MatchString(name) {
+			return errors.New("username: invalid username")
+		}
 	}
 	if !strings.HasPrefix(op.Type, "fs.") {
 		return nil

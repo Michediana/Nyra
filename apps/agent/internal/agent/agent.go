@@ -87,6 +87,12 @@ var handlers = map[string]handler{
 	"pkg.apply":           {"admin", packages.Apply},
 	"db.instances":        {"viewer", databases.Instances},
 
+	"db.database.create": {"admin", databases.CreateDatabase},
+	"db.database.delete": {"admin", backups.DeleteDatabase},
+	"db.user.create":     {"admin", databases.CreateUser},
+	"db.user.update":     {"admin", databases.UpdateUser},
+	"db.user.delete":     {"admin", databases.DeleteUser},
+
 	"db.backup.list":     {"viewer", backups.List},
 	"db.backup.create":   {"operator", backups.Create},
 	"db.backup.restore":  {"admin", backups.Restore},

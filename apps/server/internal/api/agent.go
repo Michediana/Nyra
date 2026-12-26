@@ -51,6 +51,11 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/stack/remove":     {role: "admin", operation: "stack.remove", fields: []string{"app", "series", "deleteData"}, result: true},
 
 	"GET /api/db/instances":         {role: "viewer", operation: "db.instances", result: true},
+	"POST /api/db/databases/create": {role: "admin", operation: "db.database.create", fields: []string{"instanceId", "name", "username", "password"}},
+	"POST /api/db/databases/delete": {role: "admin", operation: "db.database.delete", fields: []string{"instanceId", "name", "backup"}, result: true},
+	"POST /api/db/users/create":     {role: "admin", operation: "db.user.create", fields: []string{"instanceId", "username", "password", "databases"}},
+	"POST /api/db/users/update":     {role: "admin", operation: "db.user.update", fields: []string{"instanceId", "username", "password", "databases"}},
+	"POST /api/db/users/delete":     {role: "admin", operation: "db.user.delete", fields: []string{"instanceId", "username"}},
 	"GET /api/db/backups":           {role: "viewer", operation: "db.backup.list", result: true},
 	"POST /api/db/backups/create":   {role: "operator", operation: "db.backup.create", fields: []string{"instanceId", "database"}, result: true},
 	"POST /api/db/backups/restore":  {role: "admin", operation: "db.backup.restore", fields: []string{"id", "instanceId"}, result: true},

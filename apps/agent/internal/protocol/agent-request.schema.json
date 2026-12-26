@@ -484,6 +484,235 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "db.database.create"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "instanceId": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                    },
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb)@"
+                    }
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$"
+                },
+                "username": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "password": {
+                  "type": "string",
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{8,128}$"
+                }
+              },
+              "required": [
+                "instanceId",
+                "name"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.database.delete"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "instanceId": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                    },
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb)@"
+                    }
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "backup": {
+                  "default": true,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "instanceId",
+                "name"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.user.create"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "instanceId": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                    },
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb)@"
+                    }
+                  ]
+                },
+                "username": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$"
+                },
+                "password": {
+                  "type": "string",
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{8,128}$"
+                },
+                "databases": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                }
+              },
+              "required": [
+                "instanceId",
+                "username",
+                "password",
+                "databases"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.user.update"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "instanceId": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                    },
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb)@"
+                    }
+                  ]
+                },
+                "username": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "password": {
+                  "type": "string",
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{8,128}$"
+                },
+                "databases": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                }
+              },
+              "required": [
+                "instanceId",
+                "username"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "db.user.delete"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "instanceId": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                    },
+                    {
+                      "pattern": "^(mariadb|mysql|mongodb)@"
+                    }
+                  ]
+                },
+                "username": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                }
+              },
+              "required": [
+                "instanceId",
+                "username"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "db.backup.list"
             },
             "payload": {

@@ -105,6 +105,16 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`in
 - Node.js è firmato da singole persone: quando ne arriva una nuova, le sue versioni non si installano finché la chiave non è in `keys/node.asc`.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
 
+## Database e utenti
+
+Si creano dal pannello per MariaDB, MySQL e MongoDB installati sotto `/nyra` (`internal/databases`), solo da admin. In Redis i database sono numerati e la password è una sola.
+
+- Un utente entra solo da questo server (`nome@localhost`; in MongoDB è definito in `admin`) e ha tutti i permessi sui soli database assegnati. In MariaDB e MySQL `_` e `%` nel nome del database vengono preceduti da `\`: altrimenti l'accesso ad `a_b` varrebbe anche per `aXb`.
+- La password non viene conservata né scritta nei log. Arriva al client dallo stdin o da un file leggibile solo da root, mai tra gli argomenti.
+- Gli utenti creati a mano si vedono; si modificano solo quelli con lo stesso ambito. Gli amministratori (`root`, `admin`) non compaiono. Un accesso limitato, per esempio in sola lettura, resta com'è finché non lo si toglie.
+- Eliminare un database toglie anche gli accessi, che altrimenti varrebbero per uno futuro con lo stesso nome. Prima, se non si sceglie diversamente, Nyra ne salva un backup.
+- MongoDB non ha database vuoti: quello nuovo contiene una collezione vuota, `nyra`.
+
 ## Backup dei database
 
 Riguardano MariaDB, MySQL, MongoDB e Redis installati sotto `/nyra` (`internal/backups`), non quelli installati nel sistema.

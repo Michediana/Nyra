@@ -76,7 +76,7 @@ type Backup = {
   database: string | null;
   sizeBytes: number;
   createdAt: string;
-  origin: "manual" | "scheduled" | "restore";
+  origin: "manual" | "scheduled" | "restore" | "delete";
 };
 
 type Schedule = {
@@ -96,17 +96,15 @@ type Instance = {
   managed: boolean;
   ok: boolean;
   error: string | null;
-  databases: { name: string }[];
+  databases: { name: string; system: boolean }[];
 };
 
 const ORIGINS: Record<Backup["origin"], string> = {
   manual: "manuale",
   scheduled: "pianificato",
   restore: "prima di un ripristino",
+  delete: "prima dell'eliminazione",
 };
-
-// database del programma, che Nyra non salva (vedi databases.go)
-const INTERNAL = ["information_schema", "performance_schema", "mysql", "sys", "admin", "config", "local"];
 
 const SELECT_CLASS =
   "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
@@ -204,7 +202,7 @@ export default function Backups({ loaderData }: Route.ComponentProps) {
   const nameOf = (id: string) =>
     instances.find((instance) => instance.appId === id)?.name ?? `${id} (non installato)`;
   const userDatabases = (instance: Instance) =>
-    instance.databases.filter((database) => !INTERNAL.includes(database.name));
+    instance.databases.filter((database) => !database.system);
   const targetsOf = (backup: Backup) =>
     instances.filter(
       (instance) =>

@@ -25,6 +25,7 @@ const pageTitles: Record<string, string> = {
   "/docker/networks": "Docker — Network",
   "/docker/volumes": "Docker — Volumi",
   "/docker/compose": "Docker — Compose",
+  "/database": "Database",
   "/backups": "Backup dei database",
   "/terminal": "Terminale",
 };

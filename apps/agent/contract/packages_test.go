@@ -45,11 +45,11 @@ func TestPackagesSimulated(t *testing.T) {
 	}
 	f.ok(t, "operator", "pkg.service.restart", object{"appId": "redis"})
 
-	wantDB := `{"instances":[{"appId":"mariadb11.4","databases":[{"name":"information_schema","objectCount":79,"sizeBytes":0},` +
-		`{"name":"mysql","objectCount":31,"sizeBytes":2490368},{"name":"wordpress","objectCount":12,"sizeBytes":18874368}],` +
-		`"engine":"mariadb","error":null,"managed":false,"name":"MariaDB 11.4 LTS","ok":true,"serviceState":"active","version":"1:11.4.5+maria~deb12"},` +
-		`{"appId":"redis","databases":[{"name":"db0","objectCount":128,"sizeBytes":null}],"engine":"redis","error":null,` +
-		`"managed":false,"name":"Redis","ok":true,"serviceState":"active","version":"7.4.2-1"}`
+	wantDB := `{"instances":[{"appId":"mariadb11.4","databases":[{"name":"information_schema","objectCount":79,"sizeBytes":0,"system":true},` +
+		`{"name":"mysql","objectCount":31,"sizeBytes":2490368,"system":true},{"name":"wordpress","objectCount":12,"sizeBytes":18874368,"system":false}],` +
+		`"engine":"mariadb","error":null,"managed":false,"name":"MariaDB 11.4 LTS","ok":true,"port":null,"serviceState":"active","users":[],"version":"1:11.4.5+maria~deb12"},` +
+		`{"appId":"redis","databases":[{"name":"db0","objectCount":128,"sizeBytes":null,"system":false}],"engine":"redis","error":null,` +
+		`"managed":false,"name":"Redis","ok":true,"port":null,"serviceState":"active","users":[],"version":"7.4.2-1"}`
 	got := toJSON(f.ok(t, "viewer", "db.instances", object{}))
 	if !strings.HasPrefix(got, wantDB) || !strings.Contains(got, `"appId":"mariadb@10.11"`) {
 		t.Errorf("unexpected instances: %s", got)
