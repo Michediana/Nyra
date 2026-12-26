@@ -50,6 +50,7 @@ var managedEngines = map[string]func(stack.Instance) ([]database, error){
 	"mariadb": func(i stack.Instance) ([]database, error) {
 		return sqlQueryWith(i.Client("mariadb"), "--no-defaults", "--socket="+i.Socket(), "--user=root")
 	},
+	"redis": managedRedis,
 }
 
 func Instances(*protocol.Request) (any, error) {
@@ -149,6 +150,28 @@ func redisDatabases() ([]database, error) {
 	if err != nil {
 		return nil, err
 	}
+	return redisKeyspace(stdout)
+}
+
+// managedRedis passa la password dallo stdin: tra gli argomenti la vedrebbero
+// tutti gli utenti del sistema.
+func managedRedis(i stack.Instance) ([]database, error) {
+	password, err := i.RedisPassword()
+	if err != nil {
+		return nil, err
+	}
+	input := "INFO keyspace\n"
+	if password != "" {
+		input = "AUTH " + password + "\n" + input
+	}
+	stdout, err := queryInput([]byte(input), i.Client("redis-cli"), "-s", i.Socket())
+	if err != nil {
+		return nil, err
+	}
+	return redisKeyspace(stdout)
+}
+
+func redisKeyspace(stdout string) ([]database, error) {
 	// con una password impostata redis-cli stampa l'errore ma esce con 0
 	if !strings.Contains(stdout, "# Keyspace") {
 		return nil, errors.New(strings.TrimSpace(stdout))
@@ -192,7 +215,11 @@ func mongoDatabases() ([]database, error) {
 }
 
 func query(binary string, args ...string) (string, error) {
-	stdout, stderr, err := system.Exec(nil, binary, args...)
+	return queryInput(nil, binary, args...)
+}
+
+func queryInput(input []byte, binary string, args ...string) (string, error) {
+	stdout, stderr, err := system.Exec(input, binary, args...)
 	if err == nil {
 		return stdout, nil
 	}

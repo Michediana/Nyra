@@ -224,7 +224,8 @@
                     "apache",
                     "openlitespeed",
                     "php",
-                    "mariadb"
+                    "mariadb",
+                    "redis"
                   ]
                 }
               },
@@ -255,7 +256,8 @@
                     "apache",
                     "openlitespeed",
                     "php",
-                    "mariadb"
+                    "mariadb",
+                    "redis"
                   ]
                 },
                 "version": {
@@ -291,7 +293,8 @@
                     "apache",
                     "openlitespeed",
                     "php",
-                    "mariadb"
+                    "mariadb",
+                    "redis"
                   ]
                 },
                 "version": {
@@ -327,7 +330,8 @@
                     "apache",
                     "openlitespeed",
                     "php",
-                    "mariadb"
+                    "mariadb",
+                    "redis"
                   ]
                 },
                 "series": {
@@ -367,7 +371,8 @@
                     "apache",
                     "openlitespeed",
                     "php",
-                    "mariadb"
+                    "mariadb",
+                    "redis"
                   ]
                 },
                 "series": {

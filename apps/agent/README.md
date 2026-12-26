@@ -52,7 +52,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 
 ## App sotto `/nyra`
 
-Nginx, Apache, OpenLiteSpeed, PHP e MariaDB (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
+Nginx, Apache, OpenLiteSpeed, PHP, MariaDB e Redis (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
 
 | Percorso | Contenuto |
 |---|---|
@@ -80,6 +80,9 @@ Nginx, Apache, OpenLiteSpeed, PHP e MariaDB (`internal/stack`). Nyra scarica i `
 - Se un aggiornamento fallisce si torna alla versione precedente. Non viene fatto un backup dei dati.
 - La rimozione conserva i dati, salvo richiesta esplicita. Con i dati conservati non si può installare una versione più vecchia.
 - MariaDB ascolta solo su `127.0.0.1`; l'utente `root` entra solo dal socket e solo come root di sistema.
+- Redis ascolta solo su `127.0.0.1` e sul socket, sempre con una password: senza, ogni sito leggerebbe i dati degli altri. Ogni serie ha la sua, in `/nyra/etc/redis/<serie>/redis.conf`, leggibile solo da root e dal servizio.
+- I moduli di Redis 8 (ricerca, JSON, serie temporali, filtri) sono spenti per risparmiare circa 12 MB per istanza: si attivano togliendo il `#` nella configurazione.
+- La chiave di Redis è quella in uso dal 16 dicembre 2026: la precedente (`5F4349D6BF53AA0C`) è stata compromessa e revocata.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
 
 ## Comandi
@@ -93,6 +96,7 @@ go test ./contract      # test di contratto
 NYRA_TEST_DOCKER=1 go test ./contract   # anche con il Docker vero (crea e rimuove risorse nyra-test-*)
 NYRA_TEST_PACKAGES=redis,nginx go test ./contract   # installa davvero: solo da root in una macchina usa e getta
 NYRA_TEST_STACK=10.11.8,11.4.14 go test -run TestStackReal ./contract   # come sopra, per MariaDB sotto /nyra
+NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```
 

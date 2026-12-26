@@ -70,6 +70,20 @@ func TestStackSimulated(t *testing.T) {
 		t.Errorf("nothing should remain: %v", got)
 	}
 
+	// Redis: più serie insieme, ma mai dati più nuovi del programma
+	redis := func(extra object) object {
+		extra["app"] = "redis"
+		return extra
+	}
+	for _, version := range []string{"8.12.2", "7.4.12"} {
+		f.succeed(t, "stack.install", redis(object{"version": version}))
+	}
+	if a, b := f.stack(t, "redis@8.12"), f.stack(t, "redis@7.4"); a["port"] != 6379.0 || b["port"] != 6380.0 {
+		t.Errorf("both Redis versions should run on their own port: %v %v", a, b)
+	}
+	f.succeed(t, "stack.remove", redis(object{"series": "8.12"}))
+	f.fails(t, "admin", "stack.install", redis(object{"version": "8.12.1"}), "più recente")
+
 	// un web server ha una sola versione, che si aggiorna anche tra serie diverse
 	nginx := func(extra object) object {
 		extra["app"] = "nginx"

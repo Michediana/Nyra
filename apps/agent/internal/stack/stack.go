@@ -208,7 +208,7 @@ func Install(request *protocol.Request) (any, error) {
 		return nil, fmt.Errorf("%s è già installato (versione %s)", existing.Name, existing.Version)
 	}
 	// i dati conservati possono essere già nel formato della versione più nuova
-	if existing != nil && app.initialize != nil && compare(version.Version, existing.Version) < 0 {
+	if existing != nil && app.Category == "database" && compare(version.Version, existing.Version) < 0 {
 		return nil, fmt.Errorf("i dati conservati sono della versione %s: installa quella o una più recente", existing.Version)
 	}
 	p, err := b.install(app, version)

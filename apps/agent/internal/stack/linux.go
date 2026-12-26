@@ -136,8 +136,11 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 				// una configurazione già presente può contenere modifiche dell'utente
 				if _, err := os.Stat(p.config(name)); err == nil {
 					logLine("conservo la configurazione esistente: " + p.config(name))
-				} else if err := system.WriteAtomic(p.config(name), []byte(content), 0o644); err != nil {
+				} else if err := writeConfig(app, p, name, content); err != nil {
 					return err
+				}
+				if app.secret {
+					logLine("la password è in " + p.config(name))
 				}
 			}
 			if app.prepare != nil {
@@ -527,6 +530,27 @@ func activate(p paths, version string) error {
 		return err
 	}
 	return os.Rename(temporary, p.current())
+}
+
+// writeConfig: una configurazione segreta resta di root e la legge solo il
+// gruppo del servizio, che non deve poterla modificare.
+func writeConfig(app *recipe, p paths, name, content string) error {
+	path := p.config(name)
+	if !app.secret {
+		return system.WriteAtomic(path, []byte(content), 0o644)
+	}
+	account, err := user.Lookup(p.user())
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.Atoi(account.Gid)
+	if err != nil {
+		return err
+	}
+	if err := system.WriteAtomic(path, []byte(content), 0o600); err != nil {
+		return err
+	}
+	return errors.Join(os.Chown(path, 0, gid), os.Chmod(path, 0o640))
 }
 
 func save(p paths, version string) error {
