@@ -91,7 +91,7 @@ function UsageMeter({
         "h-2 w-full overflow-hidden rounded-full",
         severity === "danger" && "bg-red-600/20",
         severity === "warning" && "bg-amber-500/20",
-        severity === "ok" && "bg-sky-600/20",
+        severity === "ok" && "bg-primary/15",
       )}
     >
       <div
@@ -99,7 +99,7 @@ function UsageMeter({
           "h-full rounded-full",
           severity === "danger" && "bg-red-600",
           severity === "warning" && "bg-amber-500",
-          severity === "ok" && "bg-sky-600",
+          severity === "ok" && "bg-primary",
         )}
         style={{ width: `${clamped}%` }}
       />

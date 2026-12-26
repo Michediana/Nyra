@@ -7,10 +7,10 @@ import {
   GlobeIcon,
   LayoutDashboardIcon,
   PackageIcon,
-  ServerIcon,
   ShieldIcon,
   TerminalIcon,
 } from "lucide-react";
+import { NyraLogoHorizontal } from "~/components/logo";
 import { NavMain } from "~/components/nav-main";
 import { NavUser } from "~/components/nav-user";
 import {
@@ -104,13 +104,7 @@ export function AppSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <Link to="/">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                  <ServerIcon className="size-4" />
-                </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">Nyra</span>
-                  <span className="truncate text-xs">Pannello server</span>
-                </div>
+                <NyraLogoHorizontal />
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

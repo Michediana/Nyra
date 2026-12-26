@@ -1,6 +1,6 @@
 import { redirect } from "react-router";
-import { ServerIcon } from "lucide-react";
 import { LoginForm } from "~/components/login-form";
+import { NyraLogo } from "~/components/logo";
 import { apiFetch, getCurrentUser } from "~/lib/api";
 import type { Route } from "./+types/login";
 
@@ -43,14 +43,9 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
 
 export default function Login({ actionData }: Route.ComponentProps) {
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
+    <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-brand-glow p-6 md:p-10">
       <div className="flex w-full max-w-sm flex-col gap-6">
-        <span className="flex items-center gap-2 self-center font-medium">
-          <span className="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <ServerIcon className="size-4" />
-          </span>
-          Nyra
-        </span>
+        <NyraLogo />
         <LoginForm error={actionData?.error} totpRequired={actionData?.totpRequired} />
       </div>
     </div>

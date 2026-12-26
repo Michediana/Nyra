@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from "~/components/ui/sidebar";
+import { useIsDark } from "~/lib/theme";
 import type { clientAction as contentAction } from "~/routes/files.content";
 import type { clientLoader as filesLoader } from "~/routes/files";
 
@@ -229,8 +230,7 @@ function TextEditorPane({
     }
   }, [saveFetcher.state, saveFetcher.data]);
 
-  const isDark =
-    typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+  const isDark = useIsDark();
 
   if (status === "loading") {
     return (

@@ -1,5 +1,12 @@
 import { useSubmit } from "react-router";
-import { ChevronsUpDownIcon, LogOutIcon, ShieldCheckIcon } from "lucide-react";
+import {
+  ChevronsUpDownIcon,
+  LogOutIcon,
+  MonitorIcon,
+  MoonIcon,
+  ShieldCheckIcon,
+  SunIcon,
+} from "lucide-react";
 import { Avatar, AvatarFallback } from "~/components/ui/avatar";
 import {
   DropdownMenu,
@@ -7,6 +14,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
@@ -17,10 +26,12 @@ import {
   useSidebar,
 } from "~/components/ui/sidebar";
 import type { CurrentUser } from "~/lib/api";
+import { setTheme, useTheme, type Theme } from "~/lib/theme";
 
 export function NavUser({ user }: { user: CurrentUser }) {
   const { isMobile } = useSidebar();
   const submit = useSubmit();
+  const theme = useTheme();
   const initials = user.username.slice(0, 2).toUpperCase();
 
   return (
@@ -66,6 +77,27 @@ export function NavUser({ user }: { user: CurrentUser }) {
                 2FA {user.totpEnabled ? "attiva" : "non attiva"}
               </DropdownMenuItem>
             </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioGroup
+              aria-label="Tema"
+              value={theme}
+              onValueChange={(value) => setTheme(value as Theme)}
+            >
+              <DropdownMenuLabel>Tema</DropdownMenuLabel>
+              {/* preventDefault: il menu resta aperto, così si vede l'effetto */}
+              <DropdownMenuRadioItem value="light" onSelect={(event) => event.preventDefault()}>
+                <SunIcon />
+                Chiaro
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="dark" onSelect={(event) => event.preventDefault()}>
+                <MoonIcon />
+                Scuro
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="system" onSelect={(event) => event.preventDefault()}>
+                <MonitorIcon />
+                Sistema
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem

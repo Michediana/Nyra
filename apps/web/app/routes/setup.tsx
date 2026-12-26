@@ -1,4 +1,5 @@
 import { Form, redirect } from "react-router";
+import { NyraLogo } from "~/components/logo";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
@@ -35,7 +36,8 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
 
 export default function Setup({ actionData }: Route.ComponentProps) {
   return (
-    <main className="flex min-h-svh flex-col items-center justify-center gap-4">
+    <main className="flex min-h-svh flex-col items-center justify-center gap-8 bg-brand-glow p-6">
+      <NyraLogo />
       <Form method="post" className="flex w-full max-w-sm flex-col gap-4">
         <h1 className="text-2xl font-semibold">Crea il primo account admin</h1>
         {actionData?.error && <p className="text-sm text-destructive">{actionData.error}</p>}

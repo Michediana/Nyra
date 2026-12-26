@@ -44,7 +44,7 @@ export function WebTerminal() {
         fontFamily:
           "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
         theme: {
-          background: "#09090b",
+          background: "#080e24",
         },
       });
       const fit = new FitAddon();
@@ -107,10 +107,10 @@ export function WebTerminal() {
   }, [sessionKey]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border bg-[#09090b]">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-zinc-800 px-3">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border bg-[#080e24]">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-white/10 px-3">
         <span className={`size-2 rounded-full ${statusColors[status]}`} />
-        <span className="text-xs text-zinc-400">{statusLabels[status]}</span>
+        <span className="text-xs text-slate-400">{statusLabels[status]}</span>
         {(status === "closed" || status === "error") && (
           <button
             type="button"
@@ -118,7 +118,7 @@ export function WebTerminal() {
               setStatus("connecting");
               setSessionKey((key) => key + 1);
             }}
-            className="ml-auto rounded-md border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 hover:bg-zinc-800"
+            className="ml-auto rounded-md border border-white/15 px-2 py-0.5 text-xs text-slate-300 hover:bg-white/10"
           >
             Nuova sessione
           </button>

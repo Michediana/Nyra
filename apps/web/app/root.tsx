@@ -8,6 +8,7 @@ import {
 } from "react-router";
 import { NavigationProgress } from "~/components/navigation-progress";
 import { TooltipProvider } from "~/components/ui/tooltip";
+import { themeScript } from "~/lib/theme";
 import type { Route } from "./+types/root";
 import "./app.css";
 
@@ -19,10 +20,12 @@ export const links: Route.LinksFunction = () => [
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="it">
+    // La classe del tema la mette themeScript, prima di React
+    <html lang="it" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <Meta />
         <Links />
       </head>
@@ -48,7 +51,7 @@ export default function App() {
 export function HydrateFallback() {
   return (
     <div role="status" className="flex min-h-svh items-center justify-center">
-      <span className="size-6 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
+      <span className="size-6 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" />
       <span className="sr-only">Caricamento…</span>
     </div>
   );
