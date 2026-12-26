@@ -139,7 +139,7 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 				} else if err := writeConfig(app, p, name, content); err != nil {
 					return err
 				}
-				if app.secret {
+				if app.secret == name {
 					logLine("la password è in " + p.config(name))
 				}
 			}
@@ -351,7 +351,7 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 func aptPackages(app *recipe, wanted Version, codename, dir, debs string) ([]jobs.Step, error) {
 	version, from := wanted.Version, wanted.source
 	key, list := filepath.Join(dir, "key.asc"), filepath.Join(dir, "sources.list")
-	line := fmt.Sprintf("deb [arch=%s signed-by=%s] %s %s %s\n", runtime.GOARCH, key, from.url, codename, from.component)
+	line := fmt.Sprintf("deb [arch=%s signed-by=%s] %s %s %s\n", runtime.GOARCH, key, from.url, cmp.Or(from.suite, codename), from.component)
 	var err error
 	for _, folder := range []string{"parts", "lists/partial", "cache/archives/partial"} {
 		err = errors.Join(err, os.MkdirAll(filepath.Join(dir, folder), 0o700))
@@ -553,11 +553,11 @@ func activate(p paths, version string) error {
 	return os.Rename(temporary, p.current())
 }
 
-// writeConfig: una configurazione segreta resta di root e la legge solo il
+// writeConfig: un file con una password resta di root e la legge solo il
 // gruppo del servizio, che non deve poterla modificare.
 func writeConfig(app *recipe, p paths, name, content string) error {
 	path := p.config(name)
-	if !app.secret {
+	if app.secret != name {
 		return system.WriteAtomic(path, []byte(content), 0o644)
 	}
 	account, err := user.Lookup(p.user())

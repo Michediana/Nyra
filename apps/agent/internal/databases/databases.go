@@ -53,7 +53,8 @@ var managedEngines = map[string]func(stack.Instance) ([]database, error){
 	"mysql": func(i stack.Instance) ([]database, error) {
 		return sqlQueryWith(i.Client("mysql"), "--no-defaults", "--socket="+i.Socket(), "--user=root")
 	},
-	"redis": managedRedis,
+	"mongodb": managedMongo,
+	"redis":   managedRedis,
 }
 
 func Instances(*protocol.Request) (any, error) {
@@ -193,7 +194,22 @@ const mongoScript = `EJSON.stringify(db.adminCommand("listDatabases").databases.
 	`})), { relaxed: true })`
 
 func mongoDatabases() ([]database, error) {
-	stdout, err := query("mongosh", "--quiet", "--eval", mongoScript)
+	return mongoQuery("mongosh", "--quiet", "--eval", mongoScript)
+}
+
+// managedMongo fa leggere la password a mongosh: tra gli argomenti la vedrebbero
+// tutti gli utenti del sistema.
+func managedMongo(i stack.Instance) ([]database, error) {
+	file, err := json.Marshal(i.MongoPasswordFile())
+	if err != nil {
+		return nil, err
+	}
+	login := fmt.Sprintf(`db = connect("mongodb://127.0.0.1:%d/admin", "admin", require("fs").readFileSync(%s, "utf8").trim()); `, i.Port, file)
+	return mongoQuery(i.Client("mongosh"), "--quiet", "--nodb", "--eval", login+mongoScript)
+}
+
+func mongoQuery(client string, args ...string) ([]database, error) {
+	stdout, err := query(client, args...)
 	if err != nil {
 		return nil, err
 	}

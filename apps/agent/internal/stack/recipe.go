@@ -37,8 +37,8 @@ type recipe struct {
 	arrange func(root string, p paths) error
 	// config sono i file iniziali in p.etc(), per nome
 	config func(p paths) (map[string]string, error)
-	// secret: la configurazione contiene una password, la legge solo il servizio
-	secret bool
+	// secret è il file di config che contiene una password: lo legge solo il servizio
+	secret string
 	// prepare crea ciò che il servizio si aspetta di trovare
 	prepare func(p paths) error
 	// initialized: la cartella dei dati contiene già un database
@@ -58,6 +58,7 @@ type recipe struct {
 // non è vuoto, in singoli pacchetti con la firma accanto (<url>.asc).
 type source struct {
 	url, component string
+	suite          string // se vuota è il nome della distribuzione, come "noble"
 	key            []byte
 	pin            string // versione del pacchetto, se il repository ne ha più d'una
 	files          []string
@@ -65,7 +66,7 @@ type source struct {
 
 type command []string
 
-var recipes = []*recipe{nginx, apache, openlitespeed, php, mariadb, mysql, redis}
+var recipes = []*recipe{nginx, apache, openlitespeed, php, mariadb, mysql, mongodb, redis}
 
 func recipeByID(id string) *recipe {
 	for _, app := range recipes {

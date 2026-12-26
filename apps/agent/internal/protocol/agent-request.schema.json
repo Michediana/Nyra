@@ -226,6 +226,7 @@
                     "php",
                     "mariadb",
                     "mysql",
+                    "mongodb",
                     "redis"
                   ]
                 }
@@ -259,6 +260,7 @@
                     "php",
                     "mariadb",
                     "mysql",
+                    "mongodb",
                     "redis"
                   ]
                 },
@@ -297,6 +299,7 @@
                     "php",
                     "mariadb",
                     "mysql",
+                    "mongodb",
                     "redis"
                   ]
                 },
@@ -335,6 +338,7 @@
                     "php",
                     "mariadb",
                     "mysql",
+                    "mongodb",
                     "redis"
                   ]
                 },
@@ -377,6 +381,7 @@
                     "php",
                     "mariadb",
                     "mysql",
+                    "mongodb",
                     "redis"
                   ]
                 },

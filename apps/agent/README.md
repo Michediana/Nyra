@@ -53,7 +53,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 
 ## App sotto `/nyra`
 
-Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL e Redis (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
+Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB e Redis (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
 
 | Percorso | Contenuto |
 |---|---|
@@ -84,6 +84,9 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL e Redis (`internal/stack`). Ny
 - Per MySQL vale lo stesso. Le versioni sono quelle firmate con la chiave attuale di Oracle (da dicembre 2023), solo per CPU x86-64: per ARM Oracle non pubblica `.deb`.
 - In MySQL sono spenti `performance_schema`, che occupa circa 250 MB, e il registro binario, che cresce sul disco per 30 giorni: si riattivano in `/nyra/etc/mysql/<serie>/my.cnf`.
 - MySQL converte i dati al primo avvio della versione nuova. Se l'aggiornamento fallisce dopo la conversione, la versione precedente potrebbe rifiutarli: conviene fare prima un backup.
+- MongoDB ascolta solo su `127.0.0.1` e chiede sempre l'accesso. L'utente `admin` di ogni serie ha la password in `/nyra/etc/mongodb/<serie>/admin-password`, leggibile solo da root e dal servizio: se la cambi in MongoDB, aggiorna anche il file, che serve al pannello.
+- La cache di MongoDB è al minimo (256 MB) invece che a metà della RAM: si alza in `mongod.conf`, nella stessa cartella. Il programma occupa circa 500 MB di disco per versione, più di metà per `mongosh`.
+- MongoDB richiede una CPU con AVX (o ARMv8.2-A): dove manca, il pannello lo dice invece di elencare le versioni. Ogni generazione ha una chiave sua: la 10 non comparirà finché non la si aggiunge in `mongodb.go`.
 - Redis ascolta solo su `127.0.0.1` e sul socket, sempre con una password: senza, ogni sito leggerebbe i dati degli altri. Ogni serie ha la sua, in `/nyra/etc/redis/<serie>/redis.conf`, leggibile solo da root e dal servizio.
 - I moduli di Redis 8 (ricerca, JSON, serie temporali, filtri) sono spenti per risparmiare circa 12 MB per istanza: si attivano togliendo il `#` nella configurazione.
 - La chiave di Redis è quella in uso dal 16 dicembre 2026: la precedente (`5F4349D6BF53AA0C`) è stata compromessa e revocata.
@@ -101,6 +104,7 @@ NYRA_TEST_DOCKER=1 go test ./contract   # anche con il Docker vero (crea e rimuo
 NYRA_TEST_PACKAGES=redis,nginx go test ./contract   # installa davvero: solo da root in una macchina usa e getta
 NYRA_TEST_STACK=10.11.8,11.4.14 go test -run TestStackReal ./contract   # come sopra, per MariaDB sotto /nyra
 NYRA_TEST_MYSQL=8.4.11,26.10.0.1 go test -run TestMySQLReal ./contract   # come sopra, per MySQL
+NYRA_TEST_MONGODB=8.0.38,9.0.9 go test -run TestMongoDBReal ./contract   # come sopra, per MongoDB
 NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```

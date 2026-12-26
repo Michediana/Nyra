@@ -25,7 +25,7 @@ var redis = &recipe{
 	packages: always(`^redis-(server|tools)$`),
 	binaries: []string{"usr/bin/redis-server", "usr/bin/redis-cli"},
 	versions: redisVersions,
-	secret:   true,
+	secret:   "redis.conf",
 	config: func(p paths) (map[string]string, error) {
 		modules, err := redisModules(p)
 		if err != nil {
