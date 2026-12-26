@@ -8,6 +8,7 @@ import {
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
+import { AppIcon } from "~/components/app-icon";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import {
   AlertDialog,
@@ -234,9 +235,12 @@ export function StackAppCard({
 
   return (
     <Card className="flex flex-col">
-      <CardHeader>
-        <CardTitle>{app.name}</CardTitle>
-        <CardDescription>{app.description}</CardDescription>
+      <CardHeader className="flex items-start gap-3">
+        <AppIcon app={app.id} />
+        <div className="flex min-w-0 flex-col gap-1">
+          <CardTitle>{app.name}</CardTitle>
+          <CardDescription>{app.description}</CardDescription>
+        </div>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
         {error ? <p className="text-sm text-destructive">{error}</p> : null}

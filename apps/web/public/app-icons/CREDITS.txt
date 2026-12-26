@@ -1,0 +1,30 @@
+Loghi delle app mostrate nell'App Store. I marchi restano dei rispettivi proprietari.
+
+apache.svg         apache.org/logos (solo la foglia di httpd.svg)
+php.svg            php.net/images/logos/new-php-logo.svg
+node.svg           nodejs.org/static/logos/nodejsHex.svg
+openlitespeed.png  openlitespeed.org
+nginx.svg          Simple Icons 16.41.0 (CC0), nel verde ufficiale
+mariadb.svg, mongodb.svg, mysql.svg, redis.svg
+                   Devicon v2.17.0, con questa licenza:
+
+The MIT License (MIT)
+
+Copyright (c) 2015 konpa
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

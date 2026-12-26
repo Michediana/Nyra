@@ -8,6 +8,7 @@ import {
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react";
+import { AppIcon } from "~/components/app-icon";
 import { StackAppCard } from "~/components/stack-app-card";
 import {
   AlertDialog,
@@ -471,12 +472,15 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
                   );
                   return (
                     <Card key={family.id} className="flex flex-col">
-                      <CardHeader>
-                        <CardTitle>
-                          {family.name}
-                          {external ? " (installato nel sistema)" : ""}
-                        </CardTitle>
-                        <CardDescription>{family.description}</CardDescription>
+                      <CardHeader className="flex items-start gap-3">
+                        <AppIcon app={family.id} />
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <CardTitle>
+                            {family.name}
+                            {external ? " (installato nel sistema)" : ""}
+                          </CardTitle>
+                          <CardDescription>{family.description}</CardDescription>
+                        </div>
                       </CardHeader>
                       <CardContent className="flex flex-1 flex-col gap-3">
                         {!anyAvailable ? (
