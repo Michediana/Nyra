@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="159.72 -3.92 448 448" role="img" aria-label="Nyra">
+  <title>Nyra</title>
+  <defs>
+    <linearGradient id="fx-ribbon" gradientUnits="userSpaceOnUse" x1="150" y1="90" x2="620" y2="350"><stop offset="0" stop-color="#00d0ff"/><stop offset="0.2" stop-color="#0a9bff"/><stop offset="0.45" stop-color="#3f74ff"/><stop offset="0.68" stop-color="#6a4dff"/><stop offset="0.86" stop-color="#9333ff"/><stop offset="1" stop-color="#d42cff"/></linearGradient>
+    <linearGradient id="fx-blue" gradientUnits="userSpaceOnUse" x1="255" y1="185" x2="180" y2="421"><stop offset="0" stop-color="#0120a8"/><stop offset="0.4" stop-color="#0047e6"/><stop offset="0.75" stop-color="#0a6bff"/><stop offset="1" stop-color="#19a0ff"/></linearGradient>
+    <linearGradient id="fx-violet" gradientUnits="userSpaceOnUse" x1="594" y1="20" x2="510" y2="256"><stop offset="0" stop-color="#cf7bff"/><stop offset="0.3" stop-color="#9a55ff"/><stop offset="0.62" stop-color="#6c39f0"/><stop offset="1" stop-color="#3413b8"/></linearGradient>
+    <linearGradient id="fx-sheen" gradientUnits="userSpaceOnUse" x1="168" y1="0" x2="599" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0.34"/><stop offset="0.3" stop-color="#fff" stop-opacity="0.2"/><stop offset="0.55" stop-color="#fff" stop-opacity="0.3"/><stop offset="1" stop-color="#fff" stop-opacity="0.05"/></linearGradient>
+    <linearGradient id="fx-shade" gradientUnits="userSpaceOnUse" x1="168" y1="0" x2="599" y2="0"><stop offset="0" stop-color="#0626c9" stop-opacity="0"/><stop offset="0.35" stop-color="#0b1fc0" stop-opacity="0.3"/><stop offset="0.7" stop-color="#3208b0" stop-opacity="0.34"/><stop offset="1" stop-color="#5a00b8" stop-opacity="0.12"/></linearGradient>
+    <linearGradient id="fx-rim" gradientUnits="userSpaceOnUse" x1="168" y1="0" x2="599" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0.75"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.9"/><stop offset="0.75" stop-color="#fff" stop-opacity="0.6"/><stop offset="0.91" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="fx-gloss-blue" gradientUnits="userSpaceOnUse" x1="168" y1="0" x2="279" y2="0"><stop offset="0.3" stop-color="#fff" stop-opacity="0"/><stop offset="0.6" stop-color="#fff" stop-opacity="0.05"/><stop offset="0.82" stop-color="#fff" stop-opacity="0.15"/><stop offset="1" stop-color="#fff" stop-opacity="0.3"/></linearGradient>
+    <linearGradient id="fx-gloss-violet" gradientUnits="userSpaceOnUse" x1="488" y1="0" x2="599" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0.34"/><stop offset="0.18" stop-color="#fff" stop-opacity="0.17"/><stop offset="0.4" stop-color="#fff" stop-opacity="0.06"/><stop offset="0.7" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <filter id="fx-b3" filterUnits="userSpaceOnUse" x="60" y="-60" width="640" height="600" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="fx-b8" filterUnits="userSpaceOnUse" x="60" y="-60" width="640" height="600" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="8"/></filter>
+    <clipPath id="clip-ribbon"><path d="M168.44 18.18L172.53 18.18C231.77 18.18 275.18 35.77 315.5 75.68L476.5 235.01C502.1 260.35 532.4 275.23 568 275.23L599.01 250L599.01 421.98L593.75 421.98C532.89 421.98 490.66 402.8 452.14 364.9L297.6 212.83C273.02 188.65 245.82 177.11 212 177.11L168.44 200Z"/></clipPath>
+    <clipPath id="clip-blue"><path d="M168.44 190.35L171.6 187.87C181.47 180.15 194.22 176.37 207.99 176.37L215.1 176.37C246.41 176.37 279 206.67 279 243.7L279 335.72C279 380.06 234.6 421.98 173.77 421.98L168.44 421.98Z"/></clipPath>
+    <clipPath id="clip-violet"><path d="M599.01 264.51L596.99 266.23C590.31 271.94 579 275.37 569.02 275.37L568.08 275.37C544.12 275.37 488.19 248.47 488.19 192.86L488.19 109.27C488.19 48.14 546.96 18.18 594.46 18.18L599.01 18.18Z"/></clipPath>
+  </defs>
+  <g id="mark">
+    <g id="mark-ribbon" clip-path="url(#clip-ribbon)">
+      <path fill="url(#fx-ribbon)" d="M168.44 18.18L172.53 18.18C231.77 18.18 275.18 35.77 315.5 75.68L476.5 235.01C502.1 260.35 532.4 275.23 568 275.23L599.01 250L599.01 421.98L593.75 421.98C532.89 421.98 490.66 402.8 452.14 364.9L297.6 212.83C273.02 188.65 245.82 177.11 212 177.11L168.44 200Z"/>
+      <path fill="url(#fx-shade)" filter="url(#fx-b8)" d="M168.44 126.25 L199.37 126.25 C241.32 126.25 273.71 139.73 303.33 168.94 L459.94 323.34 C494.32 357.22 532.73 375.02 585.51 375.02 L599.01 375.02 L599.01 436.66 L596.32 436.66 C532.94 436.66 489.52 417.04 449.7 377.89 L295.81 226.54 C272.8 203.94 247.22 193 215.95 193 L168.44 193 Z"/>
+      <path fill="url(#fx-sheen)" filter="url(#fx-b3)" d="M168.44 27.72 L174.9 27.72 C232.61 27.72 275.05 44.94 314.43 83.91 L475.04 242.8 C501.41 268.9 532.43 284.04 569.54 284.04 L599.01 284.04 L599.01 328.06 L577.27 328.06 C532.58 328.06 497.98 311.63 467.73 281.77 L309.06 125.05 C274.4 90.81 236.83 75.39 186.74 75.39 L168.44 75.39 Z"/>
+      <path fill="none" stroke="url(#fx-rim)" stroke-width="3.6" d="M168.44 18.18 L172.53 18.18 C231.77 18.18 275.18 35.77 315.5 75.68 L476.5 235.01 C502.1 260.35 532.4 275.23 568 275.23 L599.01 275.23"/>
+    </g>
+    <g id="mark-blue" clip-path="url(#clip-blue)">
+      <path fill="url(#fx-blue)" d="M168.44 190.35L171.6 187.87C181.47 180.15 194.22 176.37 207.99 176.37L215.1 176.37C246.41 176.37 279 206.67 279 243.7L279 335.72C279 380.06 234.6 421.98 173.77 421.98L168.44 421.98Z"/>
+      <path fill="url(#fx-gloss-blue)" d="M168.44 190.35L171.6 187.87C181.47 180.15 194.22 176.37 207.99 176.37L215.1 176.37C246.41 176.37 279 206.67 279 243.7L279 335.72C279 380.06 234.6 421.98 173.77 421.98L168.44 421.98Z"/>
+      <path fill="none" stroke="#04004f" stroke-opacity=".6" stroke-width="20" filter="url(#fx-b8)" d="M168.44 177.11 L212 177.11 C245.82 177.11 273.02 188.65 297.6 212.83 L452.14 364.9 C490.66 402.8 532.89 421.98 593.75 421.98 L599.01 421.98"/>
+      <path fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="2.4" d="M168.44 190.35L171.6 187.87C181.47 180.15 194.22 176.37 207.99 176.37L215.1 176.37C246.41 176.37 279 206.67 279 243.7L279 335.72C279 380.06 234.6 421.98 173.77 421.98L168.44 421.98Z"/>
+    </g>
+    <g id="mark-violet" clip-path="url(#clip-violet)">
+      <path fill="url(#fx-violet)" d="M599.01 264.51L596.99 266.23C590.31 271.94 579 275.37 569.02 275.37L568.08 275.37C544.12 275.37 488.19 248.47 488.19 192.86L488.19 109.27C488.19 48.14 546.96 18.18 594.46 18.18L599.01 18.18Z"/>
+      <path fill="url(#fx-gloss-violet)" d="M599.01 264.51L596.99 266.23C590.31 271.94 579 275.37 569.02 275.37L568.08 275.37C544.12 275.37 488.19 248.47 488.19 192.86L488.19 109.27C488.19 48.14 546.96 18.18 594.46 18.18L599.01 18.18Z"/>
+      <path fill="none" stroke="#04004f" stroke-opacity=".6" stroke-width="20" filter="url(#fx-b8)" d="M168.44 18.18 L172.53 18.18 C231.77 18.18 275.18 35.77 315.5 75.68 L476.5 235.01 C502.1 260.35 532.4 275.23 568 275.23 L599.01 275.23"/>
+      <path fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="2.4" d="M599.01 264.51L596.99 266.23C590.31 271.94 579 275.37 569.02 275.37L568.08 275.37C544.12 275.37 488.19 248.47 488.19 192.86L488.19 109.27C488.19 48.14 546.96 18.18 594.46 18.18L599.01 18.18Z"/>
+    </g>
+  </g>
+</svg>
