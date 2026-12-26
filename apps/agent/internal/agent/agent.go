@@ -89,6 +89,7 @@ var handlers = map[string]handler{
 	"stack.list":     {"viewer", stack.List},
 	"stack.versions": {"viewer", stack.Versions},
 	"stack.job":      {"viewer", stack.Job},
+	"stack.check":    {"operator", stack.Check},
 	"stack.service":  {"operator", stack.Service},
 	"stack.install":  {"admin", stack.Install},
 	"stack.upgrade":  {"admin", stack.Upgrade},

@@ -87,6 +87,12 @@ func TestNodeReal(t *testing.T) {
 		}
 	}
 
+	f.ok(t, "operator", "stack.check", object{})
+	f.waitCheck(t)
+	if got := f.stack(t, "node@"+a); got["update"] != latest || got["support"] == nil {
+		t.Errorf("the update to %s should be reported: %v", latest, got)
+	}
+
 	// un'app già avviata sopravvive all'aggiornamento, che conserva i pacchetti
 	app := exec.Command("/nyra/server/node/"+a+"/current/bin/node", "-e", "setInterval(() => {}, 1000)")
 	if err := app.Start(); err != nil {

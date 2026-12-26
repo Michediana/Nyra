@@ -191,6 +191,12 @@ const StackListOperation = z.object({
   payload: z.object({}),
 });
 
+/** Avvia subito la ricerca di aggiornamenti: l'esito arriva da stack.list. */
+const StackCheckOperation = z.object({
+  type: z.literal("stack.check"),
+  payload: z.object({}),
+});
+
 /** Versioni installabili su questo sistema, lette dagli indici ufficiali. */
 const StackVersionsOperation = z.object({
   type: z.literal("stack.versions"),
@@ -447,6 +453,7 @@ export const Operation = z.discriminatedUnion("type", [
   StackRemoveOperation,
   StackServiceOperation,
   StackJobOperation,
+  StackCheckOperation,
   DbInstancesOperation,
   DockerInfoOperation,
   DockerContainerListOperation,

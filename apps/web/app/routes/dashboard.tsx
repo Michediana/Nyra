@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, Outlet, redirect, useLocation } from "react-router";
 import { AppSidebar } from "~/components/app-sidebar";
 import {
@@ -10,7 +11,8 @@ import {
 } from "~/components/ui/breadcrumb";
 import { Separator } from "~/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
-import { getCurrentUser } from "~/lib/api";
+import { apiFetch, getCurrentUser } from "~/lib/api";
+import { stackNotices, type DashboardContext, type Stack } from "~/lib/stack";
 import type { Route } from "./+types/dashboard";
 
 const pageTitles: Record<string, string> = {
@@ -34,14 +36,32 @@ export async function clientLoader() {
   return { user };
 }
 
+const STACK_REFRESH_MS = 10 * 60_000;
+
 export default function DashboardLayout({ loaderData }: Route.ComponentProps) {
   const { user } = loaderData;
   const location = useLocation();
   const pageTitle = pageTitles[location.pathname] ?? "Dashboard";
 
+  // Non nel loader: la dashboard lo ripete ogni secondo per le metriche.
+  const [stack, setStack] = useState<Stack | null>(null);
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const response = await apiFetch("/api/stack");
+        if (response.ok) setStack((await response.json()) as Stack);
+      } catch {
+        // si riprova al prossimo giro; l'App Store mostra l'errore
+      }
+    };
+    void load();
+    const interval = setInterval(load, STACK_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, []);
+
   return (
     <SidebarProvider>
-      <AppSidebar user={user} />
+      <AppSidebar user={user} notices={stackNotices(stack).length} />
       <SidebarInset>
         <header className="flex h-16 shrink-0 items-center gap-2 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
           <div className="flex items-center gap-2 px-4">
@@ -66,7 +86,7 @@ export default function DashboardLayout({ loaderData }: Route.ComponentProps) {
           </div>
         </header>
         <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
-          <Outlet />
+          <Outlet context={{ stack, setStack } satisfies DashboardContext} />
         </div>
       </SidebarInset>
     </SidebarProvider>

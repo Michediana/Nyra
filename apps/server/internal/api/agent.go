@@ -44,6 +44,7 @@ var agentRoutes = map[string]agentRoute{
 	"GET /api/stack":             {role: "viewer", operation: "stack.list", result: true},
 	"GET /api/stack/versions":    {role: "viewer", operation: "stack.versions", fields: []string{"app"}, result: true},
 	"GET /api/stack/job/{jobId}": {role: "viewer", operation: "stack.job", fields: []string{"jobId"}, result: true},
+	"POST /api/stack/check":      {role: "operator", operation: "stack.check"},
 	"POST /api/stack/service":    {role: "operator", operation: "stack.service", fields: []string{"app", "series", "action"}},
 	"POST /api/stack/install":    {role: "admin", operation: "stack.install", fields: []string{"app", "version"}, result: true},
 	"POST /api/stack/upgrade":    {role: "admin", operation: "stack.upgrade", fields: []string{"app", "version"}, result: true},

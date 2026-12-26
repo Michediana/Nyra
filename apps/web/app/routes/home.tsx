@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useRevalidator } from "react-router";
+import { Link, useRevalidator } from "react-router";
 import {
   ActivityIcon,
   CpuIcon,
@@ -7,6 +7,7 @@ import {
   GaugeIcon,
   HardDriveIcon,
   MemoryStickIcon,
+  RefreshCwIcon,
   ServerIcon,
 } from "lucide-react";
 import { ProcessesDialog } from "~/components/processes-dialog";
@@ -20,6 +21,7 @@ import {
 } from "~/components/ui/card";
 import { apiFetch } from "~/lib/api";
 import { formatBytes, formatPercent } from "~/lib/format";
+import { stackNotices, supportNotice, useDashboardContext } from "~/lib/stack";
 import { cn } from "~/lib/utils";
 import type { Route } from "./+types/home";
 
@@ -116,6 +118,7 @@ const CARD_BUTTON = "cursor-pointer outline-none after:absolute after:inset-0";
 
 export default function Home({ loaderData }: Route.ComponentProps) {
   const { serverOnline, metrics } = loaderData;
+  const notices = stackNotices(useDashboardContext().stack);
   const revalidator = useRevalidator();
   const [processSort, setProcessSort] = useState<"cpuPercent" | "memoryBytes" | null>(null);
 
@@ -131,6 +134,39 @@ export default function Home({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="flex flex-1 flex-col gap-6">
+      {notices.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <RefreshCwIcon className="size-4" />
+              <Link to="/apps" className="hover:underline">
+                App da controllare
+              </Link>
+              <Badge className="ml-auto">{notices.length}</Badge>
+            </CardTitle>
+            <CardDescription>Si aggiornano dall&apos;App Store</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-1 text-sm">
+              {notices.map((instance) => (
+                <li key={instance.id}>
+                  <span className="font-medium">{instance.name}</span>{" "}
+                  <span className="text-muted-foreground">
+                    {[
+                      instance.update
+                        ? `${instance.version} → ${instance.update}`
+                        : instance.version,
+                      supportNotice(instance),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
       <section className="flex flex-col gap-4">
         <div className="flex items-baseline gap-2">
           <h2 className="font-heading text-sm font-medium">Stato del server</h2>

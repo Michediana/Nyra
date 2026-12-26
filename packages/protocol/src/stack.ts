@@ -59,6 +59,11 @@ export const StackInstance = z.object({
   installed: z.boolean(),
   /** null quando l'app non è installata o non è un servizio (Node.js). */
   serviceState: ServiceState.nullable(),
+  /** Versione a cui si può aggiornare, null se non risulta. */
+  update: StackVersionId.nullable(),
+  /** Supporto della serie e sua fine (YYYY-MM-DD), null se ignoti. */
+  support: StackSupport.nullable(),
+  supportEndsAt: z.string().nullable(),
 });
 export type StackInstance = z.infer<typeof StackInstance>;
 
@@ -67,6 +72,11 @@ export const StackListResult = z.object({
   message: z.string().nullable(),
   apps: z.array(StackApp),
   instances: z.array(StackInstance),
+  /** Ultima ricerca di aggiornamenti riuscita per tutte le app installate. */
+  checkedAt: z.string().nullable(),
+  checking: z.boolean(),
+  /** Nomi delle app di cui l'ultima lettura delle versioni è fallita. */
+  checkFailed: z.array(z.string()),
 });
 export type StackListResult = z.infer<typeof StackListResult>;
 

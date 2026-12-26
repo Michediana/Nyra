@@ -39,6 +39,11 @@ export function JobLogDialog({
   const [job, setJob] = useState<JobLike | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
   const settledRef = useRef(false);
+  const onSettledRef = useRef(onSettled);
+  useEffect(() => {
+    onSettledRef.current = onSettled;
+  }, [onSettled]);
+  const settled = job !== null && job.state !== "running";
 
   // nuovo job: riparti da zero
   useEffect(() => {
@@ -46,9 +51,10 @@ export function JobLogDialog({
     settledRef.current = false;
   }, [jobId]);
 
+  // non dipende da job né da onSettled: a ogni risposta si ripartirebbe subito,
+  // senza aspettare l'intervallo
   useEffect(() => {
-    if (!open || !jobId) return;
-    if (job && job.state !== "running") return;
+    if (!open || !jobId || settled) return;
 
     let cancelled = false;
     const poll = async () => {
@@ -60,7 +66,7 @@ export function JobLogDialog({
         setJob(next);
         if (next.state !== "running" && !settledRef.current) {
           settledRef.current = true;
-          onSettled?.();
+          onSettledRef.current?.();
         }
       } catch {
         // errore transitorio di rete: si ritenta al prossimo giro
@@ -72,7 +78,7 @@ export function JobLogDialog({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [open, jobId, job, pollPath, onSettled]);
+  }, [open, jobId, settled, pollPath]);
 
   // il log cresce: tieni la vista ancorata in fondo
   useEffect(() => {

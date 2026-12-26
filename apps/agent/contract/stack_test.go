@@ -2,11 +2,26 @@ package contract
 
 import (
 	"testing"
+	"time"
 )
 
 func (f filesystem) stack(t *testing.T, id string) object {
 	t.Helper()
 	return find(f.ok(t, "viewer", "stack.list", object{}), "instances", "id", id)
+}
+
+// waitCheck aspetta la ricerca di aggiornamenti e restituisce stack.list.
+func (f filesystem) waitCheck(t *testing.T) object {
+	t.Helper()
+	for range 1200 {
+		list := f.ok(t, "viewer", "stack.list", object{}).(object)
+		if list["checking"] == false && list["checkedAt"] != nil {
+			return list
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("the update check never ended")
+	return nil
 }
 
 // succeed avvia un'operazione e ne aspetta la fine.
@@ -22,6 +37,17 @@ func TestStackSimulated(t *testing.T) {
 	t.Parallel()
 	f := filesystem{start(t, "NYRA_PKG_SIMULATE=1"), ""}
 	f.root = "\x00" // nessun percorso reale da nascondere negli errori
+
+	// il controllo degli aggiornamenti parte da solo
+	f.waitCheck(t)
+	if got := f.stack(t, "mariadb@10.11"); got["update"] != "10.11.20" || got["support"] != "lts" || got["supportEndsAt"] != "2028-02-16" {
+		t.Errorf("the update should be reported: %v", got)
+	}
+	f.fails(t, "viewer", "stack.check", object{}, "requires the operator role")
+	f.ok(t, "operator", "stack.check", object{})
+	if got := f.waitCheck(t); len(got["checkFailed"].([]any)) != 0 {
+		t.Errorf("the check should succeed: %v", got)
+	}
 
 	versions := f.ok(t, "viewer", "stack.versions", object{"app": "mariadb"}).(object)["versions"].([]any)
 	if first := versions[0].(object); first["version"] != "13.2.1" || first["prerelease"] != true {
@@ -54,13 +80,13 @@ func TestStackSimulated(t *testing.T) {
 		t.Errorf("the service should be stopped: %v", got)
 	}
 	f.succeed(t, "stack.upgrade", mariadb(object{"version": "10.11.20"}))
-	if got := f.stack(t, "mariadb@10.11"); got["version"] != "10.11.20" {
+	if got := f.stack(t, "mariadb@10.11"); got["version"] != "10.11.20" || got["update"] != nil {
 		t.Errorf("unexpected version: %v", got)
 	}
 
 	// i dati conservati non si possono riusare con una versione più vecchia
 	f.succeed(t, "stack.remove", mariadb(object{"series": "11.4"}))
-	if got := f.stack(t, "mariadb@11.4"); got["installed"] != false || got["serviceState"] != nil {
+	if got := f.stack(t, "mariadb@11.4"); got["installed"] != false || got["serviceState"] != nil || got["update"] != nil || got["support"] != nil {
 		t.Errorf("only the data should remain: %v", got)
 	}
 	f.fails(t, "admin", "stack.remove", mariadb(object{"series": "11.4"}), "non è installato")
@@ -116,6 +142,9 @@ func TestStackSimulated(t *testing.T) {
 		return extra
 	}
 	f.succeed(t, "stack.install", nginx(object{"version": "1.28.3"}))
+	if got := f.stack(t, "nginx"); got["update"] != "1.30.9" || got["support"] != "eol" {
+		t.Errorf("the next stable series should be offered: %v", got)
+	}
 	f.fails(t, "admin", "stack.install", nginx(object{"version": "1.30.9"}), "già installato")
 	f.succeed(t, "stack.upgrade", nginx(object{"version": "1.30.9"}))
 	if got := f.stack(t, "nginx"); got["version"] != "1.30.9" || got["series"] != "1.30" || got["port"] != 80.0 {

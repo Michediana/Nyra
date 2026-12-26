@@ -90,8 +90,13 @@ const navMain = [
 
 export function AppSidebar({
   user,
+  notices,
   ...props
-}: React.ComponentProps<typeof Sidebar> & { user: CurrentUser }) {
+}: React.ComponentProps<typeof Sidebar> & {
+  user: CurrentUser;
+  /** app da aggiornare o con il supporto finito o in scadenza */
+  notices: number;
+}) {
   return (
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
@@ -112,7 +117,7 @@ export function AppSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={navMain} />
+        <NavMain items={navMain} badges={{ "/apps": notices }} />
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={user} />

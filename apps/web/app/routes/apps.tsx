@@ -8,7 +8,7 @@ import {
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { StackAppCard, type StackApp, type StackInstance } from "~/components/stack-app-card";
+import { StackAppCard } from "~/components/stack-app-card";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +45,7 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { apiFetch } from "~/lib/api";
+import { useDashboardContext, type Stack, type StackApp } from "~/lib/stack";
 import { cn } from "~/lib/utils";
 import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/apps";
@@ -129,20 +130,21 @@ const ACTION_TITLES: Record<PkgAction, string> = {
   remove: "Rimozione",
 };
 
-type Stack = {
-  supported: boolean;
-  message: string | null;
-  apps: StackApp[];
-  instances: StackInstance[];
-};
-
 /** Le app installate sotto /nyra. Se non sono disponibili resta il catalogo. */
 async function loadStack(): Promise<{ stack: Stack; stackError: string | null }> {
   const response = await apiFetch("/api/stack");
   if (response.ok) return { stack: (await response.json()) as Stack, stackError: null };
   const body = (await response.json().catch(() => null)) as { error?: string } | null;
   return {
-    stack: { supported: false, message: null, apps: [], instances: [] },
+    stack: {
+      supported: false,
+      message: null,
+      apps: [],
+      instances: [],
+      checkedAt: null,
+      checking: false,
+      checkFailed: [],
+    },
     stackError: body?.error ?? `impossibile leggere le app di Nyra (HTTP ${response.status})`,
   };
 }
@@ -228,8 +230,87 @@ function InstalledBadges({ entry, status }: { entry: CatalogEntry; status: AppSt
   );
 }
 
+/** Quando Nyra ha cercato aggiornamenti e cosa ha trovato. */
+function UpdateCheck({ stack, canCheck }: { stack: Stack; canCheck: boolean }) {
+  const revalidator = useRevalidator();
+  const [error, setError] = useState<string | null>(null);
+  const updates = stack.instances.filter((instance) => instance.update !== null).length;
+
+  // il controllo continua sul server: si rilegge finché non è finito
+  useEffect(() => {
+    if (!stack.checking) return;
+    const interval = setInterval(() => {
+      if (revalidator.state === "idle") void revalidator.revalidate();
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [stack.checking, revalidator]);
+
+  const check = async () => {
+    setError(null);
+    try {
+      const response = await apiFetch("/api/stack/check", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        setError(body?.error ?? `controllo fallito (HTTP ${response.status})`);
+        return;
+      }
+      await revalidator.revalidate();
+    } catch {
+      setError("server non raggiungibile");
+    }
+  };
+
+  const failed = stack.checking ? [] : stack.checkFailed;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm">
+      <div className="flex flex-col gap-0.5">
+        <span className="font-medium">
+          {updates > 0
+            ? updates === 1
+              ? "1 aggiornamento disponibile"
+              : `${updates} aggiornamenti disponibili`
+            : stack.checkedAt && failed.length === 0
+              ? "Le app installate sono aggiornate"
+              : "Aggiornamenti da verificare"}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {stack.checking
+            ? "Controllo in corso…"
+            : stack.checkedAt
+              ? `Ultimo controllo: ${new Date(stack.checkedAt).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}`
+              : "Controllo non ancora completato"}
+        </span>
+        {failed.length > 0 ? (
+          <span className="text-xs text-destructive">
+            Impossibile leggere le versioni di {failed.join(", ")}
+          </span>
+        ) : null}
+        {error ? <span className="text-xs text-destructive">{error}</span> : null}
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!canCheck || stack.checking}
+        onClick={() => void check()}
+      >
+        <RefreshCwIcon data-icon="inline-start" />
+        Controlla ora
+      </Button>
+    </div>
+  );
+}
+
 export default function Apps({ loaderData }: Route.ComponentProps) {
   const { catalog, apps, supported, platformMessage, stack, stackError, error } = loaderData;
+
+  const { setStack } = useDashboardContext();
+  useEffect(() => {
+    if (!stackError) setStack(stack);
+  }, [stack, stackError, setStack]);
 
   const dashboardData = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard");
   const role = dashboardData?.user.role;
@@ -260,10 +341,17 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
     }
   }, [applyFetcher.state, applyFetcher.data]);
 
+  const jobSettled = job !== null && job.state !== "running";
+  const revalidateRef = useRef(revalidator.revalidate);
+  useEffect(() => {
+    revalidateRef.current = revalidator.revalidate;
+  }, [revalidator]);
+
+  // non dipende da job né da revalidator: a ogni risposta si ripartirebbe
+  // subito, senza aspettare l'intervallo
   useEffect(() => {
     const jobId = seenJobIdRef.current;
-    if (!jobDialogOpen || !jobId) return;
-    if (job && job.state !== "running") return;
+    if (!jobDialogOpen || !jobId || jobSettled) return;
 
     let cancelled = false;
     const poll = async () => {
@@ -275,7 +363,7 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
         setJob(next);
         if (next.state !== "running") {
           // stato dei pacchetti cambiato: ricarica le card
-          revalidator.revalidate();
+          void revalidateRef.current();
         }
       } catch {
         // errore transitorio di rete: si ritenta al prossimo giro
@@ -287,7 +375,7 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [jobDialogOpen, job, revalidator]);
+  }, [jobDialogOpen, jobSettled]);
 
   // il log del job cresce: tieni la vista ancorata in fondo
   useEffect(() => {
@@ -326,6 +414,10 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
         <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {bannerError}
         </div>
+      ) : null}
+
+      {stack.instances.some((instance) => instance.installed) ? (
+        <UpdateCheck stack={stack} canCheck={canRestart} />
       ) : null}
 
       {!supported && !error ? (

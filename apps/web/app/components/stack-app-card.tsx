@@ -40,40 +40,23 @@ import {
 } from "~/components/ui/dialog";
 import { Label } from "~/components/ui/label";
 import { apiFetch } from "~/lib/api";
+import {
+  formatDate,
+  supportNotice,
+  type StackApp,
+  type StackInstance,
+  type StackSupport,
+} from "~/lib/stack";
 import { cn } from "~/lib/utils";
-
-// Tipi speculari a @nyra/protocol (stack.ts), come nelle altre pagine.
-export type StackApp = {
-  id: string;
-  name: string;
-  description: string;
-  category: "webserver" | "php" | "runtime" | "database";
-  /** una sola versione installata alla volta */
-  single: boolean;
-};
-
-export type StackInstance = {
-  id: string;
-  app: string;
-  name: string;
-  series: string;
-  version: string;
-  port: number;
-  installed: boolean;
-  serviceState: "active" | "inactive" | "failed" | "unknown" | null;
-};
 
 type StackVersion = {
   version: string;
   series: string;
-  support: "lts" | "stable" | "rolling" | "eol";
+  support: StackSupport;
   supportEndsAt: string | null;
   releasedAt: string | null;
   prerelease: boolean;
 };
-
-const formatDate = (date: string) =>
-  new Date(`${date}T00:00:00`).toLocaleDateString("it-IT", { dateStyle: "medium" });
 
 function compareVersions(a: string, b: string): number {
   const left = a.split(".").map(Number);
@@ -181,7 +164,6 @@ export function StackAppCard({
     }
   }, [app.id]);
 
-  // servono subito anche per segnalare gli aggiornamenti
   useEffect(() => {
     void loadVersions();
   }, [loadVersions]);
@@ -218,16 +200,6 @@ export function StackAppCard({
 
   const refresh = useCallback(() => void revalidator.revalidate(), [revalidator]);
 
-  const updateFor = (instance: StackInstance) => {
-    const newer = versions?.filter(
-      (item) => !item.prerelease && compareVersions(item.version, instance.version) > 0,
-    );
-    // con una sola versione si passa anche alla serie successiva, se è stabile
-    return (
-      (app.single ? newer?.find((item) => item.support === "stable") : undefined) ??
-      newer?.find((item) => item.series === instance.series)
-    );
-  };
   const instanceOf = (series: string) =>
     instances.find((item) => app.single || item.series === series);
   /** Motivo per cui una versione non si può installare, null se si può. */
@@ -269,7 +241,8 @@ export function StackAppCard({
           </Badge>
         ) : (
           instances.map((instance) => {
-            const update = instance.installed ? updateFor(instance) : undefined;
+            const { update } = instance;
+            const notice = supportNotice(instance);
             const running = instance.serviceState === "active";
             return (
               <div key={instance.id} className="flex flex-col gap-1.5">
@@ -280,9 +253,21 @@ export function StackAppCard({
                 </div>
                 {instance.installed ? (
                   <p className="text-xs text-muted-foreground">
-                    {[reachability(instance), update ? `nuova versione: ${update.version}` : null]
+                    {[reachability(instance), update ? `nuova versione: ${update}` : null]
                       .filter(Boolean)
                       .join(" · ")}
+                  </p>
+                ) : null}
+                {notice ? (
+                  <p
+                    className={cn(
+                      "text-xs",
+                      instance.support === "eol"
+                        ? "text-destructive"
+                        : "text-amber-700 dark:text-amber-400",
+                    )}
+                  >
+                    Serie {instance.series}: {notice}
                   </p>
                 ) : null}
                 <div className="flex flex-wrap gap-2">
@@ -293,8 +278,8 @@ export function StackAppCard({
                       onClick={() =>
                         send(
                           "upgrade",
-                          { version: update.version },
-                          `Aggiornamento — ${app.name} ${update.version}`,
+                          { version: update },
+                          `Aggiornamento — ${app.name} ${update}`,
                         )
                       }
                     >

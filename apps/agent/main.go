@@ -8,6 +8,7 @@ import (
 	"nyra/agent/internal/agent"
 	"nyra/agent/internal/audit"
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
 	"nyra/agent/internal/transport"
 )
@@ -29,5 +30,6 @@ func main() {
 		log.Fatalf("cannot listen on %s: %v", path, err)
 	}
 	log.Printf("listening on %s (platform: %s)", path, system.Platform)
+	go stack.WatchUpdates()
 	log.Fatal(agent.New(validator, auditLog).Serve(listener))
 }

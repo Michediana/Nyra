@@ -446,6 +446,23 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "stack.check"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "db.instances"
             },
             "payload": {

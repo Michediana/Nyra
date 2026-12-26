@@ -85,6 +85,8 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`in
 - Firma e hash li verifica apt, con una configurazione separata e la sola chiave del produttore, inclusa nell'agent (`internal/stack/keys`). I pacchetti di MySQL sono file singoli con la firma accanto: li verifica `gpgv`, con la stessa regola. Così anche l'elenco degli SHA-256 di Node.js, che è un archivio e non un `.deb`.
 - Gli script dei pacchetti non vengono eseguiti e i permessi setuid vengono tolti.
 - `apt upgrade` **non aggiorna** queste app: vanno aggiornate dal pannello.
+- L'agent cerca le versioni nuove delle app installate all'avvio e ogni 12 ore (dopo un errore, ogni 15 minuti) e non aggiorna mai da solo. `stack.list` risponde con l'ultimo esito, senza usare la rete; `stack.check` avvia subito un controllo. L'esito resta in memoria, non su disco.
+- Si propone solo la versione più recente della stessa serie; per i web server anche la serie stabile successiva. Il pannello avvisa anche quando una serie è fuori supporto o lo sarà entro 90 giorni.
 - Se un aggiornamento fallisce si torna alla versione precedente. Non viene fatto un backup dei dati.
 - La rimozione conserva i dati, salvo richiesta esplicita. Con i dati conservati non si può installare una versione più vecchia.
 - MariaDB ascolta solo su `127.0.0.1`; l'utente `root` entra solo dal socket e solo come root di sistema.

@@ -9,6 +9,7 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -18,7 +19,10 @@ import {
 
 export function NavMain({
   items,
+  badges = {},
 }: {
+  /** Numero di avvisi per url; con 0 non si vede niente. */
+  badges?: Record<string, number>;
   items: {
     title: string;
     url: string;
@@ -73,6 +77,12 @@ export function NavMain({
                   <span>{item.title}</span>
                 </Link>
               </SidebarMenuButton>
+              {badges[item.url] ? (
+                <SidebarMenuBadge>
+                  {badges[item.url]}
+                  <span className="sr-only"> avvisi</span>
+                </SidebarMenuBadge>
+              ) : null}
             </SidebarMenuItem>
           ),
         )}

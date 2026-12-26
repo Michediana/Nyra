@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nyra/agent/internal/jobs"
@@ -51,10 +52,14 @@ type Instance struct {
 }
 
 type listResult struct {
-	Supported bool       `json:"supported"`
-	Message   *string    `json:"message"`
-	Apps      []*recipe  `json:"apps"`
-	Instances []Instance `json:"instances"`
+	Supported bool      `json:"supported"`
+	Message   *string   `json:"message"`
+	Apps      []*recipe `json:"apps"`
+	Instances []listed  `json:"instances"`
+	// CheckedAt, Checking e CheckFailed riguardano la ricerca di aggiornamenti
+	CheckedAt   *string  `json:"checkedAt"`
+	Checking    bool     `json:"checking"`
+	CheckFailed []string `json:"checkFailed"`
 }
 
 // plan è un'operazione pronta da eseguire.
@@ -97,13 +102,14 @@ func List(*protocol.Request) (any, error) {
 	b, unsupported := current()
 	if unsupported != nil {
 		message := unsupported.Error()
-		return listResult{Message: &message, Apps: []*recipe{}, Instances: []Instance{}}, nil
+		return listResult{Message: &message, Apps: []*recipe{}, Instances: []listed{}, CheckFailed: []string{}}, nil
 	}
 	instances, err := b.instances()
 	if err != nil {
 		return nil, err
 	}
-	result := listResult{Supported: true, Apps: recipes, Instances: instances}
+	result := listResult{Supported: true, Apps: recipes, Instances: describe(instances), Checking: checking.Load()}
+	result.CheckedAt, result.CheckFailed = checkState(instances)
 	if message := b.message(); message != "" {
 		result.Message = &message
 	}
@@ -122,10 +128,17 @@ func Instances() ([]Instance, error) {
 
 const versionsTTL = time.Hour
 
-type cachedVersions struct {
-	mu   sync.Mutex // chi arriva durante una lettura ne aspetta il risultato
+type knownVersions struct {
 	list []Version
 	at   time.Time
+}
+
+type cachedVersions struct {
+	mu sync.Mutex // chi arriva durante una lettura ne aspetta il risultato
+	// known è l'ultimo elenco letto, nil se non c'è. Si legge anche senza mu.
+	known atomic.Pointer[knownVersions]
+	// failed: l'ultima lettura è fallita
+	failed atomic.Bool
 }
 
 var cache = func() map[string]*cachedVersions {
@@ -137,23 +150,35 @@ var cache = func() map[string]*cachedVersions {
 }()
 
 func versionsOf(b backend, app *recipe) ([]Version, error) {
+	list, err := refresh(b, app, versionsTTL)
+	if err != nil && list != nil { // meglio un elenco vecchio che nessun elenco
+		log.Print(err)
+		return list, nil
+	}
+	return list, err
+}
+
+// refresh rilegge l'elenco se è più vecchio di maxAge. In caso di errore
+// restituisce anche quello che c'era, se c'era.
+func refresh(b backend, app *recipe, maxAge time.Duration) ([]Version, error) {
 	c := cache[app.ID]
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.list != nil && time.Since(c.at) < versionsTTL {
-		return c.list, nil
+	known := c.known.Load()
+	if known != nil && time.Since(known.at) < maxAge {
+		return known.list, nil
 	}
 	list, err := b.versions(app)
+	c.failed.Store(err != nil)
 	if err != nil {
-		// meglio un elenco vecchio che nessun elenco
-		if c.list != nil {
-			log.Printf("cannot refresh %s versions: %v", app.ID, err)
-			return c.list, nil
+		err = fmt.Errorf("impossibile leggere le versioni di %s: %w", app.Name, err)
+		if known != nil {
+			return known.list, err
 		}
-		return nil, fmt.Errorf("impossibile leggere le versioni di %s: %w", app.Name, err)
+		return nil, err
 	}
 	slices.SortFunc(list, func(a, b Version) int { return compare(b.Version, a.Version) })
-	c.list, c.at = list, time.Now()
+	c.known.Store(&knownVersions{list, time.Now()})
 	return list, nil
 }
 

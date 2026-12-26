@@ -256,6 +256,9 @@ func TestAgentRoutes(t *testing.T) {
 		p["id"] != "abc" || p["tail"] != 500.0 || len(p) != 2 {
 		t.Errorf("richiesta inattesa: %+v", last)
 	}
+	if c.expect(200, "POST", "/api/stack/check", `{}`)["ok"] != true || last.Operation.Type != "stack.check" {
+		t.Errorf("richiesta inattesa: %+v", last)
+	}
 	c.expect(200, "GET", "/api/sites/job/j1", "")
 	if last.Operation.Payload["jobId"] != "j1" {
 		t.Errorf("jobId non inoltrato: %+v", last)
