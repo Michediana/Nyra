@@ -1,6 +1,7 @@
 import { Form, redirect } from "react-router";
-import { NyraLogo } from "~/components/logo";
+import { BrandLines, NyraLogo } from "~/components/logo";
 import { Button } from "~/components/ui/button";
+import { Card, CardContent } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { apiFetch } from "~/lib/api";
@@ -36,28 +37,33 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
 
 export default function Setup({ actionData }: Route.ComponentProps) {
   return (
-    <main className="flex min-h-svh flex-col items-center justify-center gap-8 bg-brand-glow p-6">
+    <main className="relative isolate flex min-h-svh flex-col items-center justify-center gap-8 brand-glow p-6">
+      <BrandLines />
       <NyraLogo />
-      <Form method="post" className="flex w-full max-w-sm flex-col gap-4">
-        <h1 className="text-2xl font-semibold">Crea il primo account admin</h1>
-        {actionData?.error && <p className="text-sm text-destructive">{actionData.error}</p>}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="username">Username</Label>
-          <Input id="username" name="username" required minLength={3} autoComplete="username" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="password">Password</Label>
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            required
-            minLength={8}
-            autoComplete="new-password"
-          />
-        </div>
-        <Button type="submit">Crea admin</Button>
-      </Form>
+      <Card className="w-full max-w-sm">
+        <CardContent>
+          <Form method="post" className="flex flex-col gap-4">
+            <h1 className="text-2xl font-semibold">Crea il primo account admin</h1>
+            {actionData?.error && <p className="text-sm text-destructive">{actionData.error}</p>}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="username">Username</Label>
+              <Input id="username" name="username" required minLength={3} autoComplete="username" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+              />
+            </div>
+            <Button type="submit">Crea admin</Button>
+          </Form>
+        </CardContent>
+      </Card>
     </main>
   );
 }

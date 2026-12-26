@@ -39,6 +39,11 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
+    --shadow-card: var(--elevation-card);
+    --shadow-overlay: var(--elevation-overlay);
+    --shadow-glow: var(--elevation-glow);
+    --shadow-glow-lg: var(--elevation-glow-lg);
+    --inset-shadow-rim: inset 0 1px 0 var(--rim);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -51,7 +56,13 @@
 /*
  * Tema Nyra, ricavato da logo_flat.svg: neutri tinti del blu notte della
  * scritta, primario il blu della foglia sinistra, grafici lungo il nastro.
- * Il gradiente è la firma del logo: solo per dettagli, mai sotto al testo.
+ *
+ * Gli effetti riprendono quelli di logo.svg: ombre colorate (shadow-card,
+ * shadow-overlay, shadow-glow), filo di luce sul bordo alto (inset-shadow-rim,
+ * surface-rim) e sfumatura del nastro (primary-gradient, brand-gradient).
+ * Sotto al testo va solo primary-gradient, che ha il contrasto giusto.
+ * I nomi non iniziano con bg-: tailwind-merge li prenderebbe per colori e
+ * toglierebbe bg-card, bg-primary e simili.
  */
 :root {
     color-scheme: light;
@@ -91,6 +102,15 @@
     --brand-via: #5a5cfd;
     --brand-to: #872bfc;
     --brand-glow-strength: 14%;
+    --brand-ambient-strength: 7%;
+    --brand-line-strength: 55%;
+    --primary-to: oklch(0.52 0.26 285);
+    --rim: oklch(1 0 0 / 35%);
+    --surface-sheen: transparent;
+    --elevation-card: 0 1px 2px oklch(0.35 0.15 268 / 6%), 0 12px 28px -12px oklch(0.5 0.22 272 / 22%);
+    --elevation-overlay: 0 4px 12px -4px oklch(0.35 0.15 268 / 14%), 0 24px 56px -16px oklch(0.5 0.24 278 / 34%);
+    --elevation-glow: 0 4px 14px -4px oklch(0.53 0.25 274 / 55%);
+    --elevation-glow-lg: 0 6px 22px -4px oklch(0.53 0.26 280 / 70%);
 }
 
 .dark {
@@ -127,18 +147,57 @@
     --sidebar-border: oklch(0.8 0.08 268 / 14%);
     --sidebar-ring: oklch(0.62 0.19 268);
     --brand-glow-strength: 24%;
+    --brand-ambient-strength: 13%;
+    --brand-line-strength: 70%;
+    --primary-to: oklch(0.7 0.17 295);
+    --rim: oklch(1 0 0 / 30%);
+    --surface-sheen: oklch(0.8 0.1 268 / 6%);
+    --elevation-card: 0 1px 2px oklch(0.05 0.03 268 / 50%), 0 12px 32px -12px oklch(0.5 0.24 275 / 32%);
+    --elevation-overlay: 0 8px 20px -6px oklch(0.05 0.03 268 / 70%), 0 24px 64px -12px oklch(0.5 0.25 280 / 45%);
+    --elevation-glow: 0 2px 16px -3px oklch(0.65 0.2 274 / 55%);
+    --elevation-glow-lg: 0 4px 24px -3px oklch(0.67 0.21 280 / 75%);
 }
 
-@utility bg-brand-gradient {
+@utility brand-gradient {
     background-image: linear-gradient(to right, var(--brand-from), var(--brand-via), var(--brand-to));
 }
 
+@utility primary-gradient {
+    background-image: linear-gradient(100deg, var(--primary), var(--primary-to));
+}
+
+/* Superficie: un filo di luce colorata sul bordo alto e, al buio, un riflesso. */
+@utility surface-rim {
+    background-image:
+        linear-gradient(to right, transparent 4%, color-mix(in oklab, var(--brand-from) var(--brand-line-strength), transparent) 25%, color-mix(in oklab, var(--brand-to) var(--brand-line-strength), transparent) 75%, transparent 96%),
+        linear-gradient(to bottom, var(--surface-sheen), transparent);
+    background-size: 100% 1px, 100% 7rem;
+    background-repeat: no-repeat;
+}
+
+/* Voce di menu attiva: tinta del nastro e un segno luminoso a sinistra. */
+@utility nav-active {
+    background-image:
+        linear-gradient(to bottom, var(--brand-from), var(--brand-to)),
+        linear-gradient(to right, color-mix(in oklab, var(--brand-from) 16%, transparent), color-mix(in oklab, var(--brand-to) 14%, transparent));
+    background-size: 3px 55%, 100% 100%;
+    background-position: left center, left top;
+    background-repeat: no-repeat;
+}
+
 /* L'alone del logo, azzurro a sinistra e viola a destra, come sfondo di pagina. */
-@utility bg-brand-glow {
+@utility brand-glow {
     background-color: var(--background);
     background-image:
         radial-gradient(60rem 40rem at 15% 0%, color-mix(in oklab, var(--brand-from) var(--brand-glow-strength), transparent), transparent 70%),
         radial-gradient(60rem 40rem at 85% 100%, color-mix(in oklab, var(--brand-to) var(--brand-glow-strength), transparent), transparent 70%);
+}
+
+/* Lo stesso alone, appena accennato, dietro alle pagine del pannello. */
+@utility brand-ambient {
+    background-image:
+        radial-gradient(56rem 32rem at 10% 0%, color-mix(in oklab, var(--brand-from) var(--brand-ambient-strength), transparent), transparent 70%),
+        radial-gradient(56rem 36rem at 100% 100%, color-mix(in oklab, var(--brand-to) var(--brand-ambient-strength), transparent), transparent 70%);
 }
 
 @layer base {

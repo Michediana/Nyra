@@ -1,6 +1,6 @@
 import { redirect } from "react-router";
 import { LoginForm } from "~/components/login-form";
-import { NyraLogo } from "~/components/logo";
+import { BrandLines, NyraLogo } from "~/components/logo";
 import { apiFetch, getCurrentUser } from "~/lib/api";
 import type { Route } from "./+types/login";
 
@@ -43,7 +43,8 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
 
 export default function Login({ actionData }: Route.ComponentProps) {
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-brand-glow p-6 md:p-10">
+    <div className="relative isolate flex min-h-svh flex-col items-center justify-center gap-6 brand-glow p-6 md:p-10">
+      <BrandLines />
       <div className="flex w-full max-w-sm flex-col gap-6">
         <NyraLogo />
         <LoginForm error={actionData?.error} totpRequired={actionData?.totpRequired} />

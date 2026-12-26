@@ -88,7 +88,7 @@ function UsageMeter({
       aria-valuemax={100}
       aria-valuenow={Math.round(clamped)}
       className={cn(
-        "h-2 w-full overflow-hidden rounded-full",
+        "h-2 w-full rounded-full",
         severity === "danger" && "bg-red-600/20",
         severity === "warning" && "bg-amber-500/20",
         severity === "ok" && "bg-primary/15",
@@ -97,9 +97,9 @@ function UsageMeter({
       <div
         className={cn(
           "h-full rounded-full",
-          severity === "danger" && "bg-red-600",
-          severity === "warning" && "bg-amber-500",
-          severity === "ok" && "bg-primary",
+          severity === "danger" && "bg-red-600 shadow-[0_0_12px_-2px] shadow-red-600/70",
+          severity === "warning" && "bg-amber-500 shadow-[0_0_12px_-2px] shadow-amber-500/70",
+          severity === "ok" && "brand-gradient shadow-glow",
         )}
         style={{ width: `${clamped}%` }}
       />

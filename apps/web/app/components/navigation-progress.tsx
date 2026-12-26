@@ -36,7 +36,7 @@ export function NavigationProgress() {
     <Progress
       value={value}
       className={cn(
-        "fixed inset-x-0 top-0 z-[60] h-0.5 rounded-none bg-transparent [&>[data-slot=progress-indicator]]:bg-brand-gradient",
+        "fixed inset-x-0 top-0 z-[60] h-0.5 rounded-none bg-transparent",
         value >= 100 && "opacity-0 transition-opacity duration-300"
       )}
     />

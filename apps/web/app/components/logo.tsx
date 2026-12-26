@@ -39,3 +39,37 @@ export function NyraLogo({ className }: { className?: string }) {
     />
   );
 }
+
+/**
+ * Le linee di luce del nastro, stese sullo sfondo delle pagine di accesso.
+ * Il contenitore deve essere `relative isolate`.
+ */
+export function BrandLines() {
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 -z-10 size-full opacity-35 dark:opacity-45"
+    >
+      <defs>
+        <linearGradient id="brand-lines" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
+          <stop offset="0" stopColor="var(--brand-from)" stopOpacity="0" />
+          <stop offset="0.25" stopColor="var(--brand-from)" />
+          <stop offset="0.5" stopColor="var(--brand-via)" />
+          <stop offset="0.8" stopColor="var(--brand-to)" />
+          <stop offset="1" stopColor="var(--brand-to)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke="url(#brand-lines)">
+        {Array.from({ length: 9 }, (_, i) => (
+          <path
+            key={i}
+            vectorEffect="non-scaling-stroke"
+            d={`M0 ${8 + i * 4} C 45 ${8 + i * 4}, 55 ${60 + i * 4}, 100 ${60 + i * 4}`}
+          />
+        ))}
+      </g>
+    </svg>
+  );
+}
