@@ -46,6 +46,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Password e chiavi vanno in un file `.env` nella cartella del sito, che nginx non serve: il comando di avvio invece è leggibile da ogni utente del server. Il file lo legge l'app (`node --env-file=.env server.js`, dalla 20.6), non Nyra.
 - Dopo aver cambiato i file l'app va riavviata dal pannello. Un'app che non parte dà solo un avviso. I log stanno nel journal di systemd.
 - Nginx passa i WebSocket ai siti Node.js e ai reverse proxy; quelli già esistenti vanno salvati di nuovo.
+- Un admin può aggiungere direttive sue al blocco nginx di un sito e al suo pool PHP (`site.config.write`). Stanno in `custom.conf` e `custom-php.conf`, nella cartella di configurazione del sito, e i salvataggi dal pannello non le toccano. Se la verifica non passa tornano quelle di prima. Nel pool non si possono cambiare utente e socket, da cui dipende l'isolamento.
 - Il vecchio nginx di sistema (apt) funziona ancora, ma solo con il PHP di sistema e senza Apache o OpenLiteSpeed. Se c'è quello di Nyra, viene usato quello.
 - Configurazione in `/nyra/panel/sites`, file in `/nyra/www`. Dove esiste già `/var/lib/nyra/sites` restano validi i percorsi di prima (`/var/lib/nyra/sites` e `/var/www`).
 
@@ -110,6 +111,8 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`in
 - `npm install -g` scrive in `/nyra/data/node/<serie>`, solo da root: così un aggiornamento non cancella i pacchetti. Quelli attivati con `corepack enable` invece vanno riattivati.
 - Aggiornare una serie di Node.js riavvia i siti che la usano, e finché ce ne sono non si può rimuovere. Delle app avviate fuori da Nyra il pannello non sa nulla.
 - Node.js è firmato da singole persone: quando ne arriva una nuova, le sue versioni non si installano finché la chiave non è in `keys/node.asc`.
+- Le configurazioni in `editable` si modificano dal pannello (`stack.config.write`, solo admin: `redis.conf` contiene la password). Web server e PHP verificano il file e lo rileggono senza interrompere i siti; i database non sanno verificarlo, quindi si riavviano. Se qualcosa va storto torna il file di prima. L'ultima versione sostituita resta in `<file>.previous`.
+- La riga che include le configurazioni dei siti non si può togliere. OpenLiteSpeed accetta con un avviso anche direttive che non conosce: il pannello lo mostra.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
 
 ## Accesso SSH ai siti
@@ -135,9 +138,9 @@ Si creano dal pannello per MariaDB, MySQL e MongoDB installati sotto `/nyra` (`i
 - Eliminare un database toglie anche gli accessi, che altrimenti varrebbero per uno futuro con lo stesso nome. Prima, se non si sceglie diversamente, Nyra ne salva un backup.
 - MongoDB non ha database vuoti: quello nuovo contiene una collezione vuota, `nyra`.
 
-## Backup dei database
+## Backup
 
-Riguardano MariaDB, MySQL, MongoDB e Redis installati sotto `/nyra` (`internal/backups`), non quelli installati nel sistema.
+Riguardano i file dei siti e i database MariaDB, MySQL, MongoDB e Redis installati sotto `/nyra` (`internal/backups`), non quelli installati nel sistema.
 
 - Un file compresso per database in `/nyra/backups/<app>/<serie>`, leggibile solo da root. L'elenco si ricava dai nomi dei file. Restano anche dopo la rimozione dell'app e dei suoi dati.
 - Li fanno gli strumenti dell'istanza (`mariadb-dump`, `mysqldump`, `mongodump`, `redis-cli --rdb`), a servizio acceso. La copia è coerente per le tabelle InnoDB e per Redis; in MongoDB e nelle tabelle MyISAM le scritture durante la copia possono entrarci in parte.
@@ -149,6 +152,14 @@ Riguardano MariaDB, MySQL, MongoDB e Redis installati sotto `/nyra` (`internal/b
 - Ogni backup si può copiare anche fuori (`internal/remote`): S3 o compatibile, oppure SFTP. Vedi sotto.
 - Ci si ferma quando sul disco resterebbero meno di 512 MB.
 - L'aggiornamento di un database copia prima i suoi dati in `/nyra/data/<app>/<serie>.before-upgrade`: se fallisce tornano al loro posto, altrimenti la copia viene eliminata.
+
+### File dei siti
+
+- Un archivio `.tar.gz` in `/nyra/backups/files/<dominio>`, con tutta la cartella del sito. Nelle operazioni al posto dell'istanza c'è `files@<dominio>`; pianificazione e copie esterne sono le stesse dei database. Resta anche dopo l'eliminazione del sito.
+- Non contiene certificati, impostazioni del sito, direttive aggiunte e database. Un file modificato durante la copia può entrarci a metà.
+- L'agent è root e il sito può cambiare i propri file in quel momento: la lettura non esce mai dalla cartella, e dei collegamenti si salva solo la destinazione. Pipe, socket e dispositivi si saltano.
+- Il ripristino estrae i file in una cartella accanto, in cui il sito non entra, e poi scambia le due: serve lo spazio per entrambe, e se qualcosa va storto prima il sito resta com'era. I file diventano dell'utente del sito e perdono i permessi speciali (setuid). Si può ripristinare anche in un altro sito.
+- Dopo lo scambio si chiudono le sessioni SSH del sito e si riavvia la sua app Node.js, che vedrebbero ancora la cartella vecchia.
 
 ### Copie fuori dal server
 
@@ -178,6 +189,8 @@ NYRA_TEST_NODE_SITES=24.23.0,26.15.1 go test -run TestNodeSitesReal ./contract  
 NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis
 NYRA_TEST_OFFSITE= go test -run TestOffsiteReal ./contract   # come sopra: copie esterne con OpenSSH, o con il servizio S3 indicato
 NYRA_TEST_S3=http://127.0.0.1:7070,bucket,chiave,segreto go test -run TestS3Real ./internal/remote   # non installa niente
+NYRA_TEST_CONFIG=1 go test -run TestConfigReal ./contract   # come sopra: configurazioni e backup dei file dei siti, con nginx, Apache, PHP, Node.js, Redis e MariaDB
+NYRA_TEST_CONFIG_APPS=openlitespeed,mysql,mongodb go test -run TestConfigAppsReal ./contract   # come sopra: configurazioni delle altre app
 NYRA_TEST_REWRITE=1 go test -run TestRewriteReal ./contract   # come sopra: cartella pubblica e riscrittura, con nginx, Apache e OpenLiteSpeed
 NYRA_TEST_SSH=1 go test -run TestSiteSSHReal ./contract   # come sopra: accesso SSH ai siti, con nginx, PHP, Node.js e MariaDB
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed

@@ -1,6 +1,8 @@
-// Package backups salva e ripristina i database delle istanze sotto /nyra.
+// Package backups salva e ripristina i database delle istanze sotto /nyra e i
+// file dei siti.
 //
 //	/nyra/backups/<app>/<serie>/<data>_<origine>_<database>.sql.gz
+//	/nyra/backups/files/<dominio>/<data>_<origine>.tar.gz
 //
 // L'elenco si ricava dai nomi dei file: non c'è un indice che possa perdersi o
 // non corrispondere. La cartella è leggibile solo da root.
@@ -33,14 +35,18 @@ const (
 	beforeDelete = "delete"
 )
 
-var extensions = map[string]string{"mariadb": "sql", "mysql": "sql", "mongodb": "archive", "redis": "rdb"}
+// siteFiles sta al posto del motore nei backup dei file di un sito, che al posto
+// della serie hanno il dominio: /nyra/backups/files/example.com/….tar.gz
+const siteFiles = "files"
+
+var extensions = map[string]string{"mariadb": "sql", "mysql": "sql", "mongodb": "archive", "redis": "rdb", siteFiles: "tar"}
 
 type backup struct {
 	ID         string  `json:"id"`
 	InstanceID string  `json:"instanceId"`
 	Engine     string  `json:"engine"`
 	Series     string  `json:"series"`
-	Database   *string `json:"database"` // nil: tutta l'istanza (Redis)
+	Database   *string `json:"database"` // nil: tutta l'istanza (Redis) o tutti i file
 	SizeBytes  int64   `json:"sizeBytes"`
 	CreatedAt  string  `json:"createdAt"`
 	Origin     string  `json:"origin"`
@@ -52,7 +58,7 @@ type backup struct {
 
 func root() string { return filepath.Join(system.Home(), "backups") }
 
-var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore|delete)(?:_(.+))?\.(?:sql|archive|rdb)\.gz$`)
+var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore|delete)(?:_(.+))?\.(?:sql|archive|rdb|tar)\.gz$`)
 
 // parse ricava un backup dal nome del file, nil se non è uno dei nostri.
 func parse(engine, series, name string, size int64) *backup {

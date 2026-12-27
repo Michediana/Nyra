@@ -450,6 +450,101 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "stack.config.read"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb",
+                    "mysql",
+                    "mongodb",
+                    "redis",
+                    "node"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                }
+              },
+              "required": [
+                "app",
+                "series"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.config.write"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb",
+                    "mysql",
+                    "mongodb",
+                    "redis",
+                    "node"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z_-]{0,30}\\.(conf|cnf|ini)$"
+                },
+                "content": {
+                  "type": "string",
+                  "maxLength": 1000000
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "app",
+                "series",
+                "name",
+                "content",
+                "version"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "stack.check"
             },
             "payload": {
@@ -737,7 +832,8 @@
               "properties": {
                 "instanceId": {
                   "type": "string",
-                  "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                  "maxLength": 300,
+                  "pattern": "^((mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
                 },
                 "database": {
                   "type": "string",
@@ -772,7 +868,8 @@
                 },
                 "instanceId": {
                   "type": "string",
-                  "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                  "maxLength": 300,
+                  "pattern": "^((mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
                 }
               },
               "required": [
@@ -860,7 +957,8 @@
               "properties": {
                 "instanceId": {
                   "type": "string",
-                  "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                  "maxLength": 300,
+                  "pattern": "^((mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
                 },
                 "enabled": {
                   "type": "boolean"
@@ -2253,6 +2351,73 @@
               "required": [
                 "domain",
                 "source"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.config.read"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                }
+              },
+              "required": [
+                "domain"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.config.write"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                },
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "php"
+                  ]
+                },
+                "content": {
+                  "type": "string",
+                  "maxLength": 1000000
+                }
+              },
+              "required": [
+                "domain",
+                "name",
+                "content"
               ]
             }
           },

@@ -223,6 +223,11 @@ func (r *record) nginxConf() (string, error) {
 		// del sito: quella pubblica è sua e può essere un collegamento
 		backend = fmt.Sprintf("    disable_symlinks if_not_owner from=%s;\n", r.Root) + backend
 	}
+	custom, err := r.includeCustom()
+	if err != nil {
+		return "", err
+	}
+	backend = custom + backend
 	if !r.isProxy() {
 		backend = hiddenFiles + backend
 	}

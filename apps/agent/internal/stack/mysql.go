@@ -35,6 +35,7 @@ var mysql = &recipe{
 	port:        3306,
 	binaries:    []string{"usr/sbin/mysqld", "usr/bin/mysql"},
 	versions:    mysqlVersions,
+	editable:    []string{"my.cnf"},
 	config: func(p paths) (map[string]string, error) {
 		base := p.current() + "/usr"
 		return map[string]string{"my.cnf": fmt.Sprintf(`# Creato da Nyra. Puoi modificarlo: gli aggiornamenti non lo sovrascrivono.

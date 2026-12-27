@@ -5,11 +5,13 @@ import {
   PlayIcon,
   RefreshCwIcon,
   RotateCcwIcon,
+  SettingsIcon,
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
 import { AppIcon } from "~/components/app-icon";
 import { JobLogDialog } from "~/components/job-log-dialog";
+import { StackConfigDialog } from "~/components/stack-config-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -145,6 +147,7 @@ export function StackAppCard({
   const [installOpen, setInstallOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [configTarget, setConfigTarget] = useState<StackInstance | null>(null);
   const [removeTarget, setRemoveTarget] = useState<StackInstance | null>(null);
   const [upgradeTarget, setUpgradeTarget] = useState<StackInstance | null>(null);
   const [copyData, setCopyData] = useState(true);
@@ -340,6 +343,17 @@ export function StackAppCard({
                       Reinstalla
                     </Button>
                   )}
+                  {instance.installed && app.category !== "runtime" ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!isAdmin || busy}
+                      onClick={() => setConfigTarget(instance)}
+                    >
+                      <SettingsIcon data-icon="inline-start" />
+                      Configurazione
+                    </Button>
+                  ) : null}
                   <Button
                     variant="outline"
                     size="sm"
@@ -382,6 +396,17 @@ export function StackAppCard({
             </Button>
           )}
         </CardFooter>
+      ) : null}
+
+      {configTarget ? (
+        <StackConfigDialog
+          app={app}
+          instance={configTarget}
+          onClose={() => {
+            setConfigTarget(null);
+            refresh();
+          }}
+        />
       ) : null}
 
       <Dialog open={installOpen} onOpenChange={setInstallOpen}>

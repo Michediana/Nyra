@@ -158,3 +158,20 @@ func TestRemoteNames(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// I nomi letti fuori dal server diventano percorsi: solo quelli previsti.
+func TestRemoteSources(t *testing.T) {
+	list := remoteBackups(map[string]int64{
+		"files/shop.example/20260101T030000Z_manual.tar.gz":   1,
+		"mysql/8.4/20260101T030000Z_manual_a.sql.gz":          1,
+		"files/../20260101T030000Z_manual.tar.gz":             1,
+		"files/a..b/20260101T030000Z_manual.tar.gz":           1,
+		"mysql/shop.example/20260101T030000Z_manual_a.sql.gz": 1,
+		"altro/8.4/20260101T030000Z_manual_a.sql.gz":          1,
+		"files/a.test/x/20260101T030000Z_manual.tar.gz":       1,
+	})
+	sortBackups(list)
+	if len(list) != 2 || list[0].ID != "files@shop.example/20260101T030000Z_manual.tar.gz" || list[1].Engine != "mysql" {
+		t.Errorf("%+v", list)
+	}
+}

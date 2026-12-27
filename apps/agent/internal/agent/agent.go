@@ -61,6 +61,8 @@ var handlers = map[string]handler{
 	"site.ssl.issue":   {"admin", sites.IssueCertificate},
 
 	"site.logs":           {"viewer", sites.Logs},
+	"site.config.read":    {"admin", sites.ReadConfig},
+	"site.config.write":   {"admin", sites.WriteConfig},
 	"site.ssh.get":        {"viewer", sites.SSH},
 	"site.ssh.key.add":    {"admin", sites.AddSSHKey},
 	"site.ssh.key.remove": {"admin", sites.RemoveSSHKey},
@@ -115,14 +117,16 @@ var handlers = map[string]handler{
 	"db.backup.remote.key":    {"admin", backups.OffsiteKey},
 	"db.backup.remote.sync":   {"operator", backups.SyncOffsite},
 
-	"stack.list":     {"viewer", stack.List},
-	"stack.versions": {"viewer", stack.Versions},
-	"stack.job":      {"viewer", stack.Job},
-	"stack.check":    {"operator", stack.Check},
-	"stack.service":  {"operator", stack.Service},
-	"stack.install":  {"admin", stack.Install},
-	"stack.upgrade":  {"admin", stack.Upgrade},
-	"stack.remove":   {"admin", stack.Remove},
+	"stack.list":         {"viewer", stack.List},
+	"stack.versions":     {"viewer", stack.Versions},
+	"stack.job":          {"viewer", stack.Job},
+	"stack.check":        {"operator", stack.Check},
+	"stack.service":      {"operator", stack.Service},
+	"stack.config.read":  {"admin", stack.ReadConfig}, // redis.conf contiene la password
+	"stack.config.write": {"admin", stack.WriteConfig},
+	"stack.install":      {"admin", stack.Install},
+	"stack.upgrade":      {"admin", stack.Upgrade},
+	"stack.remove":       {"admin", stack.Remove},
 }
 
 func run(request *protocol.Request) (any, error) {

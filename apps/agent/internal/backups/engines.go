@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nyra/agent/internal/sites"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
 )
@@ -64,18 +65,32 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// cautious si ferma prima di riempire il disco.
-type cautious struct {
-	file    *os.File
+// freeSpace conta i dati scritti sul disco di path e dà errore prima di riempirlo.
+type freeSpace struct {
+	path    string
 	pending int64
 }
 
-func (c *cautious) Write(p []byte) (int, error) {
-	if c.pending -= int64(len(p)); c.pending < 0 {
-		if err := checkFree(c.file.Name(), 0); err != nil {
+func (f *freeSpace) Write(p []byte) (int, error) {
+	if f.pending -= int64(len(p)); f.pending < 0 {
+		if err := checkFree(f.path, 0); err != nil {
 			return 0, err
 		}
-		c.pending = 64 << 20
+		f.pending = 64 << 20
+	}
+	return len(p), nil
+}
+
+// cautious scrive un file fermandosi prima di riempire il disco.
+type cautious struct {
+	file  *os.File
+	space freeSpace
+}
+
+func (c *cautious) Write(p []byte) (int, error) {
+	c.space.path = c.file.Name()
+	if _, err := c.space.Write(p); err != nil {
+		return 0, err
 	}
 	return c.file.Write(p)
 }
@@ -109,7 +124,14 @@ func dump(i stack.Instance, database, path string) (err error) {
 		return err
 	}
 	output := &cautious{file: file}
-	compressed := gzip.NewWriter(output)
+	level := gzip.DefaultCompression
+	if i.App == siteFiles {
+		level = gzip.BestSpeed // soprattutto immagini, già compresse
+	}
+	compressed, err := gzip.NewWriterLevel(output, level)
+	if err != nil {
+		return err
+	}
 	end := &tail{limit: 512}
 	if err := extract(i, database, partial, io.MultiWriter(compressed, end)); err != nil {
 		// il programma riferisce solo che la scrittura si è interrotta
@@ -125,6 +147,9 @@ func dump(i stack.Instance, database, path string) (err error) {
 }
 
 func extract(i stack.Instance, database, partial string, out io.Writer) error {
+	if i.App == siteFiles {
+		return sites.Archive(i.Series, out)
+	}
 	if stack.Simulated() {
 		_, err := fmt.Fprintf(out, "-- backup simulato di %s\n-- Dump completed\n", database)
 		return err
@@ -147,6 +172,10 @@ func extract(i stack.Instance, database, partial string, out io.Writer) error {
 // con una riga riconoscibile.
 func complete(engine string, end []byte) error {
 	if extensions[engine] == "sql" && !bytes.Contains(end, []byte("-- Dump completed")) {
+		return errors.New("la copia è incompleta")
+	}
+	// un archivio tar finisce con blocchi di zeri: senza, sembrerebbe solo più corto
+	if engine == siteFiles && (len(end) == 0 || len(bytes.Trim(end, "\x00")) > 0) {
 		return errors.New("la copia è incompleta")
 	}
 	return nil
@@ -263,7 +292,7 @@ func verify(b *backup) error {
 
 // load sostituisce il database con il contenuto del backup.
 func load(i stack.Instance, b *backup, logLine func(string)) error {
-	if stack.Simulated() {
+	if stack.Simulated() && i.App != siteFiles {
 		return nil
 	}
 	reader, closeFile, err := open(b.path)
@@ -272,6 +301,9 @@ func load(i stack.Instance, b *backup, logLine func(string)) error {
 	}
 	defer closeFile()
 	switch i.App {
+	case siteFiles:
+		// l'archivio si estrae accanto ai file attuali
+		return sites.RestoreFiles(i.Series, io.TeeReader(reader, &freeSpace{path: system.WWWRoot()}), logLine)
 	case "mariadb", "mysql":
 		// binary-mode spegne i comandi del client, come "\!" che apre una shell: nel
 		// backup ci sono nomi scelti da chi usa il database, e qui si è root

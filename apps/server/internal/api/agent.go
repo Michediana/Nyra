@@ -50,6 +50,9 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/stack/upgrade":    {role: "admin", operation: "stack.upgrade", fields: []string{"app", "version", "copyData"}, result: true},
 	"POST /api/stack/remove":     {role: "admin", operation: "stack.remove", fields: []string{"app", "series", "deleteData"}, result: true},
 
+	"GET /api/stack/config":  {role: "admin", operation: "stack.config.read", fields: []string{"app", "series"}, result: true}, // redis.conf contiene la password
+	"POST /api/stack/config": {role: "admin", operation: "stack.config.write", fields: []string{"app", "series", "name", "content", "version"}, result: true, bodyLimit: 4 << 20},
+
 	"GET /api/db/instances":              {role: "viewer", operation: "db.instances", result: true},
 	"POST /api/db/databases/create":      {role: "admin", operation: "db.database.create", fields: []string{"instanceId", "name", "username", "password"}},
 	"POST /api/db/databases/delete":      {role: "admin", operation: "db.database.delete", fields: []string{"instanceId", "name", "backup"}, result: true},
@@ -100,6 +103,8 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/sites/delete":     {role: "admin", operation: "site.delete", fields: []string{"domain", "deleteFiles"}, result: true},
 
 	"GET /api/sites/web-logs":        {role: "viewer", operation: "site.logs", fields: []string{"domain", "source", "tail"}, result: true},
+	"GET /api/sites/config":          {role: "admin", operation: "site.config.read", fields: []string{"domain"}, result: true},
+	"POST /api/sites/config":         {role: "admin", operation: "site.config.write", fields: []string{"domain", "name", "content"}, result: true, bodyLimit: 4 << 20},
 	"GET /api/sites/ssh":             {role: "viewer", operation: "site.ssh.get", fields: []string{"domain"}, result: true},
 	"POST /api/sites/ssh/key-add":    {role: "admin", operation: "site.ssh.key.add", fields: []string{"domain", "name", "publicKey"}, result: true},
 	"POST /api/sites/ssh/key-remove": {role: "admin", operation: "site.ssh.key.remove", fields: []string{"domain", "fingerprint"}},

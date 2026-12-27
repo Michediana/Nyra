@@ -8,9 +8,11 @@ import {
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 import {
+  ArchiveIcon,
   ArrowLeftIcon,
   DatabaseIcon,
   ExternalLinkIcon,
+  FileCodeIcon,
   FolderIcon,
   GlobeIcon,
   LockIcon,
@@ -28,6 +30,8 @@ import {
   backendValid,
   initialBackend,
 } from "~/components/site-backend-fields";
+import { SiteBackups } from "~/components/site-backups";
+import { SiteConfig } from "~/components/site-config";
 import { SiteDatabases } from "~/components/site-databases";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
 import { SiteLogs } from "~/components/site-logs";
@@ -444,7 +448,7 @@ function SitePage({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const tabs = ["general", "database", "ssl", "ssh", "logs"];
+  const tabs = ["general", "database", "ssl", "backup", "config", "ssh", "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -552,6 +556,14 @@ function SitePage({
             <LockIcon />
             SSL
           </TabsTrigger>
+          <TabsTrigger value="backup">
+            <ArchiveIcon />
+            Backup
+          </TabsTrigger>
+          <TabsTrigger value="config">
+            <FileCodeIcon />
+            Configurazione
+          </TabsTrigger>
           <TabsTrigger value="ssh">
             <TerminalIcon />
             SSH
@@ -580,6 +592,12 @@ function SitePage({
             save={save}
             onIssued={() => void revalidate()}
           />
+        </TabsContent>
+        <TabsContent value="backup">
+          <SiteBackups site={site} isAdmin={isAdmin} canOperate={canOperate} />
+        </TabsContent>
+        <TabsContent value="config">
+          <SiteConfig site={site} isAdmin={isAdmin} />
         </TabsContent>
         <TabsContent value="ssh">
           <SiteSsh site={site} isAdmin={isAdmin} />

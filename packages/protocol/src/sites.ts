@@ -255,3 +255,17 @@ export const SiteJobStartResult = z.object({
   jobId: PkgJobId,
 });
 export type SiteJobStartResult = z.infer<typeof SiteJobStartResult>;
+
+/** Le direttive di un sito che si possono aggiungere a quelle generate: nel
+ * blocco server di nginx e nel pool di PHP-FPM. */
+export const SiteConfigName = z.enum(["nginx", "php"]);
+export type SiteConfigName = z.infer<typeof SiteConfigName>;
+
+export const SiteConfigResult = z.object({
+  nginx: z.string(),
+  /** null se il sito non ha un pool suo: non è PHP, o usa l'nginx di sistema. */
+  php: z.string().nullable(),
+  /** La configurazione di nginx generata da Nyra, in sola lettura. */
+  generated: z.string(),
+});
+export type SiteConfigResult = z.infer<typeof SiteConfigResult>;

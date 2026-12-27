@@ -1,0 +1,209 @@
+import { useCallback, useEffect, useState } from "react";
+import { CodeEditor } from "~/components/code-editor";
+import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { apiFetch } from "~/lib/api";
+import { waitJob } from "~/lib/databases";
+import { post } from "~/lib/sites";
+import type { StackApp, StackInstance } from "~/lib/stack";
+
+/** StackConfigFile in @nyra/protocol. */
+type ConfigFile = {
+  name: string;
+  path: string;
+  content: string;
+  version: string;
+  previous: string | null;
+};
+
+type Outcome = { ok: boolean; text: string };
+
+/** Il motivo per cui un'app non parte è nel log, non nell'errore. */
+async function jobLog(jobId: string): Promise<string> {
+  try {
+    const response = await apiFetch(`/api/stack/job/${encodeURIComponent(jobId)}`);
+    const body = (await response.json()) as { log?: string };
+    return body.log?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function StackConfigDialog({
+  app,
+  instance,
+  onClose,
+}: {
+  app: StackApp;
+  instance: StackInstance;
+  onClose: () => void;
+}) {
+  const [files, setFiles] = useState<ConfigFile[] | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [active, setActive] = useState("");
+  const [texts, setTexts] = useState<Record<string, string>>({}); // solo quelli modificati
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+
+  /** saved: il file appena scritto, di cui la bozza non serve più. Va tolta insieme
+   * all'arrivo del testo nuovo, altrimenti l'editor torna per un attimo a quello
+   * vecchio e lo prende per una modifica. */
+  const load = useCallback(async (saved?: string) => {
+    try {
+      const response = await apiFetch(
+        `/api/stack/config?app=${encodeURIComponent(instance.app)}&series=${encodeURIComponent(instance.series)}`,
+      );
+      const body = (await response.json().catch(() => null)) as
+        | { files?: ConfigFile[]; error?: string }
+        | null;
+      if (!response.ok || !body?.files) {
+        setFailure(body?.error ?? `lettura non riuscita (HTTP ${response.status})`);
+        return;
+      }
+      setFailure(null);
+      setFiles(body.files);
+      if (saved) setTexts(({ [saved]: _, ...others }) => others);
+      setActive((current) => current || (body.files?.[0]?.name ?? ""));
+    } catch {
+      setFailure("server non raggiungibile");
+    }
+  }, [instance.app, instance.series]);
+  useEffect(() => void load(), [load]);
+
+  const file = files?.find((item) => item.name === active);
+  const text = file ? (texts[file.name] ?? file.content) : "";
+  const isDirty = (item: ConfigFile) =>
+    texts[item.name] !== undefined && texts[item.name] !== item.content;
+  const running = instance.serviceState === "active";
+
+  const save = async () => {
+    if (!file) return;
+    setBusy(true);
+    setOutcome(null);
+    const started = await post("/api/stack/config", {
+      app: instance.app,
+      series: instance.series,
+      name: file.name,
+      content: text,
+      version: file.version,
+    });
+    const error = started.error ?? (started.jobId ? await waitJob(started.jobId) : null);
+    if (error) {
+      const log = started.jobId ? await jobLog(started.jobId) : "";
+      setOutcome({ ok: false, text: log || error });
+    } else {
+      const log = started.jobId ? await jobLog(started.jobId) : "";
+      const warnings = log.split("\n").filter((line) => line.startsWith("attenzione: "));
+      await load(file.name);
+      setOutcome({
+        ok: true,
+        text: [
+          running ? "Salvato: la nuova configurazione è attiva." : "Salvato.",
+          ...warnings,
+        ].join("\n"),
+      });
+    }
+    setBusy(false);
+  };
+
+  const close = () => {
+    if (busy) return;
+    if (files?.some(isDirty) && !window.confirm("Chiudere senza salvare le modifiche?")) return;
+    onClose();
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent
+        className="flex h-[90vh] flex-col sm:max-w-5xl"
+        // Esc chiude prima i pannelli dell'editor, come la ricerca
+        onEscapeKeyDown={(event) => event.preventDefault()}
+      >
+        <DialogHeader>
+          <DialogTitle>Configurazione di {instance.name}</DialogTitle>
+          <DialogDescription>
+            {app.category === "database"
+              ? `Salvando, ${instance.name} viene riavviato: per qualche secondo i siti non lo raggiungono. Se non riparte torna la configurazione di prima.`
+              : "La modifica viene verificata prima di attivarla, senza interrompere i siti: se non è valida torna la configurazione di prima."}
+          </DialogDescription>
+        </DialogHeader>
+        {failure ? (
+          <p role="alert" className="text-sm text-destructive">
+            {failure}
+          </p>
+        ) : null}
+        {files && files.length > 1 ? (
+          <Tabs
+            value={active}
+            onValueChange={(name) => {
+              setActive(name);
+              setOutcome(null);
+            }}
+          >
+            <TabsList>
+              {files.map((item) => (
+                <TabsTrigger key={item.name} value={item.name} disabled={busy}>
+                  {item.name}
+                  {isDirty(item) ? " •" : ""}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        ) : null}
+        {file ? (
+          <>
+            <p className="font-mono text-xs break-all text-muted-foreground">{file.path}</p>
+            <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">
+              <CodeEditor
+                path={`stack/${instance.id}/${file.name}`}
+                label={file.name}
+                value={text}
+                readOnly={busy}
+                onChange={(value) => setTexts((current) => ({ ...current, [file.name]: value }))}
+              />
+            </div>
+          </>
+        ) : failure ? null : (
+          <p className="flex-1 text-sm text-muted-foreground">Leggo i file…</p>
+        )}
+        {outcome ? (
+          <pre
+            role={outcome.ok ? "status" : "alert"}
+            className={`max-h-40 shrink-0 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap ${outcome.ok ? "text-muted-foreground" : "text-destructive"}`}
+          >
+            {outcome.text}
+          </pre>
+        ) : null}
+        <DialogFooter>
+          {file?.previous && file.previous !== text ? (
+            <Button
+              variant="outline"
+              className="sm:mr-auto"
+              disabled={busy}
+              title="Mette nell'editor il file com'era prima dell'ultimo salvataggio"
+              onClick={() =>
+                setTexts((current) => ({ ...current, [file.name]: file.previous ?? "" }))
+              }
+            >
+              Riprendi la versione precedente
+            </Button>
+          ) : null}
+          <Button variant="outline" disabled={busy} onClick={close}>
+            Chiudi
+          </Button>
+          <Button disabled={busy || !file || !isDirty(file)} onClick={() => void save()}>
+            {busy ? "Verifico e applico…" : "Salva e applica"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

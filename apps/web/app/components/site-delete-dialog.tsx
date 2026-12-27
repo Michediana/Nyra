@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Label } from "~/components/ui/label";
+import { hasFiles, siteSource } from "~/lib/backups";
 import { waitJob } from "~/lib/databases";
 import { post, type Site, type SiteDatabase } from "~/lib/sites";
 
@@ -32,6 +33,7 @@ export function SiteDeleteDialog({
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [backup, setBackup] = useState(true);
+  const [backupFiles, setBackupFiles] = useState(true);
   const [done, setDone] = useState<string[]>([]); // già eliminati, se poi qualcosa è fallito
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +58,18 @@ export function SiteDeleteDialog({
         return;
       }
       setDone((current) => [...current, keyOf(item)]);
+    }
+    if (deleteFiles && backupFiles && hasFiles(site)) {
+      setStep("Salvo i file del sito…");
+      const started = await post("/api/db/backups/create", {
+        instanceId: siteSource(site.domain).appId,
+      });
+      const failure = started.error ?? (started.jobId ? await waitJob(started.jobId) : null);
+      if (failure) {
+        setError(`I file non sono stati salvati, quindi il sito non è stato eliminato.\n${failure}`);
+        setStep(null);
+        return;
+      }
     }
     setStep("Elimino il sito…");
     const result = await post("/api/sites/delete", { domain: site.domain, deleteFiles });
@@ -89,13 +103,22 @@ export function SiteDeleteDialog({
               <span className="block font-mono text-xs break-all text-muted-foreground">
                 {site.root}
               </span>
-              {deleteFiles ? (
+              {deleteFiles && !(backupFiles && hasFiles(site)) ? (
                 <span className="block text-xs text-destructive">
-                  Non ne viene fatta una copia: non si recuperano.
+                  Senza una copia non si recuperano.
                 </span>
               ) : null}
             </span>
           </Label>
+          {deleteFiles && hasFiles(site) ? (
+            <Label className="pl-6 font-normal">
+              <Checkbox
+                checked={backupFiles}
+                onCheckedChange={(value) => setBackupFiles(value === true)}
+              />
+              Prima salva un backup dei file (consigliato)
+            </Label>
+          ) : null}
           {databases.map((item) => {
             const others = usedBy(item);
             return (

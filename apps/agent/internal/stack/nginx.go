@@ -26,6 +26,7 @@ var nginx = &recipe{
 	packages:    always(`^nginx$`),
 	binaries:    []string{"usr/sbin/nginx"},
 	versions:    nginxVersions,
+	editable:    []string{"nginx.conf"},
 	config: func(p paths) (map[string]string, error) {
 		return map[string]string{"nginx.conf": fmt.Sprintf(`# Creato da Nyra. Puoi modificarlo: gli aggiornamenti non lo sovrascrivono.
 user %[1]s;

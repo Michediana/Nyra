@@ -98,7 +98,11 @@ func connect(ctx context.Context, target remote.Target) (remote.Store, error) {
 
 // ------------------------------------------------------------------ elenco
 
-var remoteName = regexp.MustCompile(`^(mariadb|mysql|mongodb|redis)/(\d{1,4}(?:\.\d{1,4})?)/([^/\\]+)$`)
+var (
+	remoteName = regexp.MustCompile(`^([a-z]+)/([a-z0-9.-]+)/([^/\\]+)$`)
+	// remoteSource: cartelle che possono diventare percorsi su questo server
+	remoteSource = regexp.MustCompile(`^(?:(?:mariadb|mysql|mongodb|redis)/\d{1,4}(?:\.\d{1,4})?|files/[a-z0-9-]+(?:\.[a-z0-9-]+)*)$`)
+)
 
 func (b *backup) remoteName() string {
 	return b.Engine + "/" + b.Series + "/" + filepath.Base(b.path)
@@ -110,7 +114,7 @@ func remoteBackups(files map[string]int64) []backup {
 	out := []backup{}
 	for name, size := range files {
 		match := remoteName.FindStringSubmatch(name)
-		if match == nil {
+		if match == nil || !remoteSource.MatchString(match[1]+"/"+match[2]) {
 			continue
 		}
 		if item := parse(match[1], match[2], match[3], size); item != nil {

@@ -24,6 +24,7 @@ var apache = &recipe{
 		list, err := index(from, codename)
 		return releases(list, from, "apache2-bin"), err
 	},
+	editable: []string{"httpd.conf"},
 	config: func(p paths) (map[string]string, error) {
 		var modules strings.Builder
 		modules.WriteString("LoadModule mpm_prefork_module modules/mod_mpm_prefork.so\nLoadModule mpm_itk_module modules/mpm_itk.so\n")

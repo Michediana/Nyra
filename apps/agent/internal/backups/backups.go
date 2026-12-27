@@ -6,11 +6,13 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"nyra/agent/internal/databases"
 	"nyra/agent/internal/jobs"
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/sites"
 	"nyra/agent/internal/stack"
 )
 
@@ -41,7 +43,14 @@ func List(request *protocol.Request) (any, error) {
 	return listResult{list, schedules, zone, outside}, nil
 }
 
+// find: i file di un sito si trattano come un'istanza con un solo contenuto.
 func find(id string) (*stack.Instance, error) {
+	if domain, ok := strings.CutPrefix(id, siteFiles+"@"); ok {
+		if !sites.Exists(domain) {
+			return nil, fmt.Errorf("il sito %s non esiste", domain)
+		}
+		return &stack.Instance{ID: id, App: siteFiles, Series: domain, Name: "File di " + domain}, nil
+	}
 	instances, err := stack.Instances()
 	if err != nil {
 		return nil, err
@@ -54,10 +63,10 @@ func find(id string) (*stack.Instance, error) {
 	return nil, fmt.Errorf("%s non è installato", id)
 }
 
-// contents sono i database da salvare. Redis si salva tutto insieme e il suo
-// unico elemento è vuoto.
+// contents sono i database da salvare. Redis e i file di un sito si salvano tutti
+// insieme e il loro unico elemento è vuoto.
 func contents(i stack.Instance) ([]string, error) {
-	if i.App == "redis" {
+	if i.App == "redis" || i.App == siteFiles {
 		return []string{""}, nil
 	}
 	return databases.Names(i)
@@ -71,7 +80,7 @@ func label(i stack.Instance, database string) string {
 }
 
 func save(i stack.Instance, database, origin string) jobs.Step {
-	return jobs.Step{Label: "salvo " + label(i, database), Run: func(logLine func(string)) error {
+	return jobs.Step{Label: "salvo: " + label(i, database), Run: func(logLine func(string)) error {
 		return saveNow(i, database, origin, logLine)
 	}}
 }
@@ -120,7 +129,7 @@ func Create(request *protocol.Request) (any, error) {
 // scheduledSteps salva tutto: un database che non si riesce a leggere non deve
 // lasciare senza copia gli altri. I vecchi si eliminano solo se è andata bene.
 func scheduledSteps(i stack.Instance, keep int) []jobs.Step {
-	return []jobs.Step{{Label: "salvo i database di " + i.Name, Run: func(logLine func(string)) error {
+	return []jobs.Step{{Label: "backup pianificato: " + i.Name, Run: func(logLine func(string)) error {
 		names, err := contents(i)
 		if err != nil {
 			return err
@@ -151,9 +160,9 @@ func Restore(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	if instance.App != b.Engine {
-		return nil, fmt.Errorf("il backup è di un altro tipo di database: non si può ripristinare in %s", instance.Name)
+		return nil, fmt.Errorf("il backup è di un altro tipo: non si può ripristinare in «%s»", instance.Name)
 	}
-	if stack.Older(instance.Series, b.Series) {
+	if b.Engine != siteFiles && stack.Older(instance.Series, b.Series) {
 		return nil, fmt.Errorf("il backup viene dalla serie %s: %s è più vecchio e potrebbe non saperlo leggere", b.Series, instance.Name)
 	}
 	existing, err := contents(*instance)
@@ -163,7 +172,7 @@ func Restore(request *protocol.Request) (any, error) {
 	database := ""
 	if b.Database != nil {
 		database = *b.Database
-	} else if b.Engine != "redis" {
+	} else if b.Engine != "redis" && b.Engine != siteFiles {
 		return nil, errors.New("il nome del backup non indica il database")
 	}
 	steps := []jobs.Step{}
@@ -174,11 +183,11 @@ func Restore(request *protocol.Request) (any, error) {
 	safe := slices.Contains(existing, database)
 	if safe {
 		step := save(*instance, database, beforeRestore)
-		step.Label = "salvo i dati attuali di " + label(*instance, database)
+		step.Label = "salvo i dati attuali: " + label(*instance, database)
 		steps = append(steps, step)
 	}
 	return start(*instance, "restore", append(steps, jobs.Step{
-		Label: "ripristino " + label(*instance, database),
+		Label: "ripristino: " + label(*instance, database),
 		Run: func(logLine func(string)) error {
 			err := load(*instance, b, logLine)
 			if err != nil && safe {

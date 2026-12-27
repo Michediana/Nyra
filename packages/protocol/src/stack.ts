@@ -80,7 +80,27 @@ export const StackListResult = z.object({
 });
 export type StackListResult = z.infer<typeof StackListResult>;
 
-export const StackAction = z.enum(["install", "upgrade", "remove", "backup", "restore", "drop"]);
+/** Testo di un file di configurazione. */
+export const ConfigContent = z.string().max(1_000_000);
+
+export const StackConfigFile = z.object({
+  /** "php.ini" */
+  name: z.string(),
+  path: z.string(),
+  content: z.string(),
+  /** Da rimandare per salvare: se il file nel frattempo cambia, si viene avvisati. */
+  version: z.string(),
+  /** Com'era prima dell'ultima modifica dal pannello. */
+  previous: z.string().nullable(),
+});
+export type StackConfigFile = z.infer<typeof StackConfigFile>;
+
+export const StackConfigResult = z.object({
+  files: z.array(StackConfigFile),
+});
+export type StackConfigResult = z.infer<typeof StackConfigResult>;
+
+export const StackAction = z.enum(["install", "upgrade", "remove", "backup", "restore", "drop", "config"]);
 export type StackAction = z.infer<typeof StackAction>;
 
 export const StackServiceAction = z.enum(["start", "stop", "restart"]);
@@ -88,8 +108,9 @@ export type StackServiceAction = z.infer<typeof StackServiceAction>;
 
 export const StackJob = z.object({
   id: PkgJobId,
-  app: StackAppId,
-  series: StackSeries,
+  /** "files" per i backup dei file di un sito: series è il dominio. */
+  app: z.enum([...StackAppId.options, "files"]),
+  series: z.string(),
   action: StackAction,
   state: PkgJobState,
   log: z.string(),

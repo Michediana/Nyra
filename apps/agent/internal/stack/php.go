@@ -45,6 +45,7 @@ var php = &recipe{
 	binaries: []string{"usr/sbin/php-fpm*", "usr/bin/php*", "usr/lib/php/20*/*.so"},
 	versions: phpVersions,
 	arrange:  phpExtensions,
+	editable: []string{"php.ini", "php-fpm.conf"},
 	config: func(p paths) (map[string]string, error) {
 		base, err := os.ReadFile(p.current() + "/usr/lib/php/" + p.series + "/php.ini-production")
 		if err != nil {

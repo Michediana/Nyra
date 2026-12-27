@@ -31,6 +31,7 @@ var mariadb = &recipe{
 	skip:     regexp.MustCompile(`-perl$|^libmariadb`),
 	binaries: []string{"usr/sbin/mariadbd", "usr/bin/mariadb", "usr/bin/mariadb-upgrade"},
 	versions: mariadbVersions,
+	editable: []string{"my.cnf"},
 	config: func(p paths) (map[string]string, error) {
 		base := p.current() + "/usr"
 		return map[string]string{"my.cnf": fmt.Sprintf(`# Creato da Nyra. Puoi modificarlo: gli aggiornamenti non lo sovrascrivono.

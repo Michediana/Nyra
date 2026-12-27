@@ -56,6 +56,7 @@ var openlitespeed = &recipe{
 		}
 		return nil
 	},
+	editable: []string{"httpd_config.conf"},
 	config: func(p paths) (map[string]string, error) {
 		return map[string]string{"httpd_config.conf": fmt.Sprintf(`# Creato da Nyra. Puoi modificarlo: gli aggiornamenti non lo sovrascrivono.
 # I siti e la porta sono in sites.conf.

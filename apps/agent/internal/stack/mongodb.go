@@ -59,7 +59,8 @@ var mongodb = &recipe{
 		}
 		return nil
 	},
-	secret: mongodbPassword,
+	secret:   mongodbPassword,
+	editable: []string{"mongod.conf"},
 	config: func(p paths) (map[string]string, error) {
 		return map[string]string{
 			mongodbPassword: rand.Text() + "\n",

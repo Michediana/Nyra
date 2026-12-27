@@ -28,6 +28,7 @@ const (
 
 // Watch non ritorna mai.
 func Watch() {
+	cleanRestores()
 	for {
 		watchOnce()
 		time.Sleep(watchEvery)

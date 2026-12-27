@@ -40,6 +40,8 @@ type recipe struct {
 	arrange func(root string, p paths) error
 	// config sono i file iniziali in p.etc(), per nome
 	config func(p paths) (map[string]string, error)
+	// editable sono quelli che si modificano dal pannello
+	editable []string
 	// secret è il file di config che contiene una password: lo legge solo il servizio
 	secret string
 	// prepare crea ciò che il servizio si aspetta di trovare

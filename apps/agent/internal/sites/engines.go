@@ -242,6 +242,13 @@ php_admin_value[sys_temp_dir] = %[5]s/tmp
 php_admin_value[upload_tmp_dir] = %[5]s/tmp
 php_value[session.save_path] = %[5]s/sessions
 `, r.Domain, r.User, server.SiteSocket(r.User), stack.WebUser, siteData(r.User))
+		custom, err := r.custom("php")
+		if err != nil {
+			return "", err
+		}
+		if custom != "" { // a parità di nome vale l'ultima
+			conf.WriteString("; --- aggiunte dal pannello\n" + custom)
+		}
 	}
 	return conf.String(), nil
 }

@@ -86,6 +86,11 @@ func (r *record) claim(uid, gid int) error {
 	if err := system.ChownTree(www, name, uid, gid); err != nil {
 		return err
 	}
+	return r.claimFolder(www, name, uid)
+}
+
+// claimFolder: nella cartella del sito entrano solo il suo utente e i web server.
+func (r *record) claimFolder(www *os.Root, name string, uid int) error {
 	_, web, err := ids(stack.WebUser)
 	if err != nil {
 		return err

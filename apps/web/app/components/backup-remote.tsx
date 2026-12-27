@@ -405,7 +405,7 @@ export function RemoteCard({
         <CardDescription>
           {remote
             ? `${remote.kind === "s3" ? `${remote.bucket} su ${remote.endpoint.replace(/^https?:\/\//, "")}` : `${remote.host} (SFTP)`}, cartella ${remote.folder} · ${remote.keep === 0 ? "tiene tutto" : `tiene ${remote.keep} backup automatici per database`}`
-            : "Oggi i backup sono solo su questo server: se si guasta, si perdono insieme ai database."}
+            : "Oggi i backup sono solo su questo server: se si guasta, si perdono insieme ai dati."}
         </CardDescription>
       </CardHeader>
       {remote || failure ? (

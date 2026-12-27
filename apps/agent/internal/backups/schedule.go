@@ -21,7 +21,8 @@ import (
 // retryAfter: dopo un errore si riprova, ma non a ogni giro.
 const retryAfter = time.Hour
 
-// schedule è il backup giornaliero di tutti i database di un'istanza.
+// schedule è il backup giornaliero di tutti i database di un'istanza, o dei file
+// di un sito.
 type schedule struct {
 	InstanceID string `json:"instanceId"`
 	Enabled    bool   `json:"enabled"`
@@ -134,7 +135,7 @@ func runDue(now time.Time) {
 			continue
 		}
 		instance, err := find(item.InstanceID)
-		if err != nil { // disinstallata: la pianificazione vale di nuovo se torna
+		if err != nil { // disinstallata, o sito eliminato: vale di nuovo se torna
 			continue
 		}
 		// se un'altra operazione è in corso si riprova tra un minuto

@@ -67,15 +67,25 @@ export const DbPassword = z.string().regex(/^[^\x00-\x1f\x7f]{8,128}$/, "invalid
 /** Nome già esistente, creato anche fuori da Nyra: l'agent lo cerca tra quelli presenti. */
 export const DbExistingName = z.string().min(1).max(255);
 
+/** Cosa si può salvare: un'istanza database, o "files@example.com", i file di un sito. */
+export const DbBackupSourceId = z
+  .string()
+  .max(300)
+  .regex(
+    /^((mariadb|mysql|mongodb|redis)@\d{1,4}(\.\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/,
+    "invalid source",
+  );
+
 /** Id di un backup, da db.backup.list. L'agent lo cerca tra quelli esistenti. */
 export const DbBackupId = z.string().min(1).max(400);
 
 export const DbBackup = z.object({
   id: DbBackupId,
   instanceId: z.string(),
-  engine: DbEngine,
+  /** files: i file di un sito, e series è il suo dominio. */
+  engine: z.enum([...DbEngine.options, "files"]),
   series: z.string(),
-  /** null: tutta l'istanza (Redis). */
+  /** null: tutta l'istanza (Redis) o tutti i file. */
   database: z.string().nullable(),
   sizeBytes: z.number(),
   createdAt: z.string(),
@@ -88,7 +98,7 @@ export const DbBackup = z.object({
 });
 export type DbBackup = z.infer<typeof DbBackup>;
 
-/** Backup giornaliero di tutti i database di un'istanza. */
+/** Backup giornaliero di tutti i database di un'istanza, o dei file di un sito. */
 export const DbBackupSchedule = z.object({
   instanceId: z.string(),
   enabled: z.boolean(),

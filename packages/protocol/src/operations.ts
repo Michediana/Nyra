@@ -10,6 +10,7 @@ import {
 } from "./docker.js";
 import {
   SiteDatabase,
+  SiteConfigName,
   SiteDomain,
   SiteLetsencryptEmail,
   SiteLogSource,
@@ -21,6 +22,7 @@ import {
 import {
   DbBackupId,
   DbBackupRemoteSettings,
+  DbBackupSourceId,
   DbExistingName,
   DbInstanceId,
   DbManagedInstanceId,
@@ -28,7 +30,7 @@ import {
   DbNewUsername,
   DbPassword,
 } from "./db.js";
-import { StackAppId, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
+import { ConfigContent, StackAppId, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
  * singolo frame fs.read / fs.write: il framing ha un massimo di 8 MiB e
@@ -253,6 +255,25 @@ const StackServiceOperation = z.object({
   payload: z.object({ app: StackAppId, series: StackSeries, action: StackServiceAction }),
 });
 
+/** I file di configurazione dell'app, con il loro contenuto. */
+const StackConfigReadOperation = z.object({
+  type: z.literal("stack.config.read"),
+  payload: z.object({ app: StackAppId, series: StackSeries }),
+});
+
+/** Verifica la nuova configurazione e la attiva; se l'app non la accetta torna
+ * quella di prima. I database si riavviano. Job (stack.job). */
+const StackConfigWriteOperation = z.object({
+  type: z.literal("stack.config.write"),
+  payload: z.object({
+    app: StackAppId,
+    series: StackSeries,
+    name: z.string().regex(/^[a-z][a-z_-]{0,30}\.(conf|cnf|ini)$/, "invalid file name"),
+    content: ConfigContent,
+    version: z.string().max(128),
+  }),
+});
+
 const StackJobOperation = z.object({
   type: z.literal("stack.job"),
   payload: z.object({ jobId: PkgJobId }),
@@ -325,16 +346,16 @@ const DbBackupListOperation = z.object({
 const DbBackupCreateOperation = z.object({
   type: z.literal("db.backup.create"),
   payload: z.object({
-    instanceId: DbInstanceId,
-    /** Se manca, tutti. Redis si salva solo intero. */
+    instanceId: DbBackupSourceId,
+    /** Se manca, tutti. Redis e i file di un sito si salvano solo interi. */
     database: z.string().min(1).max(255).optional(),
   }),
 });
 
-/** Sostituisce il database, dopo averne salvato il contenuto. Job. */
+/** Sostituisce il database, o i file del sito, dopo averne salvato il contenuto. Job. */
 const DbBackupRestoreOperation = z.object({
   type: z.literal("db.backup.restore"),
-  payload: z.object({ id: DbBackupId, instanceId: DbInstanceId }),
+  payload: z.object({ id: DbBackupId, instanceId: DbBackupSourceId }),
 });
 
 const DbBackupDeleteOperation = z.object({
@@ -354,7 +375,7 @@ const DbBackupReadOperation = z.object({
 const DbBackupScheduleOperation = z.object({
   type: z.literal("db.backup.schedule"),
   payload: z.object({
-    instanceId: DbInstanceId,
+    instanceId: DbBackupSourceId,
     enabled: z.boolean(),
     hour: z.number().int().min(0).max(23),
     keep: z.number().int().min(1).max(365),
@@ -595,6 +616,18 @@ const SiteLogsOperation = z.object({
   }),
 });
 
+/** Le direttive aggiunte a mano e la configurazione che Nyra genera. */
+const SiteConfigReadOperation = z.object({
+  type: z.literal("site.config.read"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+/** Se la configurazione risultante non è valida torna quella di prima. */
+const SiteConfigWriteOperation = z.object({
+  type: z.literal("site.config.write"),
+  payload: z.object({ domain: SiteDomain, name: SiteConfigName, content: ConfigContent }),
+});
+
 const SiteSshGetOperation = z.object({
   type: z.literal("site.ssh.get"),
   payload: z.object({ domain: SiteDomain }),
@@ -655,6 +688,8 @@ export const Operation = z.discriminatedUnion("type", [
   StackRemoveOperation,
   StackServiceOperation,
   StackJobOperation,
+  StackConfigReadOperation,
+  StackConfigWriteOperation,
   StackCheckOperation,
   DbInstancesOperation,
   DbDatabaseCreateOperation,
@@ -704,6 +739,8 @@ export const Operation = z.discriminatedUnion("type", [
   SiteAppRestartOperation,
   SiteAppLogsOperation,
   SiteLogsOperation,
+  SiteConfigReadOperation,
+  SiteConfigWriteOperation,
   SiteSshGetOperation,
   SiteSshKeyAddOperation,
   SiteSshKeyRemoveOperation,

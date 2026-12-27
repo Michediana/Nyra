@@ -98,15 +98,20 @@ func EnsureUser(name string) error { return ensureUser(name) }
 
 // Test verifica la configurazione.
 func (i Instance) Test() error {
+	_, err := i.check()
+	return err
+}
+
+// check restituisce anche ciò che il programma ha scritto: una configurazione
+// accettata può avere degli avvisi.
+func (i Instance) check() (output string, err error) {
 	args := recipeByID(i.App).test(pathsOf(i))
 	stdout, stderr, err := system.Exec(nil, args[0], args[1:]...)
-	if err == nil {
-		return nil
+	output = strings.TrimSpace(stdout + stderr)
+	if err != nil && output != "" {
+		err = errors.New(output)
 	}
-	if text := strings.TrimSpace(stdout + stderr); text != "" {
-		return errors.New(text)
-	}
-	return err
+	return output, err
 }
 
 // Reload rilegge la configurazione senza interrompere le richieste in corso.
