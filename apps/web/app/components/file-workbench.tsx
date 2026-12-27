@@ -250,7 +250,8 @@ function TextEditorPane({
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b px-4 py-2">
+      {/* pr-12: spazio per la X del dialog */}
+      <div className="flex items-center gap-2 border-b py-2 pr-12 pl-4">
         <span className="truncate font-mono text-sm">{file.path}</span>
         {dirty ? <Badge variant="outline">modificato</Badge> : null}
         {saveFetcher.data?.error ? (
@@ -301,7 +302,8 @@ function ImagePane({ file }: { file: WorkbenchFile }) {
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b px-4 py-2">
+      {/* pr-12: spazio per la X del dialog */}
+      <div className="flex items-center gap-2 border-b py-2 pr-12 pl-4">
         <span className="truncate font-mono text-sm">{file.path}</span>
         <Badge variant="outline">immagine</Badge>
       </div>
@@ -363,7 +365,7 @@ export function FileWorkbench({
         <DialogDescription className="sr-only">
           Sfoglia l'albero dei file a sinistra e modifica o visualizza il file a destra.
         </DialogDescription>
-        <SidebarProvider className="min-h-full items-start">
+        <SidebarProvider className="min-h-full min-w-0 items-start">
           <Sidebar collapsible="none" className="hidden h-full w-72 shrink-0 border-r md:flex">
             <SidebarHeader
               className="truncate border-b px-3 py-2 font-mono text-sm font-medium"
