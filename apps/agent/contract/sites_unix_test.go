@@ -3,7 +3,12 @@
 package contract
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,9 +23,14 @@ type webserver struct {
 	filesystem
 }
 
-func startSites(t *testing.T) webserver {
+func startSites(t *testing.T, extraEnv ...string) webserver {
 	t.Helper()
-	dir := t.TempDir()
+	return restartSites(t, t.TempDir(), extraEnv...)
+}
+
+// restartSites avvia un altro agent sugli stessi dati.
+func restartSites(t *testing.T, dir string, extraEnv ...string) webserver {
+	t.Helper()
 	must(t, os.MkdirAll(filepath.Join(dir, "enabled"), 0o755))
 	script := func(name, body string) string {
 		path := filepath.Join(dir, name)
@@ -38,10 +48,10 @@ echo "richiesta in corso"
 while [ "$1" != --cert-name ]; do shift; done
 mkdir -p "le/live/$2" && touch "le/live/$2/fullchain.pem" "le/live/$2/privkey.pem"
 `)
-	return webserver{filesystem{start(t,
+	return webserver{filesystem{start(t, append(extraEnv,
 		"NYRA_FS_ROOT="+dir, "NYRA_WWW_ROOT="+dir+"/www", "NYRA_SITES_ROOT="+dir+"/sites",
 		"NYRA_NGINX_SITES_DIR="+dir+"/enabled", "NYRA_NGINX_BIN="+nginx,
-		"NYRA_CERTBOT_BIN="+certbot, "NYRA_LETSENCRYPT_DIR="+dir+"/le"), dir}}
+		"NYRA_CERTBOT_BIN="+certbot, "NYRA_LETSENCRYPT_DIR="+dir+"/le")...), dir}}
 }
 
 func (w webserver) flag(t *testing.T, name string, on bool) {
@@ -96,7 +106,12 @@ server {
     }
 `
 
-const staticBackend = `    root ROOT/www/a.test;
+const hidden = `    location ~ /\.(?!well-known(/|$)) {
+        deny all;
+    }
+`
+
+const staticBackend = hidden + `    root ROOT/www/a.test;
     index index.html index.htm;
     location / {
         try_files $uri $uri/ =404;
@@ -121,7 +136,8 @@ func TestSiteLifecycle(t *testing.T) {
 	delete(got, "createdAt")
 	want := object{
 		"domain": "a.test", "aliases": []any{}, "kind": "static", "phpVersion": nil, "proxyPort": nil, "nodeVersion": nil, "startCommand": nil, "appState": nil,
-		"engine": "nginx", "certificateReady": false, "enabled": true, "root": w.root + "/www/a.test",
+		"engine": "nginx", "publicDir": "", "rewrite": "default", "certificateReady": false, "enabled": true, "root": w.root + "/www/a.test",
+		"filesPath": "/www/a.test", "databases": []any{}, "certificateExpiresAt": nil, "certificateError": nil,
 		"ssl": object{"mode": "none", "certPath": nil, "keyPath": nil, "redirectHttp": true, "letsencryptEmail": nil},
 	}
 	if gotJSON, wantJSON := toJSON(got), toJSON(want); gotJSON != wantJSON {
@@ -176,6 +192,191 @@ func TestSiteLifecycle(t *testing.T) {
 	w.fails(t, "admin", "site.update", object{"domain": "a.test", "kind": "static"}, "sito non trovato")
 }
 
+// writeCertificate scrive un certificato vero, valido da start per 90 giorni.
+func writeCertificate(t *testing.T, path string, start time.Time) {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	must(t, err)
+	template := &x509.Certificate{SerialNumber: big.NewInt(start.Unix()), NotBefore: start, NotAfter: start.AddDate(0, 0, 90)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	must(t, err)
+	must(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644))
+}
+
+func TestSiteCertificateRenewal(t *testing.T) {
+	t.Parallel()
+	w := startSites(t)
+	issue := func(domain string) {
+		t.Helper()
+		w.warning(t, "site.create", object{"domain": domain, "kind": "static"}, "")
+		started := w.ok(t, "admin", "site.ssl.issue", object{"domain": domain}).(object)
+		if job := w.waitJob(t, "site.job", started["jobId"]); job["state"] != "success" {
+			t.Fatalf("unexpected job: %v", job)
+		}
+	}
+	issue("old.test")
+	issue("new.test")
+	issue("off.test")
+	w.warning(t, "site.toggle", object{"domain": "off.test", "enabled": false}, "")
+	live := func(domain string) string { return filepath.Join(w.root, "le/live", domain, "fullchain.pem") }
+	now := time.Now()
+	writeCertificate(t, live("old.test"), now.AddDate(0, 0, -70))
+	writeCertificate(t, live("off.test"), now.AddDate(0, 0, -70))
+	writeCertificate(t, live("new.test"), now.AddDate(0, 0, -10))
+	end := now.AddDate(0, 0, 80).UTC().Format("2006-01-02")
+	if got, _ := w.site(t, "new.test")["certificateExpiresAt"].(string); !strings.HasPrefix(got, end) {
+		t.Errorf("want expiry %s, got %q", end, got)
+	}
+
+	// all'avvio l'agent ricarica nginx e rinnova solo ciò che serve
+	must(t, os.Remove(filepath.Join(w.root, "certbot.calls")))
+	must(t, os.Remove(filepath.Join(w.root, "nginx.calls")))
+	w.flag(t, "certbot-fails", true)
+	w = restartSites(t, w.root)
+	wait := func(what string, done func() bool) {
+		t.Helper()
+		for range 100 {
+			if done() {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("timeout: %s", what)
+	}
+	wait("renewal failure", func() bool {
+		message, _ := w.site(t, "old.test")["certificateError"].(string)
+		return strings.Contains(message, "codice 3")
+	})
+	calls, err := os.ReadFile(filepath.Join(w.root, "nginx.calls"))
+	if err != nil || !strings.Contains(string(calls), "-s reload") {
+		t.Errorf("nginx was not reloaded: %s %v", calls, err)
+	}
+
+	w.flag(t, "certbot-fails", false)
+	w = restartSites(t, w.root)
+	wait("renewal", func() bool {
+		calls, _ := os.ReadFile(filepath.Join(w.root, "certbot.calls"))
+		return strings.Contains(string(calls), "--cert-name old.test")
+	})
+	if w.site(t, "new.test")["certificateError"] != nil || w.site(t, "off.test")["certificateError"] != nil {
+		t.Error("only old.test needed a renewal")
+	}
+}
+
+func TestSiteLogs(t *testing.T) {
+	t.Parallel()
+	w := startSites(t)
+	w.warning(t, "site.create", object{"domain": "a.test", "kind": "static"}, "")
+	logs := func(source string, tail int) any {
+		t.Helper()
+		return w.ok(t, "viewer", "site.logs", object{"domain": "a.test", "source": source, "tail": tail}).(object)["logs"]
+	}
+	if got := logs("access", 10); got != "" { // non c'è ancora
+		t.Errorf("unexpected logs: %q", got)
+	}
+	must(t, os.WriteFile(filepath.Join(w.root, "sites/a.test/logs/access.log"), []byte("uno\ndue\xff\ntre\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(w.root, "sites/a.test/logs/error.log"),
+		[]byte(strings.Repeat("riga lunga\n", 200_000)+"ultima\n"), 0o644))
+	if got := logs("access", 2); got != "due�\ntre" {
+		t.Errorf("unexpected logs: %q", got)
+	}
+	if got := logs("error", 2); got != "riga lunga\nultima" {
+		t.Errorf("unexpected logs: %q", got)
+	}
+	w.fails(t, "viewer", "site.logs", object{"domain": "a.test", "source": "engine"}, "solo da nginx")
+	w.fails(t, "viewer", "site.logs", object{"domain": "a.test", "source": "../../x"}, "invalid request")
+	w.fails(t, "viewer", "site.logs", object{"domain": "b.test", "source": "error"}, "sito non trovato")
+}
+
+func TestSiteDeleteFiles(t *testing.T) {
+	t.Parallel()
+	w := startSites(t)
+	for _, domain := range []string{"a.test", "b.test"} {
+		w.warning(t, "site.create", object{"domain": domain, "kind": "static"}, "")
+	}
+	w.warning(t, "site.delete", object{"domain": "a.test", "deleteFiles": true}, "")
+	w.missing(t, "www/a.test")
+	w.missing(t, "sites/a.test")
+	if _, err := os.Stat(filepath.Join(w.root, "www/b.test/index.html")); err != nil {
+		t.Error(err)
+	}
+	// di un symlink si toglie il collegamento, non ciò a cui porta
+	must(t, os.MkdirAll(filepath.Join(w.root, "outside"), 0o755))
+	must(t, os.WriteFile(filepath.Join(w.root, "outside/mio"), nil, 0o644))
+	must(t, os.Symlink(filepath.Join(w.root, "outside"), filepath.Join(w.root, "www/l.test")))
+	w.warning(t, "site.create", object{"domain": "l.test", "kind": "static"}, "")
+	w.warning(t, "site.delete", object{"domain": "l.test", "deleteFiles": true}, "")
+	w.missing(t, "www/l.test")
+	w.content(t, "outside/mio", "")
+	for range 100 {
+		if left, _ := filepath.Glob(filepath.Join(w.root, "www/.nyra-deleted-*")); len(left) == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("the files were moved but not deleted")
+}
+
+// Con l'nginx di sistema i siti non hanno un utente: l'accesso non si può dare.
+func TestSiteSSHNeedsManagedNginx(t *testing.T) {
+	t.Parallel()
+	w := startSites(t)
+	w.warning(t, "site.create", object{"domain": "a.test", "kind": "static"}, "")
+	got := w.ok(t, "viewer", "site.ssh.get", object{"domain": "a.test"}).(object)
+	if message, _ := got["message"].(string); got["supported"] != false || message == "" || len(got["keys"].([]any)) != 0 {
+		t.Errorf("unexpected answer: %v", got)
+	}
+	add := object{"domain": "a.test", "name": "x"}
+	w.fails(t, "admin", "site.ssh.key.add", add, "SSH")
+	w.fails(t, "operator", "site.ssh.key.add", add, "requires the admin role")
+	add["publicKey"] = "ssh-ed25519 AAAA\ncommand=\"x\" ssh-ed25519 AAAA"
+	w.fails(t, "admin", "site.ssh.key.add", add, "invalid request")
+}
+
+func TestSiteDatabases(t *testing.T) {
+	t.Parallel()
+	w := startSites(t, "NYRA_PKG_SIMULATE=1", "NYRA_HOME="+t.TempDir())
+	const id = "mariadb@10.11"
+	link := func(name string) object { return object{"domain": "a.test", "instanceId": id, "name": name} }
+	linked := func(want ...string) {
+		t.Helper()
+		got := []string{}
+		for _, item := range w.site(t, "a.test")["databases"].([]any) {
+			if item.(object)["instanceId"] != id {
+				t.Errorf("unexpected link: %v", item)
+			}
+			got = append(got, item.(object)["name"].(string))
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("want databases %v, got %v", want, got)
+		}
+	}
+	w.fails(t, "admin", "site.database.link", link("uno"), "sito non trovato")
+	w.warning(t, "site.create", object{"domain": "a.test", "kind": "static"}, "")
+	w.fails(t, "admin", "site.database.link", link("uno"), "non esiste")
+	for _, name := range []string{"uno", "due"} {
+		w.ok(t, "admin", "db.database.create", object{"instanceId": id, "name": name})
+		w.ok(t, "admin", "site.database.link", link(name))
+	}
+	w.ok(t, "admin", "site.database.link", link("uno")) // due volte non lo raddoppia
+	linked("uno", "due")
+
+	// salvare le impostazioni del sito non perde i collegamenti
+	w.warning(t, "site.update", object{"domain": "a.test", "kind": "proxy", "proxyPort": 3000}, "")
+	linked("uno", "due")
+	// si scollega anche ciò che non esiste più
+	w.ok(t, "admin", "site.database.unlink", link("uno"))
+	w.ok(t, "admin", "site.database.unlink", link("mai-visto"))
+	linked("due")
+
+	redis := link("0")
+	redis["instanceId"] = "redis@8.0"
+	w.fails(t, "admin", "site.database.link", redis, "invalid request")
+	for _, opType := range []string{"site.database.link", "site.database.unlink"} {
+		w.fails(t, "operator", opType, link("due"), "requires the admin role")
+	}
+}
+
 func TestSitePHP(t *testing.T) {
 	t.Parallel()
 	w := startSites(t)
@@ -186,7 +387,7 @@ func TestSitePHP(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		upstream = "unix:/run/php/php8.3-fpm.sock"
 	}
-	w.conf(t, "p.test", fmt.Sprintf(header, "p.test", "p.test")+`    root ROOT/www/p.test;
+	w.conf(t, "p.test", fmt.Sprintf(header, "p.test", "p.test")+hidden+`    root ROOT/www/p.test;
     index index.php index.html;
     location / {
         try_files $uri $uri/ /index.php?$query_string;
@@ -200,6 +401,66 @@ func TestSitePHP(t *testing.T) {
 }
 `)
 	w.missing(t, "www/p.test/index.html") // la cartella non era vuota
+}
+
+func TestSitePublicDirAndRewrite(t *testing.T) {
+	t.Parallel()
+	w := startSites(t)
+	has := func(domain string, wanted bool, texts ...string) {
+		t.Helper()
+		content, err := os.ReadFile(filepath.Join(w.root, "sites", domain, "nginx.conf"))
+		must(t, err)
+		for _, text := range texts {
+			if strings.Contains(string(content), text) != wanted {
+				t.Errorf("%s: %q present: %v\n%s", domain, text, !wanted, content)
+			}
+		}
+	}
+	laravel := object{"domain": "l.test", "kind": "php", "phpVersion": "8.3", "publicDir": "public"}
+	w.warning(t, "site.create", laravel, "")
+	has("l.test", true, "root "+w.root+"/www/l.test/public;", "/index.php?$query_string")
+	if _, err := os.Stat(filepath.Join(w.root, "www/l.test/public/index.html")); err != nil {
+		t.Error(err)
+	}
+	w.missing(t, "www/l.test/index.html")
+	if site := w.site(t, "l.test"); site["publicDir"] != "public" || site["root"] != w.root+"/www/l.test" {
+		t.Errorf("unexpected site: %v", site)
+	}
+
+	laravel["publicDir"] = "web"
+	w.fails(t, "admin", "site.update", laravel, "non c'è")
+	must(t, os.MkdirAll(filepath.Join(w.root, "www/l.test/releases/1/public"), 0o755))
+	must(t, os.Symlink("releases/1", filepath.Join(w.root, "www/l.test/current")))
+	must(t, os.MkdirAll(filepath.Join(w.root, "outside"), 0o755))
+	must(t, os.Symlink(filepath.Join(w.root, "outside"), filepath.Join(w.root, "www/l.test/out")))
+	laravel["publicDir"] = "out"
+	w.fails(t, "admin", "site.update", laravel, "fuori dal sito")
+	laravel["publicDir"] = "current/public"
+	w.warning(t, "site.update", laravel, "")
+	has("l.test", true, "/www/l.test/current/public;")
+
+	laravel["rewrite"] = "prestashop"
+	w.warning(t, "site.update", laravel, "")
+	has("l.test", true, `rewrite ^/(\d)(\d)(?<size>-[\w-]+)?/.+\.(?<ext>jpe?g|png|webp|avif)$ /img/p/$1/$2/$1$2$size.$ext last;`, "/$admin/index.php")
+	laravel["rewrite"] = "wordpress"
+	w.warning(t, "site.update", laravel, "")
+	has("l.test", true, "wp-content/uploads")
+	laravel["rewrite"] = "none"
+	w.warning(t, "site.update", laravel, "")
+	has("l.test", false, "$query_string")
+	laravel["rewrite"] = "spa" // solo per i siti statici
+	w.warning(t, "site.update", laravel, "")
+	has("l.test", true, "/index.php?$query_string")
+
+	for rewrite, want := range map[string]string{"spa": "$uri $uri/ /index.html;", "html": "$uri $uri.html $uri/ =404;"} {
+		w.warning(t, "site.create", object{"domain": rewrite + ".test", "kind": "static", "rewrite": rewrite}, "")
+		has(rewrite+".test", true, want)
+	}
+	w.warning(t, "site.create", object{"domain": "p.test", "kind": "proxy", "proxyPort": 3000, "publicDir": "public", "rewrite": "spa"}, "")
+	if site := w.site(t, "p.test"); site["publicDir"] != "" || site["rewrite"] != "default" {
+		t.Errorf("a proxy has no files: %v", site)
+	}
+	has("p.test", false, "deny all")
 }
 
 func TestSiteRollback(t *testing.T) {
@@ -229,6 +490,11 @@ func TestSiteInvalidSettings(t *testing.T) {
 		"php without version": {"domain": "x.test", "kind": "php"},
 		"proxy without port":  {"domain": "x.test", "kind": "proxy", "proxyPort": nil},
 		"port out of range":   {"domain": "x.test", "kind": "proxy", "proxyPort": 70000},
+		"public dir outside":  {"domain": "x.test", "kind": "static", "publicDir": "../y"},
+		"absolute public dir": {"domain": "x.test", "kind": "static", "publicDir": "/etc"},
+		"hidden public dir":   {"domain": "x.test", "kind": "static", "publicDir": "a/.git"},
+		"directive in dir":    {"domain": "x.test", "kind": "static", "publicDir": "a;b"},
+		"unknown rewrite":     {"domain": "x.test", "kind": "static", "rewrite": "x"},
 		"path in domain":      {"domain": "../x", "kind": "static"},
 		"directive in alias":  {"domain": "x.test", "kind": "static", "aliases": []string{"a;b"}},
 		"newline in alias":    {"domain": "x.test", "kind": "static", "aliases": []string{"a\n"}},

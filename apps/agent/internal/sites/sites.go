@@ -4,16 +4,19 @@
 package sites
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"nyra/agent/internal/files"
 	"nyra/agent/internal/jobs"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/system"
@@ -30,8 +33,11 @@ var mu sync.Mutex
 type site struct {
 	*record
 	CertificateReady bool    `json:"certificateReady"`
+	CertificateEnd   *string `json:"certificateExpiresAt"`
+	CertificateError *string `json:"certificateError"` // dell'ultimo rinnovo automatico
 	Enabled          bool    `json:"enabled"`
-	AppState         *string `json:"appState"` // solo per i siti Node.js abilitati
+	AppState         *string `json:"appState"`  // solo per i siti Node.js abilitati
+	FilesPath        *string `json:"filesPath"` // la document root nel file manager
 }
 
 type listResult struct {
@@ -79,7 +85,16 @@ func List(*protocol.Request) (any, error) {
 	}
 	apps, owners := []*record{}, []int{}
 	for i, r := range records() {
-		out.Sites = append(out.Sites, site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain)})
+		r.SSHKeys = nil // le dà site.ssh.get
+		item := site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain), FilesPath: files.VirtualPath(r.Root)}
+		if item.CertificateReady {
+			if certificate, err := r.certificate(); err == nil {
+				end := certificate.NotAfter.UTC().Format("2006-01-02T15:04:05.000Z")
+				item.CertificateEnd = &end
+			}
+			item.CertificateError = renewals.failure(r.Domain)
+		}
+		out.Sites = append(out.Sites, item)
 		if r.Kind == "node" && out.Sites[i].Enabled {
 			apps, owners = append(apps, r), append(owners, i)
 		}
@@ -117,6 +132,9 @@ func Create(request *protocol.Request) (any, error) {
 	if err := r.prepareRoot(); err != nil {
 		return nil, err
 	}
+	if err := r.checkPublicDir(); err != nil {
+		return nil, err
+	}
 	if err := r.isolate(nginx); err != nil {
 		return nil, err
 	}
@@ -135,7 +153,7 @@ func Create(request *protocol.Request) (any, error) {
 	return result(warning), nil
 }
 
-// prepareRoot crea la document root e vi mette una pagina segnaposto se è
+// prepareRoot crea la cartella del sito, con quella pubblica, e vi mette una pagina segnaposto se è
 // vuota. Passa da os.Root perché la cartella dei siti è scrivibile da altri: se la cartella
 // è un symlink che esce, non ci scrive dentro.
 func (r *record) prepareRoot() error {
@@ -162,7 +180,13 @@ func (r *record) prepareRoot() error {
 	if !info.IsDir() {
 		return fmt.Errorf("%s esiste e non è una cartella", filepath.Join(system.WWWRoot(), domain))
 	}
-	directory, err := www.Open(domain)
+	target := filepath.Join(domain, filepath.FromSlash(r.PublicDir))
+	if r.PublicDir != "" && r.checkPublicDir() != nil {
+		if err := www.MkdirAll(target, 0o755); err != nil {
+			return fmt.Errorf("la cartella pubblica %q non si può creare: %w", r.PublicDir, err)
+		}
+	}
+	directory, err := www.Open(target)
 	if err != nil {
 		return err
 	}
@@ -174,7 +198,7 @@ func (r *record) prepareRoot() error {
 	if r.Kind == "node" {
 		name, content = "server.js", nodePlaceholder(content)
 	}
-	page, err := www.OpenFile(filepath.Join(domain, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	page, err := www.OpenFile(filepath.Join(target, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
@@ -212,6 +236,10 @@ func Update(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
+	r.Databases, r.SSHKeys = previous.Databases, previous.SSHKeys
+	if err := r.checkPublicDir(); err != nil {
+		return nil, err
+	}
 	if err := r.isolate(nginx); err != nil {
 		return nil, err
 	}
@@ -222,11 +250,14 @@ func Update(request *protocol.Request) (any, error) {
 		return nil, errors.Join(err, previous.save())
 	}
 	if !isEnabled(r.Domain) {
-		return result(""), nil // verrà validata all'abilitazione
+		return result(""), r.syncCLI() // il resto verrà validato all'abilitazione
 	}
 	warning, err := testAndReload()
 	if err != nil {
 		return nil, rollback(err, previous.save())
+	}
+	if err := r.syncCLI(); err != nil { // la versione di PHP o Node.js può essere cambiata
+		warning = strings.TrimSpace(warning + "\nAccesso SSH: " + err.Error())
 	}
 	return result(warning), nil
 }
@@ -246,7 +277,7 @@ func Toggle(request *protocol.Request) (any, error) {
 	link := enabledLink(nginx.dir, domain)
 	var err error
 	if request.Operation.Payload.Bool("enabled", false) {
-		if err := r.checkRequirements(nginx); err != nil {
+		if err := errors.Join(r.checkRequirements(nginx), r.checkPublicDir()); err != nil {
 			return nil, err
 		}
 		if err := r.isolate(nginx); err != nil {
@@ -269,7 +300,7 @@ func Toggle(request *protocol.Request) (any, error) {
 	return result(warning), nil
 }
 
-// Delete toglie il sito dal pannello; la document root non si tocca.
+// Delete toglie il sito dal pannello e, se richiesto, anche i suoi file.
 func Delete(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -277,6 +308,10 @@ func Delete(request *protocol.Request) (any, error) {
 	r := readRecord(domain)
 	if r == nil {
 		return nil, errNotFound
+	}
+	// per primo: con una sessione aperta si continuerebbe a scrivere nei file
+	if err := r.disableSSH(); err != nil {
+		return nil, err
 	}
 	if dir := enabledDir(); dir != "" {
 		if err := remove(enabledLink(dir, domain)); err != nil {
@@ -288,6 +323,12 @@ func Delete(request *protocol.Request) (any, error) {
 	if err != nil {
 		warning = strings.TrimSpace(err.Error() + "\n" + syncApps()) // il sito è già stato tolto
 	}
+	if request.Operation.Payload.Bool("deleteFiles", false) {
+		// se non riesce il sito resta in elenco e si può riprovare
+		if err := discardRoot(r.Root); err != nil {
+			return nil, err
+		}
+	}
 	if err := removeSiteDir(domain); err != nil {
 		return nil, err
 	}
@@ -297,6 +338,27 @@ func Delete(request *protocol.Request) (any, error) {
 		}
 	}
 	return result(warning), nil
+}
+
+const discarded = ".nyra-deleted-"
+
+// discardRoot sposta via la document root e la elimina in background: con tanti
+// file il pannello smetterebbe di aspettare. Di un symlink messo da un admin
+// toglie solo il collegamento.
+func discardRoot(root string) error {
+	name := filepath.Join(filepath.Dir(root), discarded+rand.Text())
+	if err := os.Rename(root, name); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("i file del sito non sono stati eliminati: %w", err)
+	}
+	go func() {
+		if err := os.RemoveAll(name); err != nil {
+			log.Printf("cannot delete %s: %v", name, err)
+		}
+	}()
+	return nil
 }
 
 // removeSiteDir riprova: un reload chiesto poco prima e ancora in corso può
@@ -368,7 +430,13 @@ func IssueCertificate(request *protocol.Request) (any, error) {
 	if err := os.MkdirAll(r.acmeRoot(currentFrontend()), 0o755); err != nil {
 		return nil, err
 	}
-	directory := letsencryptDir()
+	return start(r.requestCertificate(certbot, email, nil))
+}
+
+// requestCertificate avvia il job che chiede o rinnova il certificato. Se non è
+// ancora da rinnovare, certbot tiene quello che c'è.
+func (r *record) requestCertificate(certbot string, email *string, finally func(error)) (jobs.StartResult, error) {
+	domain, directory := r.Domain, letsencryptDir()
 	args := []string{"certonly", "--webroot", "--webroot-path", r.acmeRoot(currentFrontend()), "--cert-name", domain, "-d", domain}
 	for _, alias := range r.Aliases {
 		args = append(args, "-d", alias)
@@ -382,12 +450,12 @@ func IssueCertificate(request *protocol.Request) (any, error) {
 	args = append(args, "--config-dir", directory,
 		"--work-dir", filepath.Join(directory, "work"), "--logs-dir", filepath.Join(directory, "logs"))
 
-	return start(runner.Start(jobMeta{"ssl.issue", domain}, []jobs.Step{
+	return runner.Start(jobMeta{"ssl.issue", domain}, []jobs.Step{
 		{Label: fmt.Sprintf("certbot certonly (%s)", domain), Binary: certbot, Args: args},
 		{Label: "attivazione del certificato sul vhost", Run: func(logLine func(string)) error {
 			return activateCertificate(domain, email, logLine)
 		}},
-	}, nil))
+	}, finally)
 }
 
 // start evita di restituire un risultato vuoto insieme a un errore.

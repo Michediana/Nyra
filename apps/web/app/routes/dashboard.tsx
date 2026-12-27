@@ -25,6 +25,7 @@ const pageTitles: Record<string, string> = {
   "/docker/networks": "Docker — Network",
   "/docker/volumes": "Docker — Volumi",
   "/docker/compose": "Docker — Compose",
+  "/webserver": "Siti web",
   "/database": "Database",
   "/backups": "Backup dei database",
   "/terminal": "Terminale",
@@ -43,7 +44,9 @@ const STACK_REFRESH_MS = 10 * 60_000;
 export default function DashboardLayout({ loaderData }: Route.ComponentProps) {
   const { user } = loaderData;
   const location = useLocation();
-  const pageTitle = pageTitles[location.pathname] ?? "Dashboard";
+  const pageTitle =
+    pageTitles[location.pathname] ??
+    (location.pathname.startsWith("/webserver/") ? pageTitles["/webserver"] : "Dashboard");
 
   // Non nel loader: la dashboard lo ripete ogni secondo per le metriche.
   const [stack, setStack] = useState<Stack | null>(null);

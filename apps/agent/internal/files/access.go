@@ -135,19 +135,30 @@ func isAdmin(request *protocol.Request) bool { return request.Identity.Role == "
 
 // restrictedBase è il percorso virtuale della cartella dei siti.
 func restrictedBase() (real, virtual string, err error) {
-	root, err := filepath.Abs(fsRoot())
-	if err != nil {
-		return "", "", err
-	}
 	www, err := filepath.Abs(system.WWWRoot())
 	if err != nil {
 		return "", "", err
 	}
-	relative, err := filepath.Rel(root, www)
-	if err != nil || !filepath.IsLocal(relative) {
+	name := VirtualPath(www)
+	if name == nil {
 		return "", "", errors.New("the sites folder is outside the file manager root")
 	}
-	return www, path.Join("/", filepath.ToSlash(relative)), nil
+	return www, *name, nil
+}
+
+// VirtualPath traduce un percorso reale in quello usato dal file manager, nil
+// se è fuori dalla sua radice.
+func VirtualPath(real string) *string {
+	root, err := filepath.Abs(fsRoot())
+	if err != nil {
+		return nil
+	}
+	relative, err := filepath.Rel(root, real)
+	if err != nil || !filepath.IsLocal(relative) {
+		return nil
+	}
+	name := path.Join("/", filepath.ToSlash(relative))
+	return &name
 }
 
 func open(request *protocol.Request) (*access, error) {

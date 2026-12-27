@@ -24,7 +24,7 @@ type agentRoute struct {
 	bodyLimit int64
 }
 
-var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "nodeVersion", "startCommand", "engine", "ssl"}
+var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "nodeVersion", "startCommand", "engine", "publicDir", "rewrite", "ssl"}
 
 var agentRoutes = map[string]agentRoute{
 	"POST /api/system/service-restart": {role: "operator", operation: "service.restart", fields: []string{"service"}},
@@ -97,7 +97,15 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/sites/restart":    {role: "operator", operation: "site.app.restart", fields: []string{"domain"}, result: true},
 	"GET /api/sites/logs":        {role: "viewer", operation: "site.app.logs", fields: []string{"domain", "tail"}, result: true},
 	"POST /api/sites/ssl-issue":  {role: "admin", operation: "site.ssl.issue", fields: []string{"domain", "email"}, result: true},
-	"POST /api/sites/delete":     {role: "admin", operation: "site.delete", fields: []string{"domain"}, result: true},
+	"POST /api/sites/delete":     {role: "admin", operation: "site.delete", fields: []string{"domain", "deleteFiles"}, result: true},
+
+	"GET /api/sites/web-logs":        {role: "viewer", operation: "site.logs", fields: []string{"domain", "source", "tail"}, result: true},
+	"GET /api/sites/ssh":             {role: "viewer", operation: "site.ssh.get", fields: []string{"domain"}, result: true},
+	"POST /api/sites/ssh/key-add":    {role: "admin", operation: "site.ssh.key.add", fields: []string{"domain", "name", "publicKey"}, result: true},
+	"POST /api/sites/ssh/key-remove": {role: "admin", operation: "site.ssh.key.remove", fields: []string{"domain", "fingerprint"}},
+
+	"POST /api/sites/databases/link":   {role: "admin", operation: "site.database.link", fields: []string{"domain", "instanceId", "name"}},
+	"POST /api/sites/databases/unlink": {role: "admin", operation: "site.database.unlink", fields: []string{"domain", "instanceId", "name"}},
 }
 
 func (s *server) forward(route agentRoute) http.HandlerFunc {

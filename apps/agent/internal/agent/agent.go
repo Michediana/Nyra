@@ -60,6 +60,14 @@ var handlers = map[string]handler{
 	"site.delete":      {"admin", sites.Delete},
 	"site.ssl.issue":   {"admin", sites.IssueCertificate},
 
+	"site.logs":           {"viewer", sites.Logs},
+	"site.ssh.get":        {"viewer", sites.SSH},
+	"site.ssh.key.add":    {"admin", sites.AddSSHKey},
+	"site.ssh.key.remove": {"admin", sites.RemoveSSHKey},
+
+	"site.database.link":   {"admin", sites.LinkDatabase},
+	"site.database.unlink": {"admin", sites.UnlinkDatabase},
+
 	"docker.info":             {"viewer", docker.Info},
 	"docker.job":              {"viewer", docker.Job},
 	"docker.stats":            {"viewer", docker.Stats},

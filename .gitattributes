@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# finiscono su Linux anche quando si compila da Windows
+*.sh text eol=lf

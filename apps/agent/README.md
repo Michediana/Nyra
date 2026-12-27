@@ -28,6 +28,13 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - I percorsi dei certificati manuali devono essere assoluti e senza spazi o caratteri speciali, perché finiscono in `nginx.conf`.
 - Con Let's Encrypt i percorsi indicati dal client vengono ignorati: li decide l'agent.
 - Le modifiche ai siti vengono eseguite una alla volta.
+- Un sito può essere collegato a più database (`site.database.link`). In `site.json` restano solo istanza e nome: gli utenti si leggono dall'istanza e la password non viene conservata. Eliminare il sito (`site.delete`), o scollegarlo, non tocca i database.
+- I file si eliminano solo con `deleteFiles`: la cartella viene spostata e cancellata in background, e se il server si riavvia si finisce alla partenza. I database li elimina il pannello, uno per volta e prima del sito: se uno fallisce il sito resta.
+- Ogni ora, e all'avvio, l'agent rinnova i certificati Let's Encrypt a cui resta meno di un terzo della durata e ricarica nginx se un certificato è cambiato, anche se l'ha rinnovato il timer di certbot o se uno manuale è stato sostituito. Dopo un errore riprova ogni 12 ore. I siti spenti non si rinnovano.
+- `site.logs` legge gli accessi e gli errori di nginx e il log di Apache o OpenLiteSpeed; `site.app.logs` quello dell'app Node.js.
+- Un sito PHP o statico può esporre solo una sua sottocartella (`publicDir`, es. `public`), che può passare da un collegamento (`current/public`). Se manca viene creata solo insieme al sito. Il proprietario del sito può sempre cambiarla con un collegamento verso un altro: nginx segue solo quelli verso file dello stesso proprietario, contando dalla cartella del sito, e Apache gira con l'utente del sito. OpenLiteSpeed non controlla la cartella radice, quindi con lui non si può usare.
+- Le regole di riscrittura (`rewrite`, in `rewrite.go`) valgono con il solo nginx: gli altri leggono i `.htaccess`. Quelle di PrestaShop seguono la sua documentazione.
+- I file e le cartelle che iniziano con un punto (`.env`, `.git`) non si aprono mai dal web, tranne `/.well-known`. I siti creati prima di questa regola la prendono al primo salvataggio o alla riattivazione.
 - Nginx riceve sempre le richieste. Ogni sito statico o PHP sceglie se farsi servire da nginx stesso, da Apache o da OpenLiteSpeed (`engine`), che ascoltano solo su `127.0.0.1`.
 - Apache e OpenLiteSpeed hanno un solo file con tutti i loro siti abilitati, `/nyra/etc/<app>/sites.conf`, riscritto e verificato a ogni modifica. Se non è valido torna quello di prima.
 - OpenLiteSpeed legge i `.htaccess` solo all'avvio: dopo una modifica va riavviato.
@@ -105,6 +112,19 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`in
 - Node.js è firmato da singole persone: quando ne arriva una nuova, le sue versioni non si installano finché la chiave non è in `keys/node.asc`.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
 
+## Accesso SSH ai siti
+
+Ogni sito può avere il suo accesso SSH, SFTP e rsync, chiuso nella sua cartella (`internal/sites/ssh.go`, `jail.go`, `jail.sh`). Richiede Linux, l'nginx di Nyra e `openssh-server`.
+
+- È attivo quando c'è almeno una chiave. Le password non valgono mai. Se la coppia la crea Nyra, la chiave privata si vede una volta sola e non viene conservata.
+- Usa il server SSH del sistema: nessun processo in più. In `/etc/ssh/sshd_config.d/nyra-sites.conf` c'è un blocco che vale solo per il gruppo `nyra-ssh`. Prima di ricaricarlo si controlla che la configurazione sia valida e che per root non cambi niente, altrimenti si torna indietro. Tolta l'ultima chiave il file sparisce.
+- sshd chiude l'utente in `/nyra/jail/<utente>`, montata in memoria dal servizio `nyra-jail-<utente>`, che la rifà a ogni avvio. Dentro ci sono `/usr` e `/nyra/server` in sola lettura, la cartella del sito e la sua home (`/nyra/data/sites/<utente>`). Non ci sono gli altri siti, `/etc` e `/run` del server, `sudo` funzionante o (da Linux 5.8) i processi altrui.
+- `php`, `node` e `npm` sono nella versione del sito, o nella più recente se il sito non li usa; `php8.4` e simili ci sono sempre. `mysql` e `mysqldump` sono quelli di MariaDB o MySQL. PHP da riga di comando non ha limite di memoria.
+- Non si possono inoltrare porte né aprire tunnel. La rete invece è quella del server: da dentro si raggiungono i servizi su `127.0.0.1`, come può già fare il codice del sito, e i database chiedono comunque la password.
+- Non c'è un limite di CPU, memoria o disco per sessione.
+- Togliere una chiave chiude tutte le sessioni del sito. PHP e l'app Node.js, che girano con lo stesso utente fuori dalla gabbia, restano accesi.
+- Il test vero (`TestSiteSSHReal`) si lancia con `NYRA_TEST_SSH=1`, come root, solo in una macchina usa e getta con systemd: installa le app e modifica sshd.
+
 ## Database e utenti
 
 Si creano dal pannello per MariaDB, MySQL e MongoDB installati sotto `/nyra` (`internal/databases`), solo da admin. In Redis i database sono numerati e la password è una sola.
@@ -158,6 +178,8 @@ NYRA_TEST_NODE_SITES=24.23.0,26.15.1 go test -run TestNodeSitesReal ./contract  
 NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis
 NYRA_TEST_OFFSITE= go test -run TestOffsiteReal ./contract   # come sopra: copie esterne con OpenSSH, o con il servizio S3 indicato
 NYRA_TEST_S3=http://127.0.0.1:7070,bucket,chiave,segreto go test -run TestS3Real ./internal/remote   # non installa niente
+NYRA_TEST_REWRITE=1 go test -run TestRewriteReal ./contract   # come sopra: cartella pubblica e riscrittura, con nginx, Apache e OpenLiteSpeed
+NYRA_TEST_SSH=1 go test -run TestSiteSSHReal ./contract   # come sopra: accesso SSH ai siti, con nginx, PHP, Node.js e MariaDB
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```
 

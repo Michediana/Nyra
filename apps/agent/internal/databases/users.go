@@ -69,6 +69,15 @@ func manageable(id string) (*stack.Instance, error) {
 	return nil, fmt.Errorf("%s non è installato", id)
 }
 
+// Check: l'istanza c'è e contiene il database.
+func Check(id, name string) error {
+	i, err := manageable(id)
+	if err != nil {
+		return err
+	}
+	return checkDatabases(*i, []string{name}, nil)
+}
+
 // request comune a tutte le modifiche.
 func begin(request *protocol.Request) (*stack.Instance, protocol.Object, error) {
 	payload := request.Operation.Payload

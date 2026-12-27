@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/system"
@@ -30,21 +32,62 @@ type record struct {
 	NodeVersion  *string      `json:"nodeVersion"`
 	StartCommand *string      `json:"startCommand"`
 	Engine       string       `json:"engine"`
+	PublicDir    string       `json:"publicDir"` // sottocartella di Root esposta sul web
+	Rewrite      string       `json:"rewrite"`
 	SSL          *sslSettings `json:"ssl"`
 	Root         string       `json:"root"`
 	User         string       `json:"user,omitempty"` // vuoto con l'nginx di sistema
+	Databases    []database   `json:"databases"`
+	SSHKeys      []sshKey     `json:"sshKeys,omitempty"`
 	CreatedAt    string       `json:"createdAt"`
 }
 
 // isProxy: nginx passa le richieste dritte alla porta dell'app.
 func (r *record) isProxy() bool { return r.Kind == "proxy" || r.Kind == "node" }
 
+// docRoot è la cartella esposta sul web.
+func (r *record) docRoot() string { return filepath.Join(r.Root, filepath.FromSlash(r.PublicDir)) }
+
+// checkPublicDir: può essere un collegamento, come in "current/public", ma non
+// uscire dal sito. Il proprietario del sito potrebbe cambiarlo dopo: a quello
+// pensano i web server, qui si danno solo messaggi chiari.
+func (r *record) checkPublicDir() error {
+	if r.PublicDir == "" {
+		return nil
+	}
+	info, err := os.Stat(r.docRoot())
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("la cartella pubblica %q non c'è nel sito: creala o carica prima i file", r.PublicDir)
+	}
+	root, err := filepath.EvalSymlinks(r.Root)
+	if err != nil {
+		return err
+	}
+	dir, err := filepath.EvalSymlinks(r.docRoot())
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(dir, root+string(filepath.Separator)) {
+		return fmt.Errorf("la cartella pubblica %q porta fuori dal sito", r.PublicDir)
+	}
+	return nil
+}
+
 func (r *record) applyDefaults() {
 	if r.Aliases == nil {
 		r.Aliases = []string{}
 	}
+	if r.Databases == nil {
+		r.Databases = []database{}
+	}
 	if r.Engine == "" || r.isProxy() {
 		r.Engine = "nginx"
+	}
+	if r.isProxy() {
+		r.PublicDir = ""
+	}
+	if !slices.Contains(rewrites[r.Kind], r.Rewrite) {
+		r.Rewrite = "default"
 	}
 	if r.SSL == nil {
 		r.SSL = &sslSettings{Mode: "none", RedirectHTTP: true}
@@ -65,6 +108,12 @@ func parseSettings(payload protocol.Object) (*record, error) {
 	}
 	if id := payload.OptionalString("engine"); id != nil {
 		r.Engine = *id
+	}
+	if dir := payload.OptionalString("publicDir"); dir != nil {
+		r.PublicDir = *dir
+	}
+	if rewrite := payload.OptionalString("rewrite"); rewrite != nil {
+		r.Rewrite = *rewrite
 	}
 	if ssl, ok := payload.Object("ssl"); ok {
 		r.SSL = &sslSettings{
@@ -155,14 +204,19 @@ func (r *record) save() error {
 	if err := os.MkdirAll(filepath.Join(siteDir(r.Domain), "logs"), 0o755); err != nil {
 		return err
 	}
+	if err := r.saveSettings(); err != nil {
+		return err
+	}
+	return system.WriteAtomic(confFile(r.Domain), []byte(conf), 0o644)
+}
+
+// saveSettings scrive solo site.json: basta per ciò che nginx non usa.
+func (r *record) saveSettings() error {
 	content, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := system.WriteAtomic(siteFile(r.Domain), content, 0o644); err != nil {
-		return err
-	}
-	return system.WriteAtomic(confFile(r.Domain), []byte(conf), 0o644)
+	return system.WriteAtomic(siteFile(r.Domain), content, 0o644)
 }
 
 func exists(path string) bool {

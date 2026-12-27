@@ -270,9 +270,33 @@ func TestAgentRoutes(t *testing.T) {
 	if last.Operation.Payload["jobId"] != "j1" {
 		t.Errorf("jobId non inoltrato: %+v", last)
 	}
-	c.expect(200, "POST", "/api/sites/create", `{"domain":"a.test","kind":"node","nodeVersion":"24","startCommand":"npm start","root":"/etc"}`)
-	if p := last.Operation.Payload; p["nodeVersion"] != "24" || p["startCommand"] != "npm start" || len(p) != 4 {
+	c.expect(200, "POST", "/api/sites/create", `{"domain":"a.test","kind":"node","nodeVersion":"24","startCommand":"npm start","publicDir":"public","rewrite":"spa","root":"/etc"}`)
+	if p := last.Operation.Payload; p["nodeVersion"] != "24" || p["startCommand"] != "npm start" || p["publicDir"] != "public" || p["rewrite"] != "spa" || len(p) != 6 {
 		t.Errorf("campi inattesi: %v", p)
+	}
+	c.expect(200, "POST", "/api/sites/databases/link", `{"domain":"a.test","instanceId":"mysql@8.4","name":"x","username":"u"}`)
+	if p := last.Operation.Payload; last.Operation.Type != "site.database.link" || p["instanceId"] != "mysql@8.4" || len(p) != 3 {
+		t.Errorf("campi inattesi: %+v", last)
+	}
+	c.expect(200, "GET", "/api/sites/web-logs?domain=a.test&source=error&tail=50", "")
+	if p := last.Operation.Payload; last.Operation.Type != "site.logs" || p["source"] != "error" || p["tail"] != 50.0 || len(p) != 3 {
+		t.Errorf("campi inattesi: %+v", last)
+	}
+	c.expect(200, "POST", "/api/sites/delete", `{"domain":"a.test","deleteFiles":true}`)
+	if last.Operation.Payload["deleteFiles"] != true {
+		t.Errorf("deleteFiles non inoltrato: %+v", last)
+	}
+	c.expect(200, "GET", "/api/sites/ssh?domain=a.test", "")
+	if last.Operation.Type != "site.ssh.get" {
+		t.Errorf("richiesta inattesa: %+v", last)
+	}
+	c.expect(200, "POST", "/api/sites/ssh/key-add", `{"domain":"a.test","name":"io","publicKey":"ssh-ed25519 A","x":1}`)
+	if p := last.Operation.Payload; last.Operation.Type != "site.ssh.key.add" || p["publicKey"] != "ssh-ed25519 A" || len(p) != 3 {
+		t.Errorf("campi inattesi: %+v", last)
+	}
+	c.expect(200, "POST", "/api/sites/ssh/key-remove", `{"domain":"a.test","fingerprint":"SHA256:x"}`)
+	if p := last.Operation.Payload; last.Operation.Type != "site.ssh.key.remove" || p["fingerprint"] != "SHA256:x" {
+		t.Errorf("campi inattesi: %+v", last)
 	}
 	// i campi sconosciuti, o con maiuscole diverse, non passano
 	if c.expect(200, "POST", "/api/files/mkdir", `{"path":"/a","name":"b","Path":"/c","x":1}`)["ok"] != true {

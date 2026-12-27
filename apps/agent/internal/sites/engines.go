@@ -129,6 +129,11 @@ func (r *record) checkRequirements(f frontend) error {
 	if r.Kind == "node" {
 		return r.checkNode(f)
 	}
+	if r.Engine == "openlitespeed" && r.PublicDir != "" {
+		// legge i file di tutti i siti e non controlla se la cartella radice è un
+		// collegamento: un sito potrebbe farla puntare a un altro
+		return errors.New("con OpenLiteSpeed la cartella pubblica non si può scegliere: usa solo nginx, o Apache")
+	}
 	if r.Engine != "nginx" {
 		available, err := f.engines()
 		if err != nil {
@@ -266,20 +271,29 @@ func apacheConf(server stack.Instance, sites []*record) (string, error) {
     </FilesMatch>
 `, socket)
 		}
+		parent := ""
+		if r.PublicDir != "" { // può passare da un collegamento, come "current/public"
+			parent = fmt.Sprintf(`    <Directory "%s">
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+`, r.Root)
+		}
 		fmt.Fprintf(&conf, `
 <VirtualHost 127.0.0.1:%[1]d>
     ServerName %[2]s
 %[3]s    AssignUserID %[8]s %[8]s
     DocumentRoot "%[4]s"
     ErrorLog "%[5]s"
-    <Directory "%[4]s">
+%[9]s    <Directory "%[4]s">
         Options -Indexes +FollowSymLinks
         AllowOverride All
         Require all granted
         DirectoryIndex %[6]s
     </Directory>
 %[7]s</VirtualHost>
-`, server.Port, address, aliases, r.Root, server.Log(r.Domain+".log"), index, handler, r.User)
+`, server.Port, address, aliases, r.docRoot(), server.Log(r.Domain+".log"), index, handler, r.User, parent)
 	}
 	return conf.String(), nil
 }

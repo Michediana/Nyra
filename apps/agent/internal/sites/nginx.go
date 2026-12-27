@@ -173,10 +173,11 @@ func (r *record) backendConf(f frontend) (string, error) {
 			}
 			upstream = "unix:" + socket
 		}
+		before, fallback, after := r.phpRewrite()
 		return fmt.Sprintf(`    root %s;
     index index.php index.html;
-    location / {
-        try_files $uri $uri/ /index.php?$query_string;
+%s    location / {
+        try_files $uri $uri/ %s;
     }
     location ~ \.php$ {
         include %s;
@@ -184,15 +185,22 @@ func (r *record) backendConf(f frontend) (string, error) {
         fastcgi_index index.php;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
     }
-`, r.Root, f.fastcgi, upstream), nil
+%s`, r.docRoot(), before, fallback, f.fastcgi, upstream, after), nil
 	}
 	return fmt.Sprintf(`    root %s;
     index index.html index.htm;
     location / {
-        try_files $uri $uri/ =404;
+        try_files %s;
     }
-`, r.Root), nil
+`, r.docRoot(), r.staticFiles()), nil
 }
+
+// hiddenFiles: .env e .git contengono password e codice. Vale per tutti i web
+// server dietro nginx e sta prima delle altre regole.
+const hiddenFiles = `    location ~ /\.(?!well-known(/|$)) {
+        deny all;
+    }
+`
 
 // acmeRoot è dove certbot scrive le verifiche. Con l'nginx di Nyra è fuori dal
 // sito: certbot è root e il sito potrebbe dirottarne le scritture.
@@ -211,8 +219,12 @@ func (r *record) nginxConf() (string, error) {
 	}
 	if nginx.managed && r.Engine == "nginx" && !r.isProxy() {
 		// nginx legge i file di tutti i siti: un collegamento verso il file di
-		// un altro proprietario non va seguito
-		backend = "    disable_symlinks if_not_owner from=$document_root;\n" + backend
+		// un altro proprietario non va seguito. Si controlla da dopo la cartella
+		// del sito: quella pubblica è sua e può essere un collegamento
+		backend = fmt.Sprintf("    disable_symlinks if_not_owner from=%s;\n", r.Root) + backend
+	}
+	if !r.isProxy() {
+		backend = hiddenFiles + backend
 	}
 	names := strings.Join(append([]string{r.Domain}, r.Aliases...), " ")
 	logs := filepath.Join(siteDir(r.Domain), "logs")

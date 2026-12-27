@@ -12,6 +12,7 @@ export default [
     route("docker/volumes", "routes/docker.volumes.tsx"),
     route("docker/compose", "routes/docker.compose.tsx"),
     route("webserver", "routes/webserver.tsx"),
+    route("webserver/:domain", "routes/webserver.site.tsx"),
     route("database", "routes/database.tsx"),
     route("backups", "routes/backups.tsx"),
     route("terminal", "routes/terminal.tsx"),

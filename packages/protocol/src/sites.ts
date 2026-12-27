@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PkgJobId, PkgJobState } from "./catalog.js";
+import { DbExistingName, DbManagedInstanceId } from "./db.js";
 
 /** Dominio di un sito (anche il nome della directory di configurazione e il
  * suffisso del file vhost): solo minuscole, cifre, "-" e ".", etichette non
@@ -44,6 +45,27 @@ export type SiteStartCommand = z.infer<typeof SiteStartCommand>;
 export const SiteEngine = z.enum(["nginx", "apache", "openlitespeed"]);
 export type SiteEngine = z.infer<typeof SiteEngine>;
 
+/** Sottocartella del sito esposta sul web ("public"); vuota se è il sito intero.
+ * Niente "..", cartelle nascoste o caratteri speciali: finisce nella
+ * configurazione dei web server. Non con OpenLiteSpeed: vedi checkRequirements. */
+export const SitePublicDir = z
+  .string()
+  .max(255)
+  .regex(
+    /^([A-Za-z0-9_-][A-Za-z0-9_.-]*(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)?$/,
+    "invalid public directory",
+  );
+export type SitePublicDir = z.infer<typeof SitePublicDir>;
+
+/** Cosa fa nginx con gli indirizzi che non sono un file. Apache e OpenLiteSpeed
+ * usano invece i .htaccess del sito.
+ * - default: PHP passa tutto a index.php, statico risponde 404
+ * - wordpress, prestashop, none (404): solo PHP
+ * - spa (index.html), html (/pagina → pagina.html): solo statico
+ * Una regola che non vale per il tipo di sito diventa default. */
+export const SiteRewrite = z.enum(["default", "none", "wordpress", "prestashop", "spa", "html"]);
+export type SiteRewrite = z.infer<typeof SiteRewrite>;
+
 export const SiteLetsencryptEmail = z
   .string()
   .max(255)
@@ -85,6 +107,8 @@ export const SiteSettings = z
     nodeVersion: SiteNodeVersion.nullable().default(null),
     startCommand: SiteStartCommand.nullable().default(null),
     engine: SiteEngine.default("nginx"),
+    publicDir: SitePublicDir.default(""),
+    rewrite: SiteRewrite.default("default"),
     ssl: SiteSsl.default(() => ({ ...SSL_NONE })),
   })
   .refine((site) => site.kind !== "php" || site.phpVersion !== null, {
@@ -110,6 +134,14 @@ export type SiteSettings = z.infer<typeof SiteSettings>;
 export const SiteAppState = z.enum(["active", "inactive", "failed", "unknown"]);
 export type SiteAppState = z.infer<typeof SiteAppState>;
 
+/** Un database usato dal sito. È solo un'indicazione per il pannello: gli utenti
+ * si leggono dall'istanza e la password non viene mai conservata. */
+export const SiteDatabase = z.object({
+  instanceId: DbManagedInstanceId,
+  name: DbExistingName,
+});
+export type SiteDatabase = z.infer<typeof SiteDatabase>;
+
 export const Site = z.object({
   domain: SiteDomain,
   aliases: z.array(SiteDomain),
@@ -119,12 +151,22 @@ export const Site = z.object({
   nodeVersion: SiteNodeVersion.nullable(),
   startCommand: SiteStartCommand.nullable(),
   engine: SiteEngine,
+  publicDir: SitePublicDir,
+  rewrite: SiteRewrite,
   ssl: SiteSsl,
   /** true quando i file del certificato esistono sul disco: solo allora il
    * vhost espone anche la porta 443. */
   certificateReady: z.boolean(),
-  /** Document root sul filesystem reale (informativo per la UI). */
+  /** Scadenza del certificato in uso; null se non c'è o non si può leggere. */
+  certificateExpiresAt: z.string().nullable(),
+  /** Perché l'ultimo rinnovo automatico non è riuscito. */
+  certificateError: z.string().nullable(),
+  /** Cartella del sito sul filesystem reale; sul web c'è root/publicDir. */
   root: z.string(),
+  /** La cartella del sito come la vede il file manager; null se ne è fuori. */
+  filesPath: z.string().nullable(),
+  /** Collegati con site.database.link; possono non esistere più. */
+  databases: z.array(SiteDatabase),
   /** true quando il vhost è linkato nella directory dei siti attivi di nginx. */
   enabled: z.boolean(),
   /** Stato dell'app, solo per i siti Node.js abilitati. */
@@ -147,6 +189,43 @@ export const SiteListResult = z.object({
   engines: z.array(SiteEngine),
 });
 export type SiteListResult = z.infer<typeof SiteListResult>;
+
+/** access ed error sono di nginx; engine è il log di Apache o OpenLiteSpeed. */
+export const SiteLogSource = z.enum(["access", "error", "engine"]);
+export type SiteLogSource = z.infer<typeof SiteLogSource>;
+
+export const SiteSshKeyName = z.string().regex(/^[^\x00-\x20\x7f][^\x00-\x1f\x7f]{0,63}$/, "invalid key name");
+/** Una riga di authorized_keys: l'agent ne tiene solo tipo e chiave. */
+export const SiteSshPublicKey = z.string().max(8192).regex(/^[^\x00-\x1f\x7f]+$/, "invalid public key");
+export const SiteSshFingerprint = z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/, "invalid fingerprint");
+
+export const SiteSshKey = z.object({
+  name: SiteSshKeyName,
+  type: z.string(),
+  fingerprint: SiteSshFingerprint,
+  createdAt: z.string(),
+});
+export type SiteSshKey = z.infer<typeof SiteSshKey>;
+
+/** L'accesso SSH è attivo quando c'è almeno una chiave. */
+export const SiteSshResult = z.object({
+  /** false: message dice cosa manca. */
+  supported: z.boolean(),
+  message: z.string().nullable(),
+  username: z.string().nullable(),
+  port: z.number().int().nullable(),
+  /** L'accesso c'è, ma qualcosa può impedire di entrare. */
+  warning: z.string().nullable(),
+  keys: z.array(SiteSshKey),
+});
+export type SiteSshResult = z.infer<typeof SiteSshResult>;
+
+export const SiteSshKeyAddResult = z.object({
+  fingerprint: SiteSshFingerprint,
+  /** Solo se la chiave l'ha creata Nyra, che non la conserva. */
+  privateKey: z.string().nullable(),
+});
+export type SiteSshKeyAddResult = z.infer<typeof SiteSshKeyAddResult>;
 
 /** Esito di una mutazione: warning non nullo quando la configurazione è stata
  * scritta ma nginx non ha potuto ricaricarla (es. servizio fermo). */

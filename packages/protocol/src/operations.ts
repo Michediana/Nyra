@@ -8,7 +8,16 @@ import {
   DockerName,
   MAX_COMPOSE_FILE_BYTES,
 } from "./docker.js";
-import { SiteDomain, SiteLetsencryptEmail, SiteSettings } from "./sites.js";
+import {
+  SiteDatabase,
+  SiteDomain,
+  SiteLetsencryptEmail,
+  SiteLogSource,
+  SiteSettings,
+  SiteSshFingerprint,
+  SiteSshKeyName,
+  SiteSshPublicKey,
+} from "./sites.js";
 import {
   DbBackupId,
   DbBackupRemoteSettings,
@@ -538,12 +547,27 @@ const SiteToggleOperation = z.object({
   }),
 });
 
-/** Rimuove il sito dal pannello; la document root resta sul filesystem. */
+/** Rimuove il sito dal pannello. I database collegati restano: si eliminano con
+ * db.database.delete. */
 const SiteDeleteOperation = z.object({
   type: z.literal("site.delete"),
   payload: z.object({
     domain: SiteDomain,
+    /** Elimina anche la document root: irreversibile. */
+    deleteFiles: z.boolean().default(false),
   }),
+});
+
+/** Segna un database esistente come usato dal sito: non tocca né l'uno né l'altro. */
+const SiteDatabaseLinkOperation = z.object({
+  type: z.literal("site.database.link"),
+  payload: SiteDatabase.extend({ domain: SiteDomain }),
+});
+
+/** Toglie il collegamento; il database resta. */
+const SiteDatabaseUnlinkOperation = z.object({
+  type: z.literal("site.database.unlink"),
+  payload: SiteDatabase.extend({ domain: SiteDomain }),
 });
 
 /** Riavvia l'app di un sito Node.js, ad esempio dopo averne cambiato i file. */
@@ -560,6 +584,38 @@ const SiteAppLogsOperation = z.object({
     domain: SiteDomain,
     tail: z.number().int().min(1).max(5000).default(200),
   }),
+});
+
+const SiteLogsOperation = z.object({
+  type: z.literal("site.logs"),
+  payload: z.object({
+    domain: SiteDomain,
+    source: SiteLogSource,
+    tail: z.number().int().min(1).max(5000).default(200),
+  }),
+});
+
+const SiteSshGetOperation = z.object({
+  type: z.literal("site.ssh.get"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+/** Dà accesso SSH alla cartella del sito. Senza publicKey la coppia di chiavi la
+ * crea l'agent, che restituisce quella privata una volta sola. */
+const SiteSshKeyAddOperation = z.object({
+  type: z.literal("site.ssh.key.add"),
+  payload: z.object({
+    domain: SiteDomain,
+    name: SiteSshKeyName,
+    publicKey: SiteSshPublicKey.nullable().default(null),
+  }),
+});
+
+/** Toglie una chiave e chiude le sessioni aperte; senza più chiavi l'accesso
+ * viene disattivato. */
+const SiteSshKeyRemoveOperation = z.object({
+  type: z.literal("site.ssh.key.remove"),
+  payload: z.object({ domain: SiteDomain, fingerprint: SiteSshFingerprint }),
 });
 
 /** Emissione certificato Let's Encrypt via certbot (webroot): parte come job
@@ -643,8 +699,14 @@ export const Operation = z.discriminatedUnion("type", [
   SiteUpdateOperation,
   SiteToggleOperation,
   SiteDeleteOperation,
+  SiteDatabaseLinkOperation,
+  SiteDatabaseUnlinkOperation,
   SiteAppRestartOperation,
   SiteAppLogsOperation,
+  SiteLogsOperation,
+  SiteSshGetOperation,
+  SiteSshKeyAddOperation,
+  SiteSshKeyRemoveOperation,
   SiteSslIssueOperation,
   SiteJobOperation,
   UserCreateOperation,
@@ -691,8 +753,14 @@ export type SiteCreateOperation = z.infer<typeof SiteCreateOperation>;
 export type SiteUpdateOperation = z.infer<typeof SiteUpdateOperation>;
 export type SiteToggleOperation = z.infer<typeof SiteToggleOperation>;
 export type SiteDeleteOperation = z.infer<typeof SiteDeleteOperation>;
+export type SiteDatabaseLinkOperation = z.infer<typeof SiteDatabaseLinkOperation>;
+export type SiteDatabaseUnlinkOperation = z.infer<typeof SiteDatabaseUnlinkOperation>;
 export type SiteAppRestartOperation = z.infer<typeof SiteAppRestartOperation>;
 export type SiteAppLogsOperation = z.infer<typeof SiteAppLogsOperation>;
+export type SiteLogsOperation = z.infer<typeof SiteLogsOperation>;
+export type SiteSshGetOperation = z.infer<typeof SiteSshGetOperation>;
+export type SiteSshKeyAddOperation = z.infer<typeof SiteSshKeyAddOperation>;
+export type SiteSshKeyRemoveOperation = z.infer<typeof SiteSshKeyRemoveOperation>;
 export type SiteSslIssueOperation = z.infer<typeof SiteSslIssueOperation>;
 export type SiteJobOperation = z.infer<typeof SiteJobOperation>;
 export type UserCreateOperation = z.infer<typeof UserCreateOperation>;

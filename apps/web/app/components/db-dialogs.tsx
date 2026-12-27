@@ -23,13 +23,13 @@ import {
 import type { DbInstance, DbUser } from "~/routes/database";
 
 // come DbNewDatabaseName, DbNewUsername e DbPassword in @nyra/protocol
-const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$/;
-const USERNAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/;
+export const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$/;
+export const USERNAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
-const PASSWORD = /^[^\u0000-\u001f\u007f]{8,128}$/;
+export const PASSWORD = /^[^\u0000-\u001f\u007f]{8,128}$/;
 
 /** Solo lettere e cifre: così funziona anche dentro un URL o un file .env. */
-function randomPassword(): string {
+export function randomPassword(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
   const limit = 256 - (256 % alphabet.length); // senza, alcune lettere uscirebbero più spesso
   let out = "";
@@ -51,13 +51,21 @@ export type Credentials = {
   database: string | null;
 };
 
-function PasswordField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function PasswordField({
+  value,
+  onChange,
+  id = "db-password",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  id?: string;
+}) {
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor="db-password">Password</Label>
+      <Label htmlFor={id}>Password</Label>
       <div className="flex gap-2">
         <Input
-          id="db-password"
+          id={id}
           className="font-mono"
           autoComplete="off"
           spellCheck={false}
@@ -141,16 +149,18 @@ function useSubmit(submit: Submit) {
 
 export function NewDatabaseDialog({
   instance,
+  defaultName = "",
   submit,
   onClose,
   onCreated,
 }: {
   instance: DbInstance;
+  defaultName?: string;
   submit: Submit;
   onClose: () => void;
   onCreated: (credentials: Credentials | null) => void;
 }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(defaultName);
   // "new", "none" o "user:<nome>" di un utente che c'è già
   const [access, setAccess] = useState("new");
   const [username, setUsername] = useState<string | null>(null);
@@ -410,6 +420,34 @@ function CopyRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** I dati da scrivere nel sito, pronti da copiare. */
+export function CredentialsList({ credentials }: { credentials: Credentials }) {
+  const { instance, username, password, database } = credentials;
+  const mongo = instance.engine === "mongodb";
+  return (
+    <>
+      <dl className="rounded-lg border px-3 py-1 text-sm">
+        <CopyRow label="Server" value="127.0.0.1" />
+        <CopyRow label="Porta" value={String(instance.port ?? "")} />
+        {database ? <CopyRow label="Database" value={database} /> : null}
+        <CopyRow label="Utente" value={username} />
+        <CopyRow label="Password" value={password} />
+        {mongo ? (
+          <CopyRow
+            label="Indirizzo"
+            value={`mongodb://${encodeURIComponent(username)}:${encodeURIComponent(password)}@127.0.0.1:${instance.port}/${encodeURIComponent(database ?? "")}?authSource=admin`}
+          />
+        ) : null}
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        {mongo
+          ? "L'utente è definito nel database admin: se i dati si inseriscono uno per uno, authSource è admin."
+          : `Scrivi 127.0.0.1 e non localhost, che cercherebbe un altro database. Per WordPress il server è 127.0.0.1:${instance.port}.`}
+      </p>
+    </>
+  );
+}
+
 /** I dati da scrivere nel sito, mostrati una volta sola. */
 export function CredentialsDialog({
   credentials,
@@ -418,8 +456,6 @@ export function CredentialsDialog({
   credentials: Credentials;
   onClose: () => void;
 }) {
-  const { instance, username, password, database } = credentials;
-  const mongo = instance.engine === "mongodb";
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -434,24 +470,7 @@ export function CredentialsDialog({
             perdi, ne imposti un&apos;altra.
           </DialogDescription>
         </DialogHeader>
-        <dl className="rounded-lg border px-3 py-1 text-sm">
-          <CopyRow label="Server" value="127.0.0.1" />
-          <CopyRow label="Porta" value={String(instance.port ?? "")} />
-          {database ? <CopyRow label="Database" value={database} /> : null}
-          <CopyRow label="Utente" value={username} />
-          <CopyRow label="Password" value={password} />
-          {mongo ? (
-            <CopyRow
-              label="Indirizzo"
-              value={`mongodb://${encodeURIComponent(username)}:${encodeURIComponent(password)}@127.0.0.1:${instance.port}/${encodeURIComponent(database ?? "")}?authSource=admin`}
-            />
-          ) : null}
-        </dl>
-        <p className="text-xs text-muted-foreground">
-          {mongo
-            ? "L'utente è definito nel database admin: se i dati si inseriscono uno per uno, authSource è admin."
-            : `Scrivi 127.0.0.1 e non localhost, che cercherebbe un altro database. Per WordPress il server è 127.0.0.1:${instance.port}.`}
-        </p>
+        <CredentialsList credentials={credentials} />
         <DialogFooter>
           <Button onClick={onClose}>Ho copiato i dati</Button>
         </DialogFooter>
