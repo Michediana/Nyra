@@ -56,7 +56,7 @@ func webApp(dir string) http.Handler {
 		file, err := os.Open(dir + "/" + name)
 		if err != nil {
 			w.Header().Del("Content-Encoding")
-			http.Error(w, "Interfaccia non compilata: esegui `pnpm build`.", http.StatusNotFound)
+			http.Error(w, "Interfaccia non compilata: esegui `npm run build`.", http.StatusNotFound)
 			return
 		}
 		defer file.Close()

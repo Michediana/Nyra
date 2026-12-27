@@ -182,7 +182,7 @@ func (s *server) runOperation(w http.ResponseWriter, r *http.Request, operation 
 	return nil, false
 }
 
-// Generato da catalog.ts: `pnpm --filter @nyra/protocol schema`.
+// Generato da catalog.ts: `npm run schema -w @nyra/protocol`.
 //
 //go:embed catalog.json
 var catalog []byte

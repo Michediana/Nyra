@@ -10,7 +10,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
-// Generato da Zod: `pnpm --filter @nyra/protocol schema`. Non modificare a mano.
+// Generato da Zod: `npm run schema -w @nyra/protocol`. Non modificare a mano.
 //
 //go:embed agent-request.schema.json
 var requestSchema []byte

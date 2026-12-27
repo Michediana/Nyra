@@ -2,7 +2,7 @@
 
 Processo privilegiato, unico componente di Nyra autorizzato a toccare il sistema operativo. Riceve le operazioni dal server tramite socket locale.
 
-`pnpm dev` lo avvia insieme a server e web (serve Go 1.27.5 o successivo).
+`npm run dev` lo avvia insieme a server e web (serve Go 1.27.5 o successivo).
 
 ## Stato
 
@@ -165,7 +165,7 @@ Riguardano MariaDB, MySQL, MongoDB e Redis installati sotto `/nyra` (`internal/b
 Da `apps/agent`:
 
 ```sh
-go run .                # avvia l'agent, come `pnpm dev:agent`; dopo una modifica va riavviato
+go run .                # avvia l'agent, come `npm run dev:agent`; dopo una modifica va riavviato
 go build -o nyra-agent .
 go test ./...           # tutti i test
 NYRA_TEST_DOCKER=1 go test ./contract   # anche con il Docker vero (crea e rimuove risorse nyra-test-*)
@@ -196,7 +196,7 @@ Su Windows i test sui symlink vengono saltati senza la Modalità sviluppatore; s
 `internal/protocol/agent-request.schema.json` e `internal/packages/catalog.json` sono generati da `@nyra/protocol`. Dopo una modifica a schemi o catalogo:
 
 ```sh
-pnpm --filter @nyra/protocol schema
+npm run schema -w @nyra/protocol
 ```
 
 I `.refine()` di Zod **non** finiscono nello schema: quelli di `FsPath`, `FsName` e `SiteSettings` sono riscritti in `internal/protocol/refine.go`: se cambiano in Zod, vanno aggiornati anche lì. Lo stesso vale per i `.default()`: i campi omessi arrivano assenti.

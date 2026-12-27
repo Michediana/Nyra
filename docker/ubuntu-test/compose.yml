@@ -2,8 +2,8 @@
 #
 #   cd docker/ubuntu-test
 #   docker compose up -d --build
-#   docker compose exec nyra pnpm install
-#   docker compose exec nyra pnpm dev
+#   docker compose exec nyra npm ci
+#   docker compose exec nyra npm run dev
 #   → http://localhost:5173
 #
 # Il repo è montato dal Mac, ma i node_modules vivono in volumi dedicati:

@@ -47,7 +47,7 @@ for (const [name, content] of Object.entries(files)) {
     /* file mancante: trattato come non aggiornato */
   }
   if (current !== output) {
-    console.error(`${name} non aggiornato: esegui \`pnpm --filter @nyra/protocol schema\``);
+    console.error(`${name} non aggiornato: esegui \`npm run schema -w @nyra/protocol\``);
     process.exitCode = 1;
   }
 }

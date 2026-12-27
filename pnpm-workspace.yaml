@@ -1,7 +1,0 @@
-packages:
-  - 'apps/*'
-  - 'packages/*'
-allowBuilds:
-  esbuild: true
-minimumReleaseAgeExclude:
-  - vite@8.1.3

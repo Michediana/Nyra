@@ -12,7 +12,7 @@ In produzione girano solo due processi Go, circa 30 MB in totale. Node serve sol
 - **Validazione**: l'agent usa il JSON Schema generato dagli schemi Zod di `@nyra/protocol`
 - **Persistenza**: SQLite (driver in puro Go, senza compilatore C)
 - **Job queue**: nell'agent, per operazioni lunghe (install pacchetti, rinnovo certificati)
-- **Package manager**: pnpm (workspaces)
+- **Package manager**: npm (workspaces)
 - **Comunicazione server ↔ agent**: Unix socket, protocollo custom length-prefixed
 
 ## Struttura del monorepo
@@ -25,8 +25,7 @@ nyra/
 │   └── agent/               # System agent in Go — privilegiato, parla con l'OS
 ├── packages/
 │   └── protocol/            # Schemi Zod condivisi (Operation, Request, Response)
-├── package.json              # root, con script pnpm --filter
-├── pnpm-workspace.yaml         # definisce apps/* e packages/* come workspace
+├── package.json              # root: script e workspace (apps/* e packages/*)
 └── tsconfig.base.json           # config TypeScript condivisa
 ```
 
@@ -82,7 +81,7 @@ Permessi, comandi e istruzioni per aggiungere un'operazione sono in [apps/agent/
 
 ### `packages/protocol`
 
-Package `@nyra/protocol`, usato solo in sviluppo: `pnpm --filter @nyra/protocol schema` genera lo schema per l'agent e il catalogo delle app per agent e server. Va rieseguito dopo ogni modifica. Contiene:
+Package `@nyra/protocol`, usato solo in sviluppo: `npm run schema -w @nyra/protocol` genera lo schema per l'agent e il catalogo delle app per agent e server. Va rieseguito dopo ogni modifica. Contiene:
 - `Operation`: discriminated union Zod di tutte le operazioni che l'agent sa eseguire, con payload tipati e validati (regex su username, range su porte, enum su protocolli, ecc.)
 - `Request` / `Response` / `StreamChunk`: tipi dei messaggi scambiati sul socket
 
@@ -107,10 +106,12 @@ Ogni nuova capability dell'agent deve essere dichiarata esplicitamente qui prima
 ```json
 {
   "scripts": {
-    "dev:web": "pnpm --filter @nyra/web dev",
-    "dev:server": "pnpm --filter @nyra/server dev",
-    "dev:agent": "pnpm --filter @nyra/agent dev",
-    "build": "pnpm -r build"
+    "dev": "concurrently \"npm:dev:*\"",
+    "dev:web": "npm run dev -w @nyra/web",
+    "dev:server": "npm run dev -w @nyra/server",
+    "dev:agent": "npm run dev -w @nyra/agent",
+    "dev:protocol": "npm run dev -w @nyra/protocol",
+    "build": "npm run build --workspaces"
   }
 }
 ```

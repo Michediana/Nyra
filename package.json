@@ -6,19 +6,20 @@
   "author": "MikeDag",
   "license": "",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "pnpm -r --parallel dev",
-    "dev:web": "pnpm --filter @nyra/web dev",
-    "dev:server": "pnpm --filter @nyra/server dev",
-    "dev:agent": "pnpm --filter @nyra/agent dev",
-    "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck"
+    "dev": "concurrently \"npm:dev:*\"",
+    "dev:web": "npm run dev -w @nyra/web",
+    "dev:server": "npm run dev -w @nyra/server",
+    "dev:agent": "npm run dev -w @nyra/agent",
+    "dev:protocol": "npm run dev -w @nyra/protocol",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces"
   },
-  "devEngines": {
-    "packageManager": {
-      "name": "pnpm",
-      "version": "^11.9.0",
-      "onFail": "download"
-    }
+  "devDependencies": {
+    "concurrently": "^10.1.0"
   }
 }

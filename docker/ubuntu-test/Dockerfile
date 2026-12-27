@@ -10,11 +10,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       curl ca-certificates gnupg git python3 build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Node LTS da NodeSource + pnpm, nella versione fissata in pnpm-lock.yaml: con
-# una più nuova "pnpm install" si ferma e riscrive il lockfile
+# Node LTS da NodeSource, npm compreso
 RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && apt-get install -y nodejs \
-    && npm install -g pnpm@11.18.0 \
     && rm -rf /var/lib/apt/lists/*
 
 # Go per l'agent (stessa versione di apps/agent/go.mod)
