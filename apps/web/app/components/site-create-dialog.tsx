@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   ChevronRightIcon,
@@ -19,6 +19,7 @@ import {
   randomPassword,
   type Credentials,
 } from "~/components/db-dialogs";
+import { GitAccessFields, GitDeployFields, GitUnavailable, WebhookBox } from "~/components/git-fields";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import {
   BackendFields,
@@ -57,6 +58,16 @@ import {
   useDatabaseInstances,
 } from "~/lib/databases";
 import {
+  draftProblem,
+  loadGit,
+  newDraft,
+  postGit,
+  savePayload,
+  webhookUrl,
+  type GitDraft,
+  type SiteGit,
+} from "~/lib/git";
+import {
   domainsProblem,
   parseDomains,
   post,
@@ -87,6 +98,8 @@ type Outcome = {
   problems: string[];
   warning: string | null;
   jobId: string | null;
+  /** il primo deploy, e l'indirizzo da dare a GitHub */
+  git: { jobId: string | null; webhook: string | null; url: string } | null;
 };
 
 type ResolvedDatabase = {
@@ -171,8 +184,27 @@ export function SiteCreateDialog({
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [jobOpen, setJobOpen] = useState(false);
+  const [git, setGit] = useState<GitDraft | null>(null);
+  const [gitStatus, setGitStatus] = useState<SiteGit | null>(null);
+  const [gitError, setGitError] = useState<string | null>(null);
+  const [deployOpen, setDeployOpen] = useState(false);
   const nextKey = useRef(0);
   const { instances, error: instancesError } = useDatabaseInstances();
+
+  const checkGit = async () => {
+    const result = await loadGit();
+    setGitStatus(result.data);
+    setGitError(result.error);
+  };
+  const wantsGit = git !== null;
+  useEffect(() => {
+    if (wantsGit) void checkGit();
+  }, [wantsGit]);
+  // un reverse proxy non ha file da pubblicare
+  const repository = backend.kind === "proxy" ? null : git;
+  const gitProblem = repository ? draftProblem(repository) : null;
+  const changeGit = (change: Partial<GitDraft>) =>
+    setGit((current) => (current ? { ...current, ...change } : current));
 
   const domains = parseDomains(domainText);
   const [domain = "", ...aliases] = domains;
@@ -190,6 +222,7 @@ export function SiteCreateDialog({
     domain !== "" &&
     domainError === null &&
     backendValid(backend) &&
+    (repository === null || (gitStatus?.supported === true && gitProblem === null)) &&
     databases.every((item) => item.problem === null) &&
     (!manual || (certPath.trim() !== "" && keyPath.trim() !== ""));
 
@@ -224,6 +257,7 @@ export function SiteCreateDialog({
       problems: [],
       warning: created.warning,
       jobId: null,
+      git: null,
     };
     const link = async (instanceId: string, name: string) => {
       const { error } = await post("/api/sites/databases/link", { domain, instanceId, name });
@@ -248,6 +282,23 @@ export function SiteCreateDialog({
     for (const item of linked) {
       setProgress(`Collego il database ${item.name}…`);
       await link(item.instanceId, item.name);
+    }
+    if (repository) {
+      setProgress("Collego la repository…");
+      const saved = await postGit<{ jobId: string | null }>(
+        "save",
+        savePayload(domain, repository, true),
+      );
+      if (saved.data) {
+        const token = (await loadGit(domain)).data?.repositories[0]?.webhookToken;
+        result.git = {
+          jobId: saved.data.jobId,
+          webhook: token && repository.mode !== "off" ? webhookUrl(token) : null,
+          url: repository.url,
+        };
+      } else {
+        result.problems.push(`La repository non è stata collegata: ${saved.error}`);
+      }
     }
     if (letsencrypt && !manual) {
       setProgress("Chiedo il certificato…");
@@ -278,7 +329,9 @@ export function SiteCreateDialog({
             <DialogDescription>
               {outcome.credentials.length > 0
                 ? "Copia le password adesso: Nyra non le conserva e non potrà mostrarle di nuovo. Se le perdi, ne imposti altre."
-                : "Ora puoi caricare i file del sito."}
+                : outcome.git
+                  ? "Il primo deploy è partito."
+                  : "Ora puoi caricare i file del sito."}
             </DialogDescription>
           </DialogHeader>
           {outcome.problems.length > 0 ? (
@@ -302,6 +355,26 @@ export function SiteCreateDialog({
           ))}
           {linkedOnly.length > 0 ? (
             <p className="text-sm">Database collegati: {linkedOnly.join(", ")}.</p>
+          ) : null}
+          {outcome.git ? (
+            <div className="flex flex-col gap-2 text-sm">
+              <p>
+                Nyra sta pubblicando la repository.{" "}
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-4"
+                  onClick={() => setDeployOpen(true)}
+                >
+                  Guarda a che punto è
+                </button>
+              </p>
+              {outcome.git.webhook ? (
+                <>
+                  <p>Per aggiornare il sito a ogni push manca solo il webhook:</p>
+                  <WebhookBox url={outcome.git.webhook} repositoryUrl={outcome.git.url} />
+                </>
+              ) : null}
+            </div>
           ) : null}
           {outcome.jobId ? (
             <p className="text-sm">
@@ -350,6 +423,13 @@ export function SiteCreateDialog({
             title={`Certificato Let's Encrypt — ${outcome.domain}`}
             pollPath="/api/sites/job"
             onSettled={onCreated}
+          />
+          <JobLogDialog
+            open={deployOpen}
+            onOpenChange={setDeployOpen}
+            jobId={outcome.git?.jobId ?? null}
+            title={`Deploy — ${outcome.domain}`}
+            pollPath="/api/sites/git/job"
           />
         </DialogContent>
       </Dialog>
@@ -412,6 +492,40 @@ export function SiteCreateDialog({
             </div>
 
             <BackendFields value={backend} options={options} onChange={setBackend} />
+
+            {backend.kind === "proxy" ? null : (
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium">Git</span>
+                <Label className="font-normal">
+                  <Checkbox
+                    checked={git !== null}
+                    onCheckedChange={(value) => setGit(value === true ? newDraft() : null)}
+                  />
+                  Pubblica i file da una repository (GitHub, GitLab…)
+                </Label>
+                {git === null ? null : gitError ? (
+                  <p className="text-xs text-destructive">{gitError}</p>
+                ) : gitStatus === null ? (
+                  <p className="text-xs text-muted-foreground">Controllo se git è installato…</p>
+                ) : !gitStatus.supported ? (
+                  <GitUnavailable status={gitStatus} isAdmin onInstalled={() => void checkGit()} />
+                ) : (
+                  <div className="flex min-w-0 flex-col gap-4 rounded-lg border p-3">
+                    <GitAccessFields value={git} onChange={changeGit} />
+                    <Collapsible className="group/deploy flex flex-col gap-4">
+                      <CollapsibleTrigger className="flex items-center gap-1 self-start text-sm font-medium">
+                        <ChevronRightIcon className="size-4 transition-transform group-data-[state=open]/deploy:rotate-90" />
+                        Script e opzioni di deploy
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="flex flex-col gap-4">
+                        <GitDeployFields value={git} onChange={changeGit} kind={backend.kind} />
+                      </CollapsibleContent>
+                    </Collapsible>
+                    {gitProblem ? <p className="text-xs text-destructive">{gitProblem}</p> : null}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col gap-2">
               <span className="text-sm font-medium">Database</span>

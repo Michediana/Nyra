@@ -109,6 +109,18 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/sites/ssh/key-add":    {role: "admin", operation: "site.ssh.key.add", fields: []string{"domain", "name", "publicKey"}, result: true},
 	"POST /api/sites/ssh/key-remove": {role: "admin", operation: "site.ssh.key.remove", fields: []string{"domain", "fingerprint"}},
 
+	"GET /api/sites/git":                {role: "viewer", operation: "site.git.get", fields: []string{"domain"}, result: true},
+	"GET /api/sites/git/job/{jobId}":    {role: "viewer", operation: "site.git.deployment", fields: []string{"jobId"}, result: true},
+	"POST /api/sites/git/install":       {role: "admin", operation: "site.git.install", result: true},
+	"POST /api/sites/git/key":           {role: "admin", operation: "site.git.key.create", result: true},
+	"POST /api/sites/git/refs":          {role: "admin", operation: "site.git.refs", fields: []string{"url", "auth", "username", "token", "keyId", "domain", "id"}, result: true},
+	"POST /api/sites/git/save":          {role: "admin", operation: "site.git.save", fields: []string{"domain", "id", "source", "url", "auth", "username", "token", "keyId", "branch", "path", "mode", "script", "ignoredPaths", "deploy"}, result: true},
+	"POST /api/sites/git/remove":        {role: "admin", operation: "site.git.remove", fields: []string{"domain", "id"}},
+	"POST /api/sites/git/deploy":        {role: "operator", operation: "site.git.deploy", fields: []string{"domain", "id", "commit"}, result: true},
+	"POST /api/sites/git/fetch":         {role: "operator", operation: "site.git.fetch", fields: []string{"domain", "id"}, result: true},
+	"POST /api/sites/git/cancel":        {role: "operator", operation: "site.git.cancel", fields: []string{"jobId"}},
+	"POST /api/sites/git/webhook-reset": {role: "admin", operation: "site.git.webhook.reset", fields: []string{"domain", "id"}},
+
 	"POST /api/sites/databases/link":   {role: "admin", operation: "site.database.link", fields: []string{"domain", "instanceId", "name"}},
 	"POST /api/sites/databases/unlink": {role: "admin", operation: "site.database.unlink", fields: []string{"domain", "instanceId", "name"}},
 }

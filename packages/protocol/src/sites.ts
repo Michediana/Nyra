@@ -236,13 +236,14 @@ export type SiteMutateResult = z.infer<typeof SiteMutateResult>;
 
 /** L'emissione di un certificato (certbot) può impiegare tempo: gira come job
  * asincrono nell'agent con polling, come i job pkg e docker. */
-export const SiteJobKind = z.enum(["ssl.issue"]);
+export const SiteJobKind = z.enum(["ssl.issue", "git.install"]);
 export type SiteJobKind = z.infer<typeof SiteJobKind>;
 
 export const SiteJob = z.object({
   id: PkgJobId,
   kind: SiteJobKind,
-  domain: SiteDomain,
+  /** Vuoto se il job non riguarda un sito solo. */
+  domain: z.string(),
   state: PkgJobState,
   log: z.string(),
   startedAt: z.string(),

@@ -302,9 +302,14 @@ func Toggle(request *protocol.Request) (any, error) {
 
 // Delete toglie il sito dal pannello e, se richiesto, anche i suoi file.
 func Delete(request *protocol.Request) (any, error) {
+	domain := request.Operation.Payload.String("domain")
+	// prima del lock, che un deploy prende per riavviare l'app
+	if err := deploys.drop(domain, ""); err != nil {
+		return nil, err
+	}
+	defer refreshPushes()
 	mu.Lock()
 	defer mu.Unlock()
-	domain := request.Operation.Payload.String("domain")
 	r := readRecord(domain)
 	if r == nil {
 		return nil, errNotFound

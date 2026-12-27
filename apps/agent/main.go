@@ -35,5 +35,6 @@ func main() {
 	go stack.WatchUpdates()
 	go backups.Watch()
 	go sites.Watch()
+	go sites.WatchPushes()
 	log.Fatal(agent.New(validator, auditLog).Serve(listener))
 }

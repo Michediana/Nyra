@@ -12,10 +12,13 @@ import {
 
 type JobLike = {
   id: string;
-  state: "running" | "success" | "error";
+  /** queued e skipped ci sono solo per i deploy da Git */
+  state: "queued" | "running" | "success" | "error" | "skipped";
   log: string;
   error: string | null;
 };
+
+const pending = (job: JobLike) => job.state === "running" || job.state === "queued";
 
 /** Dialog riusabile per i job asincroni dell'agent (pull di immagini, compose,
  * pacchetti): interroga periodicamente le API e mostra il log in tempo reale. */
@@ -43,7 +46,7 @@ export function JobLogDialog({
   useEffect(() => {
     onSettledRef.current = onSettled;
   }, [onSettled]);
-  const settled = job !== null && job.state !== "running";
+  const settled = job !== null && !pending(job);
 
   // nuovo job: riparti da zero
   useEffect(() => {
@@ -64,7 +67,7 @@ export function JobLogDialog({
         const next = (await response.json()) as JobLike;
         if (cancelled || !next?.id) return;
         setJob(next);
-        if (next.state !== "running" && !settledRef.current) {
+        if (!pending(next) && !settledRef.current) {
           settledRef.current = true;
           onSettledRef.current?.();
         }
@@ -93,9 +96,9 @@ export function JobLogDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {!job || job.state === "running"
+            {!job || pending(job)
               ? "Operazione in corso: puoi chiudere questa finestra, il job continua sul server."
-              : job.state === "success"
+              : job.state !== "error"
                 ? "Operazione completata."
                 : `Operazione fallita: ${job.error ?? "errore sconosciuto"}`}
           </DialogDescription>
@@ -107,9 +110,9 @@ export function JobLogDialog({
           {job?.log || "In attesa dell'output…"}
         </pre>
         <DialogFooter>
-          {job && job.state !== "running" ? (
-            <Badge variant={job.state === "success" ? "secondary" : "destructive"}>
-              {job.state === "success" ? "completato" : "errore"}
+          {job && !pending(job) ? (
+            <Badge variant={job.state === "error" ? "destructive" : "secondary"}>
+              {job.state === "error" ? "errore" : "completato"}
             </Badge>
           ) : null}
           <Button variant="outline" onClick={() => onOpenChange(false)}>

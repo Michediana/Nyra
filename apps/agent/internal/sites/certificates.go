@@ -42,6 +42,7 @@ func watchOnce() {
 		}
 	}()
 	cleanDiscarded()
+	cleanDraftKeys()
 	mu.Lock()
 	defer mu.Unlock()
 	reloadCertificates()

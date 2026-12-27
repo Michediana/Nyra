@@ -67,6 +67,19 @@ var handlers = map[string]handler{
 	"site.ssh.key.add":    {"admin", sites.AddSSHKey},
 	"site.ssh.key.remove": {"admin", sites.RemoveSSHKey},
 
+	"site.git.get":           {"viewer", sites.Git}, // script e webhook solo agli admin
+	"site.git.deployment":    {"viewer", sites.GitDeployment},
+	"site.git.deploy":        {"operator", sites.DeployGit},
+	"site.git.fetch":         {"operator", sites.FetchGit},
+	"site.git.cancel":        {"operator", sites.CancelGit},
+	"site.git.install":       {"admin", sites.InstallGit},
+	"site.git.key.create":    {"admin", sites.CreateGitKey},
+	"site.git.refs":          {"admin", sites.GitRefs},
+	"site.git.save":          {"admin", sites.SaveGit},
+	"site.git.remove":        {"admin", sites.RemoveGit},
+	"site.git.webhook.reset": {"admin", sites.ResetGitWebhook},
+	"site.git.webhook":       {"viewer", sites.GitWebhook}, // la manda il server: conta il codice segreto
+
 	"site.database.link":   {"admin", sites.LinkDatabase},
 	"site.database.unlink": {"admin", sites.UnlinkDatabase},
 

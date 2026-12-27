@@ -80,10 +80,11 @@ func (r *record) stopJail() error {
 }
 
 // syncCLI prepara i comandi php, node e mysql per la riga di comando, con le
-// versioni del sito o, se non ne usa, le più recenti. La cartella è montata
+// versioni del sito o, se non ne usa, le più recenti: servono all'accesso SSH e
+// agli script di deploy. La cartella è montata
 // nella gabbia: le modifiche valgono subito, anche per le sessioni aperte.
 func (r *record) syncCLI() error {
-	if len(r.SSHKeys) == 0 {
+	if len(r.SSHKeys) == 0 && !r.hasGit() {
 		return nil
 	}
 	php, node, err := []string{}, []string{}, error(nil)

@@ -14,6 +14,7 @@ import {
   ExternalLinkIcon,
   FileCodeIcon,
   FolderIcon,
+  GitBranchIcon,
   GlobeIcon,
   LockIcon,
   RotateCwIcon,
@@ -34,6 +35,7 @@ import { SiteBackups } from "~/components/site-backups";
 import { SiteConfig } from "~/components/site-config";
 import { SiteDatabases } from "~/components/site-databases";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
+import { SiteGitTab } from "~/components/site-git";
 import { SiteLogs } from "~/components/site-logs";
 import { SiteSsh } from "~/components/site-ssh";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
@@ -448,7 +450,7 @@ function SitePage({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const tabs = ["general", "database", "ssl", "backup", "config", "ssh", "logs"];
+  const tabs = ["general", "git", "database", "ssl", "backup", "config", "ssh", "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -548,6 +550,10 @@ function SitePage({
             <SettingsIcon />
             Generale
           </TabsTrigger>
+          <TabsTrigger value="git">
+            <GitBranchIcon />
+            Git
+          </TabsTrigger>
           <TabsTrigger value="database">
             <DatabaseIcon />
             Database
@@ -576,6 +582,9 @@ function SitePage({
         {/* forceMount: cambiando scheda non si perde ciò che non è ancora salvato */}
         <TabsContent value="general" forceMount className="data-[state=inactive]:hidden">
           <GeneralCard site={site} options={options} isAdmin={isAdmin} save={save} />
+        </TabsContent>
+        <TabsContent value="git">
+          <SiteGitTab site={site} isAdmin={isAdmin} canOperate={canOperate} />
         </TabsContent>
         <TabsContent value="database">
           <SiteDatabases

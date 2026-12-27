@@ -30,6 +30,7 @@ import {
   DbNewUsername,
   DbPassword,
 } from "./db.js";
+import { GitCommitId, GitId, GitRefsRequest, GitSaveRequest, GitWebhookRequest } from "./git.js";
 import { ConfigContent, StackAppId, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
@@ -651,6 +652,81 @@ const SiteSshKeyRemoveOperation = z.object({
   payload: z.object({ domain: SiteDomain, fingerprint: SiteSshFingerprint }),
 });
 
+/** Le repository Git del sito, con commit, deploy e webhook ricevuti. */
+const SiteGitGetOperation = z.object({
+  type: z.literal("site.git.get"),
+  payload: z.object({ domain: SiteDomain.nullable().default(null) }),
+});
+
+/** Installa git dai pacchetti del sistema. Job (site.job). */
+const SiteGitInstallOperation = z.object({
+  type: z.literal("site.git.install"),
+  payload: z.object({}),
+});
+
+/** Crea una deploy key e ne restituisce la parte pubblica, da aggiungere alla
+ * repository prima di collegarla. Se non viene usata scade dopo una settimana. */
+const SiteGitKeyCreateOperation = z.object({
+  type: z.literal("site.git.key.create"),
+  payload: z.object({}),
+});
+
+/** Rami e tag di una repository: serve anche a provare l'accesso. */
+const SiteGitRefsOperation = z.object({
+  type: z.literal("site.git.refs"),
+  payload: GitRefsRequest,
+});
+
+const SiteGitSaveOperation = z.object({
+  type: z.literal("site.git.save"),
+  payload: GitSaveRequest,
+});
+
+/** Scollega la repository; i file del sito restano. */
+const SiteGitRemoveOperation = z.object({
+  type: z.literal("site.git.remove"),
+  payload: z.object({ domain: SiteDomain, id: GitId }),
+});
+
+/** Scarica e pubblica. Con commit pubblica quello, ad esempio per tornare indietro. */
+const SiteGitDeployOperation = z.object({
+  type: z.literal("site.git.deploy"),
+  payload: z.object({
+    domain: SiteDomain,
+    id: GitId,
+    commit: GitCommitId.nullable().default(null),
+  }),
+});
+
+/** Scarica le novità senza pubblicarle. */
+const SiteGitFetchOperation = z.object({
+  type: z.literal("site.git.fetch"),
+  payload: z.object({ domain: SiteDomain, id: GitId }),
+});
+
+const SiteGitCancelOperation = z.object({
+  type: z.literal("site.git.cancel"),
+  payload: z.object({ jobId: GitId }),
+});
+
+/** Stato e log di un deploy. */
+const SiteGitDeploymentOperation = z.object({
+  type: z.literal("site.git.deployment"),
+  payload: z.object({ jobId: GitId }),
+});
+
+/** Cambia l'indirizzo del webhook: quello di prima smette di valere. */
+const SiteGitWebhookResetOperation = z.object({
+  type: z.literal("site.git.webhook.reset"),
+  payload: z.object({ domain: SiteDomain, id: GitId }),
+});
+
+/** Notifica arrivata da GitHub e simili: la manda il server, senza un utente. */
+const SiteGitWebhookOperation = z.object({
+  type: z.literal("site.git.webhook"),
+  payload: GitWebhookRequest,
+});
+
 /** Emissione certificato Let's Encrypt via certbot (webroot): parte come job
  * asincrono nell'agent e restituisce subito un jobId (site.job). */
 const SiteSslIssueOperation = z.object({
@@ -744,6 +820,18 @@ export const Operation = z.discriminatedUnion("type", [
   SiteSshGetOperation,
   SiteSshKeyAddOperation,
   SiteSshKeyRemoveOperation,
+  SiteGitGetOperation,
+  SiteGitInstallOperation,
+  SiteGitKeyCreateOperation,
+  SiteGitRefsOperation,
+  SiteGitSaveOperation,
+  SiteGitRemoveOperation,
+  SiteGitDeployOperation,
+  SiteGitFetchOperation,
+  SiteGitCancelOperation,
+  SiteGitDeploymentOperation,
+  SiteGitWebhookResetOperation,
+  SiteGitWebhookOperation,
   SiteSslIssueOperation,
   SiteJobOperation,
   UserCreateOperation,

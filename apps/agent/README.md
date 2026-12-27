@@ -128,6 +128,22 @@ Ogni sito può avere il suo accesso SSH, SFTP e rsync, chiuso nella sua cartella
 - Togliere una chiave chiude tutte le sessioni del sito. PHP e l'app Node.js, che girano con lo stesso utente fuori dalla gabbia, restano accesi.
 - Il test vero (`TestSiteSSHReal`) si lancia con `NYRA_TEST_SSH=1`, come root, solo in una macchina usa e getta con systemd: installa le app e modifica sshd.
 
+## Repository Git
+
+Ogni sito può pubblicare i file da una o più repository, una per cartella (`internal/sites/git.go`, `gitrun.go`, `gitdeploy.go`). Richiede Linux, l'nginx di Nyra e `git`, che si installa dal pannello. Non vale per i reverse proxy.
+
+- La repository può stare su un servizio come GitHub (pubblica, con token o con deploy key) o su questo server: in quel caso si aggiorna con `git push`, attraverso l'accesso SSH del sito.
+- A ogni push il deploy è automatico, solo scaricato o ignorato (`mode`). L'avviso arriva dal webhook, `POST /api/git/webhook/<codice>`, che capisce GitHub, GitLab, Bitbucket, Gitea e Azure DevOps. Va bene anche `curl -X POST`: senza un ramo si controlla comunque se c'è qualcosa di nuovo. Conta solo il codice nell'indirizzo; la firma di GitHub non viene verificata.
+- Git e gli script girano in un servizio systemd temporaneo, con l'utente del sito: possono scrivere solo nel sito e nella sua home, e alla fine non resta acceso niente. Uno script si ferma al primo errore, o dopo 30 minuti.
+- Gli script trovano `php`, `node`, `npm` e `mysql` nelle versioni del sito, `~/bin`, e le variabili `NYRA_DOMAIN`, `NYRA_BRANCH`, `NYRA_COMMIT`, `NYRA_PREVIOUS_COMMIT` e `NYRA_TRIGGER`. `CI` è `true`. Non trovano le credenziali della repository.
+- Impostazioni, token e chiavi stanno in `git.json`, nella configurazione del sito, leggibile solo da root. Mentre git scarica stanno in una `/tmp` privata: il codice del sito, che ha lo stesso utente, in teoria potrebbe leggerli in quel momento. Usa deploy key in sola lettura.
+- La copia della repository è in `/nyra/data/sites/<utente>/git/<id>.git`, fuori dal sito, con gli ultimi 100 commit. Nel sito quindi non c'è `.git`.
+- Un deploy sostituisce i file della repository, anche se modificati a mano, e toglie quelli che non ci sono più. Quelli che git non conosce (`.env`, caricamenti, `vendor`) restano. Non è atomico: durante il deploy il sito può servire file vecchi e nuovi insieme.
+- Se lo script non riesce i file nuovi restano, ma l'app Node.js non viene riavviata. Si torna indietro pubblicando un commit precedente; il database non cambia.
+- I deploy partono uno alla volta su tutto il server, perché due build insieme possono esaurire la memoria. Si conservano gli ultimi 30 di ogni repository, con il log. Se l'agent si riavvia, quello in corso va rilanciato.
+- La chiave del server della repository si accetta la prima volta e poi non può cambiare (`git/known_hosts` nella home del sito). I sottomoduli si scaricano con le stesse credenziali; Git LFS non è supportato.
+- I backup dei file del sito non contengono `git.json` né la copia della repository.
+
 ## Database e utenti
 
 Si creano dal pannello per MariaDB, MySQL e MongoDB installati sotto `/nyra` (`internal/databases`), solo da admin. In Redis i database sono numerati e la password è una sola.
@@ -193,6 +209,8 @@ NYRA_TEST_CONFIG=1 go test -run TestConfigReal ./contract   # come sopra: config
 NYRA_TEST_CONFIG_APPS=openlitespeed,mysql,mongodb go test -run TestConfigAppsReal ./contract   # come sopra: configurazioni delle altre app
 NYRA_TEST_REWRITE=1 go test -run TestRewriteReal ./contract   # come sopra: cartella pubblica e riscrittura, con nginx, Apache e OpenLiteSpeed
 NYRA_TEST_SSH=1 go test -run TestSiteSSHReal ./contract   # come sopra: accesso SSH ai siti, con nginx, PHP, Node.js e MariaDB
+NYRA_TEST_GIT=1 go test -run TestGitReal ./contract   # come sopra: deploy da Git, webhook, script e coda, con nginx, PHP e Node.js
+NYRA_TEST_GIT=1 go test -run TestGitAccessReal ./contract   # come sopra: deploy key, token, sottomoduli e git push
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```
 
