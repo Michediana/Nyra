@@ -127,7 +127,7 @@ function PhpForm({ site, data, isAdmin, onSaved }: {
       </CardHeader>
       <CardContent>
         <form
-          id="site-php"
+          id="php-limits"
           className="grid gap-5 sm:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
@@ -193,7 +193,7 @@ function PhpForm({ site, data, isAdmin, onSaved }: {
         </form>
       </CardContent>
       <CardFooter className="flex flex-wrap items-center gap-3">
-        <Button type="submit" form="site-php" disabled={!isAdmin || busy || invalid || !changed}>
+        <Button type="submit" form="php-limits" disabled={!isAdmin || busy || invalid || !changed}>
           {busy ? "Applico…" : "Salva e applica"}
         </Button>
         <Button
