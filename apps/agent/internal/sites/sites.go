@@ -85,7 +85,7 @@ func List(*protocol.Request) (any, error) {
 	}
 	apps, owners := []*record{}, []int{}
 	for i, r := range records() {
-		r.SSHKeys, r.PHP = nil, nil // li danno site.ssh.get e site.php.read
+		r.SSHKeys, r.SFTP, r.PHP = nil, nil, nil // li danno site.ssh.get, site.sftp.list e site.php.read
 		item := site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain), FilesPath: files.VirtualPath(r.Root)}
 		if item.CertificateReady {
 			if certificate, err := r.certificate(); err == nil {
@@ -236,7 +236,7 @@ func Update(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
-	r.Databases, r.SSHKeys, r.PHP = previous.Databases, previous.SSHKeys, previous.PHP
+	r.Databases, r.SSHKeys, r.SFTP, r.PHP = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP
 	if err := r.checkPublicDir(); err != nil {
 		return nil, err
 	}
@@ -248,6 +248,13 @@ func Update(request *protocol.Request) (any, error) {
 	}
 	if err := r.save(); err != nil {
 		return nil, errors.Join(err, previous.save())
+	}
+	if readFTPSSettings().Certificate == r.Domain { // può averlo appena perso
+		defer func() {
+			if err := syncFTPS(); err != nil {
+				log.Printf("ftps: %v", err)
+			}
+		}()
 	}
 	if !isEnabled(r.Domain) {
 		return result(""), r.syncCLI() // il resto verrà validato all'abilitazione
@@ -315,7 +322,7 @@ func Delete(request *protocol.Request) (any, error) {
 		return nil, errNotFound
 	}
 	// per primo: con una sessione aperta si continuerebbe a scrivere nei file
-	if err := r.disableSSH(); err != nil {
+	if err := errors.Join(r.disableSSH(), r.removeSFTP()); err != nil {
 		return nil, err
 	}
 	if dir := enabledDir(); dir != "" {
@@ -336,6 +343,11 @@ func Delete(request *protocol.Request) (any, error) {
 	}
 	if err := removeSiteDir(domain); err != nil {
 		return nil, err
+	}
+	if readFTPSSettings().Certificate == domain {
+		if err := errors.Join(remove(ftpsFile("settings.json")), syncFTPS()); err != nil {
+			warning = strings.TrimSpace(warning + "\nFTPS: " + err.Error())
+		}
 	}
 	if r.User != "" { // sessioni e file temporanei
 		if err := os.RemoveAll(siteData(siteUser(domain))); err != nil {

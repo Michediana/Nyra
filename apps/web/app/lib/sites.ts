@@ -231,7 +231,7 @@ export type PostResult = {
   /** la modifica è riuscita, ma ad esempio nginx è fermo */
   warning: string | null;
   jobId: string | null;
-  /** solo da ssh/key-add, se la chiave l'ha creata Nyra */
+  /** solo da ssh/key-add e sftp, se la chiave l'ha creata Nyra */
   privateKey: string | null;
 };
 

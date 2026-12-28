@@ -333,6 +333,39 @@ func TestSiteSSHNeedsManagedNginx(t *testing.T) {
 	w.fails(t, "admin", "site.ssh.key.add", add, "invalid request")
 }
 
+func TestSiteSFTPNeedsManagedNginx(t *testing.T) {
+	t.Parallel()
+	w := startSites(t)
+	w.warning(t, "site.create", object{"domain": "a.test", "kind": "static"}, "")
+	got := w.ok(t, "viewer", "site.sftp.list", object{"domain": "a.test"}).(object)
+	if message, _ := got["message"].(string); got["supported"] != false || message == "" || len(got["accounts"].([]any)) != 0 {
+		t.Errorf("unexpected answer: %v", got)
+	}
+	payload := func(key string, value any) object {
+		out := object{"domain": "a.test", "username": "mario", "folder": "", "password": "abbastanza lunga"}
+		out[key] = value
+		return out
+	}
+	w.fails(t, "admin", "site.sftp.create", payload("folder", ""), "SSH")
+	w.fails(t, "operator", "site.sftp.create", payload("folder", ""), "requires the admin role")
+	w.fails(t, "operator", "site.ftps.install", object{}, "requires the admin role")
+	w.fails(t, "admin", "site.ftps.install", object{}, "SSH")
+	w.fails(t, "operator", "site.ftps.certificate", object{"domain": nil}, "requires the admin role")
+	w.fails(t, "admin", "site.ftps.certificate", object{"domain": "a.test"}, "non ha un certificato")
+	w.fails(t, "operator", "site.sftp.update", object{"domain": "a.test", "username": "mario", "folder": "", "enabled": false, "ftps": false}, "requires the admin role")
+	w.fails(t, "operator", "site.sftp.delete", object{"domain": "a.test", "username": "mario"}, "requires the admin role")
+	w.fails(t, "admin", "site.sftp.delete", object{"domain": "a.test", "username": "mario"}, "non trovato")
+	for _, name := range []string{"", "ab", "Mario", "1mario", "-mario", "a b c", "mario:x", "../mario", "mario\nroot", strings.Repeat("a", 33)} {
+		w.fails(t, "admin", "site.sftp.create", payload("username", name), "invalid request")
+	}
+	for _, password := range []string{"corta", "con\nun a capo dentro", strings.Repeat("a", 129)} {
+		w.fails(t, "admin", "site.sftp.create", payload("password", password), "invalid request")
+	}
+	for _, folder := range []string{"..", "../b.test", "a/../..", "/etc", "a b", "a%h"} {
+		w.fails(t, "admin", "site.sftp.create", payload("folder", folder), "invalid request")
+	}
+}
+
 func TestSiteDatabases(t *testing.T) {
 	t.Parallel()
 	w := startSites(t, "NYRA_PKG_SIMULATE=1", "NYRA_HOME="+t.TempDir())

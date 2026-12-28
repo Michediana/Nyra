@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -171,11 +170,16 @@ func (r *record) sshWarning(settings sshdOptions) string {
 	if err := systemctl("is-active", "--quiet", r.jailService()); err != nil {
 		return "l'ambiente del sito non è pronto: controlla il servizio " + r.jailService()
 	}
-	if allowed := settings["allowusers"]; len(allowed) > 0 && !slices.Contains(allowed, r.User) {
-		return "sshd_config limita l'accesso con AllowUsers: aggiungi " + r.User
+	return settings.refuses(r.User, sshGroup)
+}
+
+// refuses dice se chi amministra il server ha limitato chi può entrare, "" se no.
+func (o sshdOptions) refuses(account, group string) string {
+	if allowed := o["allowusers"]; len(allowed) > 0 && !slices.Contains(allowed, account) {
+		return "sshd_config limita l'accesso con AllowUsers: aggiungi " + account
 	}
-	if allowed := settings["allowgroups"]; len(allowed) > 0 && !slices.Contains(allowed, sshGroup) && !slices.Contains(allowed, r.User) {
-		return "sshd_config limita l'accesso con AllowGroups: aggiungi " + sshGroup
+	if allowed := o["allowgroups"]; len(allowed) > 0 && !slices.Contains(allowed, group) && !slices.Contains(allowed, account) {
+		return "sshd_config limita l'accesso con AllowGroups: aggiungi " + group
 	}
 	return ""
 }
@@ -287,10 +291,8 @@ func (r *record) enableSSH() error {
 	if err := r.startJail(); err != nil {
 		return err
 	}
-	if _, err := user.LookupGroup(sshGroup); err != nil {
-		if err := command("groupadd", "--system", sshGroup); err != nil {
-			return err
-		}
+	if err := ensureGroup(sshGroup); err != nil {
+		return err
 	}
 	// prima la configurazione, poi l'utente: non deve mai poter entrare senza gabbia
 	if err := writeSSHDConf(); err != nil {
@@ -324,12 +326,9 @@ func (r *record) disableSSH() error {
 	if err := command("usermod", "--shell", noShell, r.User); err != nil {
 		return err
 	}
-	if account, err := user.Lookup(r.User); err == nil {
-		groups, _ := account.GroupIds()
-		if group, err := user.LookupGroup(sshGroup); err == nil && slices.Contains(groups, group.Gid) {
-			if err := command("gpasswd", "--delete", r.User, sshGroup); err != nil {
-				return err
-			}
+	if inGroup(r.User, sshGroup) {
+		if err := command("gpasswd", "--delete", r.User, sshGroup); err != nil {
+			return err
 		}
 	}
 	if err := r.closeSessions(); err != nil {
@@ -341,17 +340,36 @@ func (r *record) disableSSH() error {
 	if err := os.RemoveAll(sshDir(r.User)); err != nil {
 		return err
 	}
-	others, _ := filepath.Glob(sshKeysFile("*"))
-	if len(others) > 0 || !exists(sshdConf) {
-		return nil
+	return dropSSHDConf()
+}
+
+// dropSSHDConf rimette sshd com'era quando nessun sito ha più un accesso.
+func dropSSHDConf() error {
+	if used, err := sshdConfUsed(); used || err != nil || !exists(sshdConf) {
+		return err
 	}
 	return errors.Join(os.Remove(sshdConf), reloadSSHD())
 }
 
+// sshdConfUsed: nel dubbio la configurazione resta. Senza, gli account rimasti
+// entrerebbero fuori dalla gabbia.
+func sshdConfUsed() (bool, error) {
+	if keys, err := filepath.Glob(sshKeysFile("*")); err != nil || len(keys) > 0 {
+		return true, err
+	}
+	entries, err := os.ReadDir(filepath.Dir(sftpDir("*")))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return true, err
+	}
+	// ogni account ha la sua cartella; accanto c'è solo sftp.sh
+	return slices.ContainsFunc(entries, fs.DirEntry.IsDir), nil
+}
+
 // closeSessions termina tutto ciò che gira dentro la gabbia. L'app e il PHP del
 // sito, che hanno lo stesso utente, sono fuori e restano accesi.
-func (r *record) closeSessions() error {
-	jail := jailDir(r.User)
+func (r *record) closeSessions() error { return closeJailSessions(jailDir(r.User)) }
+
+func closeJailSessions(jail string) error {
 	for range 20 { // un processo può averne creati altri nel frattempo
 		found := false
 		entries, err := os.ReadDir("/proc")
@@ -398,8 +416,23 @@ Match Group %[1]s
     DisableForwarding yes
     PermitTunnel no
     PermitUserRC no
+# Account SFTP: solo file, con password o chiave.
+Match Group %[4]s
+    ChrootDirectory %[2]s
+    AuthorizedKeysFile %[5]s
+    AuthorizedKeysCommand none
+    PubkeyAuthentication yes
+    PasswordAuthentication yes
+    KbdInteractiveAuthentication no
+    PermitEmptyPasswords no
+    AuthenticationMethods any
+    ForceCommand internal-sftp -d /www -u 022
+    DisableForwarding yes
+    PermitTunnel no
+    PermitTTY no
+    PermitUserRC no
 Match all
-`, sshGroup, jailDir("%u"), sshKeysFile("%u"))
+`, sshGroup, jailDir("%u"), sshKeysFile("%u"), sftpGroup, sftpKeysFile("%u"))
 	previous, err := os.ReadFile(sshdConf)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

@@ -34,6 +34,7 @@ func startEngines(t *testing.T) webserver {
 	installed("nginx", `{"version":"1.30.9","port":80}`)
 	installed("apache", `{"version":"2.4.71","port":8081}`)
 	installed("openlitespeed", `{"version":"1.9.6","port":8088}`)
+	must(t, os.WriteFile(filepath.Join(dir, "etc/openlitespeed/httpd_config.conf"), []byte("tuning {\n}\n"), 0o644))
 	installed("php/8.3", `{"version":"8.3.38","port":0}`)
 	installed("node/24", `{"version":"24.23.0","port":0}`)
 	must(t, os.MkdirAll(filepath.Join(dir, "etc/nginx/sites"), 0o755))

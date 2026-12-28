@@ -55,10 +55,12 @@ export function PasswordField({
   value,
   onChange,
   id = "db-password",
+  min = 8,
 }: {
   value: string;
   onChange: (value: string) => void;
   id?: string;
+  min?: number;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -82,8 +84,8 @@ export function PasswordField({
           <DicesIcon />
         </Button>
       </div>
-      {value !== "" && !PASSWORD.test(value) ? (
-        <p className="text-xs text-destructive">Da 8 a 128 caratteri.</p>
+      {value !== "" && (value.length < min || !PASSWORD.test(value)) ? (
+        <p className="text-xs text-destructive">Da {min} a 128 caratteri.</p>
       ) : null}
     </div>
   );
@@ -388,34 +390,58 @@ export function UserDialog({
   );
 }
 
-/** La copia automatica richiede HTTPS o localhost: altrimenti non compare. */
+/** navigator.clipboard c'è solo con HTTPS o su localhost: altrimenti si copia
+ * da un campo nascosto, vicino al pulsante perché una finestra trattiene il focus. */
+async function copyText(value: string, near: HTMLElement): Promise<boolean> {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+    const field = document.createElement("textarea");
+    field.value = value;
+    field.readOnly = true;
+    field.style.cssText = "position:fixed;top:0;opacity:0";
+    near.after(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    near.focus();
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
 export function CopyButton({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
-  if (!navigator.clipboard) return null;
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
       aria-label={`Copia ${label}`}
-      onClick={() =>
-        void navigator.clipboard.writeText(value).then(
-          () => setCopied(true),
-          () => {},
-        )
-      }
+      onClick={(event) => void copyText(value, event.currentTarget).then(setCopied)}
     >
       {copied ? <CheckIcon /> : <CopyIcon />}
     </Button>
   );
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
+export function CopyRow({
+  label,
+  value,
+  copy = true,
+}: {
+  label: string;
+  value: string;
+  copy?: boolean;
+}) {
   return (
     <div className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
       <dt className="w-24 shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 flex-1 font-mono break-all">{value}</dd>
-      <CopyButton label={label.toLowerCase()} value={value} />
+      {copy ? <CopyButton label={label.toLowerCase()} value={value} /> : null}
     </div>
   );
 }

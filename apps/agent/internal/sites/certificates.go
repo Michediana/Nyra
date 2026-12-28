@@ -47,6 +47,11 @@ func watchOnce() {
 	defer mu.Unlock()
 	reloadCertificates()
 	renewCertificates(time.Now())
+	if exists(ftpsUnit) {
+		if err := syncFTPS(); err != nil {
+			log.Printf("ftps: %v", err)
+		}
+	}
 	for _, r := range records() {
 		if err := r.syncCLI(); err != nil { // possono essere cambiate le app installate
 			log.Printf("ssh tools of %s: %v", r.Domain, err)

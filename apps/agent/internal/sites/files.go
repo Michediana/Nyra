@@ -321,6 +321,9 @@ func swapRoot(domain, fresh string, logLine func(string)) error {
 			logLine("le sessioni SSH aperte sono state chiuse")
 		}
 	}
+	if err := r.reconnectSFTP(); err != nil {
+		logLine("attenzione, account SFTP: " + err.Error())
+	}
 	if r.Kind == "node" && isEnabled(domain) && !stack.Simulated() {
 		logLine("riavvio l'app")
 		warning, err := r.startApp()

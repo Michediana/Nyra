@@ -89,7 +89,7 @@ export function SiteDeleteDialog({
           <DialogDescription>
             {site.kind === "node" ? "L'app viene fermata. " : ""}
             Il sito smette di rispondere e la sua configurazione viene rimossa, insieme agli accessi
-            SSH. Ciò che non selezioni qui sotto resta sul server.
+            SSH e agli account SFTP. Ciò che non selezioni qui sotto resta sul server.
           </DialogDescription>
         </DialogHeader>
         <fieldset disabled={step !== null} className="flex min-w-0 flex-col gap-3">

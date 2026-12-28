@@ -157,3 +157,22 @@ func TestParseSocketPorts(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestOpenAndClosePorts(t *testing.T) {
+	s := &simulated{rules: []string{"ufw allow 4000/tcp", "ufw allow 21/tcp"}}
+	for range 2 { // ripeterla non aggiunge doppioni
+		if err := openPorts(s, "Nyra: FTPS", []string{"21", "30000:30099"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.rules) != 3 {
+		t.Errorf("unexpected rules: %q", s.rules)
+	}
+	if err := closePorts(s, "Nyra: FTPS"); err != nil {
+		t.Fatal(err)
+	}
+	// la 21 l'aveva aperta chi amministra: resta
+	if got := strings.Join(s.rules, "|"); got != "ufw allow 4000/tcp|ufw allow 21/tcp" {
+		t.Errorf("unexpected rules: %s", got)
+	}
+}

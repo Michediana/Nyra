@@ -24,23 +24,24 @@ type sslSettings struct {
 
 // record è il contenuto di site.json.
 type record struct {
-	Domain       string       `json:"domain"`
-	Aliases      []string     `json:"aliases"`
-	Kind         string       `json:"kind"`
-	PHPVersion   *string      `json:"phpVersion"`
-	ProxyPort    *int         `json:"proxyPort"` // per i siti Node.js la assegna Nyra
-	NodeVersion  *string      `json:"nodeVersion"`
-	StartCommand *string      `json:"startCommand"`
-	Engine       string       `json:"engine"`
-	PublicDir    string       `json:"publicDir"` // sottocartella di Root esposta sul web
-	Rewrite      string       `json:"rewrite"`
-	SSL          *sslSettings `json:"ssl"`
-	Root         string       `json:"root"`
-	User         string       `json:"user,omitempty"` // vuoto con l'nginx di sistema
-	Databases    []database   `json:"databases"`
-	SSHKeys      []sshKey     `json:"sshKeys,omitempty"`
-	PHP          *phpSettings `json:"php,omitempty"`
-	CreatedAt    string       `json:"createdAt"`
+	Domain       string        `json:"domain"`
+	Aliases      []string      `json:"aliases"`
+	Kind         string        `json:"kind"`
+	PHPVersion   *string       `json:"phpVersion"`
+	ProxyPort    *int          `json:"proxyPort"` // per i siti Node.js la assegna Nyra
+	NodeVersion  *string       `json:"nodeVersion"`
+	StartCommand *string       `json:"startCommand"`
+	Engine       string        `json:"engine"`
+	PublicDir    string        `json:"publicDir"` // sottocartella di Root esposta sul web
+	Rewrite      string        `json:"rewrite"`
+	SSL          *sslSettings  `json:"ssl"`
+	Root         string        `json:"root"`
+	User         string        `json:"user,omitempty"` // vuoto con l'nginx di sistema
+	Databases    []database    `json:"databases"`
+	SSHKeys      []sshKey      `json:"sshKeys,omitempty"`
+	SFTP         []sftpAccount `json:"sftp,omitempty"`
+	PHP          *phpSettings  `json:"php,omitempty"`
+	CreatedAt    string        `json:"createdAt"`
 }
 
 // isProxy: nginx passa le richieste dritte alla porta dell'app.

@@ -2761,6 +2761,262 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "site.sftp.list"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                }
+              },
+              "required": [
+                "domain"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.sftp.create"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                },
+                "username": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{2,31}$"
+                },
+                "folder": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "pattern": "^([A-Za-z0-9_-][A-Za-z0-9_.-]*(\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)?$"
+                },
+                "ftps": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "password": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[^\\x00-\\x1f\\x7f]{12,128}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "publicKey": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 8192,
+                      "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "generateKey": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "domain",
+                "username",
+                "folder"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.sftp.update"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                },
+                "username": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{2,31}$"
+                },
+                "folder": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "pattern": "^([A-Za-z0-9_-][A-Za-z0-9_.-]*(\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)?$"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "ftps": {
+                  "type": "boolean"
+                },
+                "password": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[^\\x00-\\x1f\\x7f]{12,128}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "publicKey": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 8192,
+                      "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "generateKey": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "domain",
+                "username",
+                "folder",
+                "enabled",
+                "ftps"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.sftp.delete"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                },
+                "username": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{2,31}$"
+                }
+              },
+              "required": [
+                "domain",
+                "username"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.ftps.install"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.ftps.certificate"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 253,
+                      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "domain"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "site.git.get"
             },
             "payload": {

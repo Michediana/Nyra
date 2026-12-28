@@ -143,6 +143,29 @@ Ogni sito può avere il suo accesso SSH, SFTP e rsync, chiuso nella sua cartella
 - Togliere una chiave chiude tutte le sessioni del sito. PHP e l'app Node.js, che girano con lo stesso utente fuori dalla gabbia, restano accesi.
 - Il test vero (`TestSiteSSHReal`) si lancia con `NYRA_TEST_SSH=1`, come root, solo in una macchina usa e getta con systemd: installa le app e modifica sshd.
 
+## Account SFTP dei siti
+
+Come gli account FTP, ma solo in SFTP: più account per sito, con password o chiave, che vedono soltanto i file (`internal/sites/sftp.go`, `sftp.sh`). Stessi requisiti dell'accesso SSH, da cui sono separati.
+
+- Ogni account è un utente di sistema con lo stesso uid del sito: ciò che carica è già del sito. sshd lo chiude in `/nyra/jail/<account>`, dove `www` è la cartella del sito o una sua sottocartella, collegata a ogni avvio dal servizio `nyra-sftp-<account>`.
+- Un secondo blocco di `nyra-sites.conf`, per il gruppo `nyra-sftp`, ammette solo `internal-sftp`: niente comandi, terminale o inoltro di porte. Un account resta nel gruppo finché esiste, e il file resta finché c'è almeno un account o una chiave: senza, si entrerebbe fuori dalla gabbia.
+- La password ha almeno 12 caratteri e Nyra non la conserva. Contro chi prova a indovinarla ci sono solo i limiti di sshd (`PerSourcePenalties`, da OpenSSH 9.8).
+- Sospendere, modificare o eliminare un account chiude le sue connessioni. Modificandolo si ricollega anche la cartella.
+- La sottocartella serve a fare ordine, non a isolare: chi può caricare un `.php` dove il sito lo esegue arriva a tutto il sito.
+- Non eliminare a mano l'utente di sistema di un sito: il suo uid verrebbe riusato dal prossimo, che ne possiederebbe i file.
+- Il test vero è `TestSiteSFTPReal`: crea ed elimina un sito suo, ma modifica sshd.
+
+### FTPS
+
+Gli account con password possono entrare anche in FTPS, cioè FTP con TLS esplicito (`internal/sites/ftps.go`). L'FTP in chiaro viene rifiutato prima della password, e lo sono anche i trasferimenti senza TLS.
+
+- Il server è `vsftpd`, dai pacchetti del sistema, installato su richiesta. Il suo servizio viene mascherato prima dell'installazione, perché accetterebbe FTP in chiaro; quello di Nyra è `nyra-ftps`, con la configurazione in `/nyra/panel/ftps`.
+- È acceso solo se almeno un account è nel gruppo `nyra-ftps`, che `/etc/pam.d/nyra-ftps` richiede per entrare. La gabbia è quella di SFTP.
+- Usa la porta 21 e, per i dati, 30000-30099. Nyra le apre in UFW quando il server si accende e toglie le sue regole quando si spegne. Non riapre una porta chiusa a mano: lo segnala.
+- Il certificato è uno per tutto il server: quello creato da Nyra, di cui il pannello mostra l'impronta, o quello di un sito. Se il sito lo perde si torna al primo.
+- I client non devono riusare la sessione TLS (`require_ssl_reuse=NO`), perché molti non lo fanno. Le connessioni dei dati si accettano solo dall'indirizzo di chi è entrato.
+- Accessi e trasferimenti sono nel journal: `journalctl -t vsftpd`.
+
 ## Repository Git
 
 Ogni sito può pubblicare i file da una o più repository, una per cartella (`internal/sites/git.go`, `gitrun.go`, `gitdeploy.go`). Richiede Linux, l'nginx di Nyra e `git`, che si installa dal pannello. Non vale per i reverse proxy.
@@ -248,6 +271,8 @@ NYRA_TEST_CONFIG=1 go test -run TestConfigReal ./contract   # come sopra: config
 NYRA_TEST_CONFIG_APPS=openlitespeed,mysql,mongodb go test -run TestConfigAppsReal ./contract   # come sopra: configurazioni delle altre app
 NYRA_TEST_REWRITE=1 go test -run TestRewriteReal ./contract   # come sopra: cartella pubblica e riscrittura, con nginx, Apache e OpenLiteSpeed
 NYRA_TEST_SSH=1 go test -run TestSiteSSHReal ./contract   # come sopra: accesso SSH ai siti, con nginx, PHP, Node.js e MariaDB
+NYRA_TEST_SSH=1 go test -run TestSiteSFTPReal ./contract   # come root, dove l'nginx di Nyra c'è già: account SFTP dei siti
+NYRA_TEST_SSH=1 go test -run TestSiteFTPSReal ./contract   # come sopra: FTPS, installa vsftpd
 NYRA_TEST_GIT=1 go test -run TestGitReal ./contract   # come sopra: deploy da Git, webhook, script e coda, con nginx, PHP e Node.js
 NYRA_TEST_GIT=1 go test -run TestGitAccessReal ./contract   # come sopra: deploy key, token, sottomoduli e git push
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed

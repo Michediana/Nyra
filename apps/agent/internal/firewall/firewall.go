@@ -302,6 +302,88 @@ func protect(b backend, panel []int) error {
 	return nil
 }
 
+// Open apre delle porte TCP per un servizio di Nyra, e Close toglie solo ciò che
+// ha aperto Open. A firewall spento le regole valgono da quando lo si accende.
+// Una regola che chi amministra ha scritto prima per bloccarle resta più forte.
+func Open(comment string, ports ...string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	b := current()
+	if usable(b) != nil {
+		return nil
+	}
+	if waiting != nil { // annullandola sparirebbero anche queste
+		return errors.New("c'è una modifica del firewall da confermare: confermala o annullala prima")
+	}
+	return openPorts(b, comment, ports)
+}
+
+func openPorts(b backend, comment string, ports []string) error {
+	rules, err := currentRules(b)
+	if err != nil {
+		return err
+	}
+	for _, port := range ports {
+		text := "allow " + port + "/tcp"
+		if slices.ContainsFunc(rules, func(r rule) bool { return r.text == text }) {
+			continue
+		}
+		if err := b.ufw("allow", port+"/tcp", "comment", comment); err != nil {
+			return err
+		}
+	}
+	return syncDocker(b)
+}
+
+func Close(comment string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	b := current()
+	if usable(b) != nil {
+		return nil
+	}
+	return closePorts(b, comment)
+}
+
+func closePorts(b backend, comment string) error {
+	rules, err := currentRules(b)
+	if err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if r.comment == comment {
+			if err := remove(b, r.text); err != nil {
+				return err
+			}
+		}
+	}
+	return syncDocker(b)
+}
+
+// Closed dice quali di queste porte TCP il firewall blocca, se è acceso.
+func Closed(ports ...string) (out []string) {
+	mu.Lock()
+	defer mu.Unlock()
+	b := current()
+	if usable(b) != nil {
+		return nil
+	}
+	if active, err := b.active(); err != nil || !active {
+		return nil
+	}
+	rules, err := currentRules(b)
+	if err != nil {
+		return nil
+	}
+	for _, port := range ports {
+		span := spans(port)[0]
+		if reach(rules, span[0], "tcp", b.defaultDeny()) == "closed" || reach(rules, span[1], "tcp", b.defaultDeny()) == "closed" {
+			out = append(out, port)
+		}
+	}
+	return out
+}
+
 func remove(b backend, text string) error {
 	words, err := splitWords(text)
 	if err != nil {

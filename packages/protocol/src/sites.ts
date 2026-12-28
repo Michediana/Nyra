@@ -227,6 +227,54 @@ export const SiteSshKeyAddResult = z.object({
 });
 export type SiteSshKeyAddResult = z.infer<typeof SiteSshKeyAddResult>;
 
+/** Nome di un utente di sistema: l'agent rifiuta quelli già usati o riservati. */
+export const SiteSftpUsername = z.string().regex(/^[a-z][a-z0-9_-]{2,31}$/, "invalid sftp username");
+/** Arriva da internet: più lunga di quella dei database. */
+export const SiteSftpPassword = z.string().regex(/^[^\x00-\x1f\x7f]{12,128}$/, "invalid password");
+
+export const SiteSftpAccount = z.object({
+  username: SiteSftpUsername,
+  /** Sottocartella del sito, vuota se vede il sito intero. */
+  folder: SitePublicDir,
+  /** Della chiave; null se si entra con la password. */
+  fingerprint: SiteSshFingerprint.nullable(),
+  /** Entra anche in FTPS, solo con la password. */
+  ftps: z.boolean(),
+  /** false: sospeso. */
+  enabled: z.boolean(),
+  createdAt: z.string(),
+  warning: z.string().nullable(),
+});
+export type SiteSftpAccount = z.infer<typeof SiteSftpAccount>;
+
+/** Il server FTPS, uno solo per tutti i siti. */
+export const SiteFtps = z.object({
+  installed: z.boolean(),
+  installable: z.boolean(),
+  /** Acceso: almeno un account lo usa. */
+  active: z.boolean(),
+  port: z.number().int(),
+  /** Le porte per i dati, "30000-30099". */
+  passive: z.string(),
+  /** Il sito che dà il certificato; null se l'ha creato Nyra. */
+  certificate: z.string().nullable(),
+  /** SHA-256 del certificato, come la mostrano i client. */
+  fingerprint: z.string().nullable(),
+  warning: z.string().nullable(),
+});
+export type SiteFtps = z.infer<typeof SiteFtps>;
+
+export const SiteSftpResult = z.object({
+  /** false: message dice cosa manca. */
+  supported: z.boolean(),
+  message: z.string().nullable(),
+  port: z.number().int().nullable(),
+  accounts: z.array(SiteSftpAccount),
+  /** null se gli account non si possono usare. */
+  ftps: SiteFtps.nullable(),
+});
+export type SiteSftpResult = z.infer<typeof SiteSftpResult>;
+
 /** Esito di una mutazione: warning non nullo quando la configurazione è stata
  * scritta ma nginx non ha potuto ricaricarla (es. servizio fermo). */
 export const SiteMutateResult = z.object({
@@ -236,7 +284,7 @@ export type SiteMutateResult = z.infer<typeof SiteMutateResult>;
 
 /** L'emissione di un certificato (certbot) può impiegare tempo: gira come job
  * asincrono nell'agent con polling, come i job pkg e docker. */
-export const SiteJobKind = z.enum(["ssl.issue", "git.install"]);
+export const SiteJobKind = z.enum(["ssl.issue", "git.install", "ftps.install"]);
 export type SiteJobKind = z.infer<typeof SiteJobKind>;
 
 export const SiteJob = z.object({

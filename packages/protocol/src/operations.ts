@@ -16,6 +16,9 @@ import {
   SiteLetsencryptEmail,
   SiteLogSource,
   SiteSettings,
+  SitePublicDir,
+  SiteSftpPassword,
+  SiteSftpUsername,
   SiteSshFingerprint,
   SiteSshKeyName,
   SiteSshPublicKey,
@@ -944,6 +947,62 @@ const SiteSshKeyRemoveOperation = z.object({
   payload: z.object({ domain: SiteDomain, fingerprint: SiteSshFingerprint }),
 });
 
+const SiteSftpListOperation = z.object({
+  type: z.literal("site.sftp.list"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+/** Come si entra: al massimo uno. Con generateKey la coppia la crea l'agent, che
+ * restituisce la chiave privata (privateKey) una volta sola. */
+const siteSftpAccess = {
+  password: SiteSftpPassword.nullable().default(null),
+  publicKey: SiteSshPublicKey.nullable().default(null),
+  generateKey: z.boolean().default(false),
+};
+
+/** Un account che vede solo i file del sito, da un client SFTP. */
+const SiteSftpCreateOperation = z.object({
+  type: z.literal("site.sftp.create"),
+  payload: z.object({
+    domain: SiteDomain,
+    username: SiteSftpUsername,
+    folder: SitePublicDir,
+    ftps: z.boolean().default(false),
+    ...siteSftpAccess,
+  }),
+});
+
+/** Senza password né chiave si entra come prima. Chiude le sessioni aperte. */
+const SiteSftpUpdateOperation = z.object({
+  type: z.literal("site.sftp.update"),
+  payload: z.object({
+    domain: SiteDomain,
+    username: SiteSftpUsername,
+    folder: SitePublicDir,
+    enabled: z.boolean(),
+    ftps: z.boolean(),
+    ...siteSftpAccess,
+  }),
+});
+
+const SiteSftpDeleteOperation = z.object({
+  type: z.literal("site.sftp.delete"),
+  payload: z.object({ domain: SiteDomain, username: SiteSftpUsername }),
+});
+
+/** Installa vsftpd dai pacchetti del sistema. Job (site.job). */
+const SiteFtpsInstallOperation = z.object({
+  type: z.literal("site.ftps.install"),
+  payload: z.object({}),
+});
+
+/** Quale certificato mostra il server FTPS, uno solo per tutti i siti: quello di
+ * un sito o, con null, quello creato da Nyra. */
+const SiteFtpsCertificateOperation = z.object({
+  type: z.literal("site.ftps.certificate"),
+  payload: z.object({ domain: SiteDomain.nullable() }),
+});
+
 /** Le repository Git del sito, con commit, deploy e webhook ricevuti. */
 const SiteGitGetOperation = z.object({
   type: z.literal("site.git.get"),
@@ -1116,6 +1175,12 @@ export const Operation = z.discriminatedUnion("type", [
   SiteSshGetOperation,
   SiteSshKeyAddOperation,
   SiteSshKeyRemoveOperation,
+  SiteSftpListOperation,
+  SiteSftpCreateOperation,
+  SiteSftpUpdateOperation,
+  SiteSftpDeleteOperation,
+  SiteFtpsInstallOperation,
+  SiteFtpsCertificateOperation,
   SiteGitGetOperation,
   SiteGitInstallOperation,
   SiteGitKeyCreateOperation,

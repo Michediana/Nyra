@@ -14,6 +14,7 @@ import {
   ExternalLinkIcon,
   FileCodeIcon,
   FolderIcon,
+  FolderUpIcon,
   GaugeIcon,
   GitBranchIcon,
   GlobeIcon,
@@ -39,6 +40,7 @@ import { SiteDeleteDialog } from "~/components/site-delete-dialog";
 import { SiteGitTab } from "~/components/site-git";
 import { SitePhp } from "~/components/site-php";
 import { SiteLogs } from "~/components/site-logs";
+import { SiteSftp } from "~/components/site-sftp";
 import { SiteSsh } from "~/components/site-ssh";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
 import { Badge } from "~/components/ui/badge";
@@ -452,7 +454,7 @@ function SitePage({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const tabs = ["general", ...(site.kind === "php" ? ["php"] : []), "git", "database", "ssl", "backup", "config", "ssh", "logs"];
+  const tabs = ["general", ...(site.kind === "php" ? ["php"] : []), "git", "database", "ssl", "backup", "config", "sftp", "ssh", "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -578,6 +580,10 @@ function SitePage({
             <FileCodeIcon />
             Configurazione
           </TabsTrigger>
+          <TabsTrigger value="sftp">
+            <FolderUpIcon />
+            SFTP
+          </TabsTrigger>
           <TabsTrigger value="ssh">
             <TerminalIcon />
             SSH
@@ -620,6 +626,9 @@ function SitePage({
         </TabsContent>
         <TabsContent value="config">
           <SiteConfig site={site} isAdmin={isAdmin} />
+        </TabsContent>
+        <TabsContent value="sftp">
+          <SiteSftp site={site} isAdmin={isAdmin} />
         </TabsContent>
         <TabsContent value="ssh">
           <SiteSsh site={site} isAdmin={isAdmin} />

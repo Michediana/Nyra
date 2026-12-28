@@ -288,7 +288,7 @@ export function SiteSsh({ site, isAdmin }: { site: Site; isAdmin: boolean }) {
         </CardTitle>
         <CardDescription>
           Per lanciare comandi e copiare file. Chi entra vede solo questo sito: non gli altri, né la
-          configurazione del server.
+          configurazione del server. Per dare solo i file usa la scheda SFTP.
         </CardDescription>
         {isAdmin && access?.supported ? (
           <CardAction>
