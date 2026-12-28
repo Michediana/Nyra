@@ -235,6 +235,11 @@ func (r *record) nginxConf() (string, error) {
 	if !r.isProxy() {
 		backend = hiddenFiles + backend
 	}
+	outside, inside, err := r.wafConf()
+	if err != nil {
+		return "", err
+	}
+	backend = inside + backend
 	names := strings.Join(append([]string{r.Domain}, r.Aliases...), " ")
 	logs := filepath.Join(siteDir(r.Domain), "logs")
 	logConf := fmt.Sprintf("    access_log %s;\n    error_log %s;\n",
@@ -244,10 +249,10 @@ func (r *record) nginxConf() (string, error) {
 	var conf strings.Builder
 	fmt.Fprintf(&conf, `# Generato da Nyra per %s: non modificare a mano, viene
 # sovrascritto a ogni salvataggio dal pannello.
-server {
+%sserver {
     listen 80;
     server_name %s;
-%s`, r.Domain, names, logConf)
+%s`, r.Domain, outside, names, logConf)
 	// la verifica ACME resta su HTTP anche con il redirect e per i siti proxy
 	fmt.Fprintf(&conf, `    location ^~ /.well-known/acme-challenge/ {
         root %s;

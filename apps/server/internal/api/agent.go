@@ -138,6 +138,8 @@ var agentRoutes = map[string]agentRoute{
 	"GET /api/sites/config":            {role: "admin", operation: "site.config.read", fields: []string{"domain"}, result: true},
 	"POST /api/sites/config":           {role: "admin", operation: "site.config.write", fields: []string{"domain", "name", "content"}, result: true, bodyLimit: 4 << 20},
 	"GET /api/sites/php":               {role: "viewer", operation: "site.php.read", fields: []string{"domain"}, result: true},
+	"GET /api/sites/waf":               {role: "viewer", operation: "site.waf.read", fields: []string{"domain"}, result: true},
+	"POST /api/sites/waf":              {role: "admin", operation: "site.waf.write", fields: []string{"domain", "settings"}, result: true},
 	"POST /api/sites/php":              {role: "admin", operation: "site.php.write", fields: []string{"domain", "settings"}, result: true},
 	"GET /api/sites/ssh":               {role: "viewer", operation: "site.ssh.get", fields: []string{"domain"}, result: true},
 	"POST /api/sites/ssh/key-add":      {role: "admin", operation: "site.ssh.key.add", fields: []string{"domain", "name", "publicKey"}, result: true},

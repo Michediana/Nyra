@@ -41,6 +41,7 @@ type record struct {
 	SSHKeys      []sshKey      `json:"sshKeys,omitempty"`
 	SFTP         []sftpAccount `json:"sftp,omitempty"`
 	PHP          *phpSettings  `json:"php,omitempty"`
+	WAF          *wafSettings  `json:"waf,omitempty"`
 	CreatedAt    string        `json:"createdAt"`
 }
 

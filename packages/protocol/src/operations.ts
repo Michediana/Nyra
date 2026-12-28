@@ -22,6 +22,7 @@ import {
   SiteSshFingerprint,
   SiteSshKeyName,
   SiteSshPublicKey,
+  SiteWafSettings,
 } from "./sites.js";
 import {
   DbBackupId,
@@ -924,6 +925,16 @@ const SitePhpWriteOperation = z.object({
   payload: z.object({ domain: SiteDomain, settings: SitePhpSettings }),
 });
 
+const SiteWafReadOperation = z.object({
+  type: z.literal("site.waf.read"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SiteWafWriteOperation = z.object({
+  type: z.literal("site.waf.write"),
+  payload: z.object({ domain: SiteDomain, settings: SiteWafSettings }),
+});
+
 const SiteSshGetOperation = z.object({
   type: z.literal("site.ssh.get"),
   payload: z.object({ domain: SiteDomain }),
@@ -1172,6 +1183,8 @@ export const Operation = z.discriminatedUnion("type", [
   SiteConfigWriteOperation,
   SitePhpReadOperation,
   SitePhpWriteOperation,
+  SiteWafReadOperation,
+  SiteWafWriteOperation,
   SiteSshGetOperation,
   SiteSshKeyAddOperation,
   SiteSshKeyRemoveOperation,

@@ -82,6 +82,8 @@ var handlers = map[string]handler{
 	"site.config.write":     {"admin", sites.WriteConfig},
 	"site.php.read":         {"viewer", sites.ReadPHP},
 	"site.php.write":        {"admin", sites.WritePHP},
+	"site.waf.read":         {"viewer", sites.ReadWAF},
+	"site.waf.write":        {"admin", sites.WriteWAF},
 	"site.ssh.get":          {"viewer", sites.SSH},
 	"site.ssh.key.add":      {"admin", sites.AddSSHKey},
 	"site.ssh.key.remove":   {"admin", sites.RemoveSSHKey},

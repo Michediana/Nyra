@@ -340,6 +340,63 @@ export const SitePhpResult = z.object({
 });
 export type SitePhpResult = z.infer<typeof SitePhpResult>;
 
+/** Gruppi di regole del WAF. xmlrpc blocca del tutto xmlrpc.php di WordPress. */
+export const SiteWafRule = z.enum(["files", "sqli", "xss", "traversal", "code", "scanner", "xmlrpc"]);
+export type SiteWafRule = z.infer<typeof SiteWafRule>;
+
+/** Un indirizzo IP o una rete: l'agent controlla che siano validi. */
+const WafNetwork = z.string().regex(/^[0-9a-fA-F:.]{2,45}(\/[0-9]{1,3})?$/, "invalid address");
+
+export const SiteWafSettings = z.object({
+  /** observe: registra ciò che bloccherebbe, senza bloccarlo. */
+  mode: z.enum(["off", "observe", "block"]),
+  rules: z.array(SiteWafRule).max(20),
+  /** Per indirizzo IP, senza contare immagini, fogli di stile e simili. */
+  requestsPerSecond: z.number().int().min(1).max(1000).nullable(),
+  /** Invii alle pagine di accesso, per indirizzo IP. */
+  loginsPerMinute: z.number().int().min(1).max(600).nullable(),
+  /** Indirizzi a cui non si applica niente. */
+  allow: z.array(WafNetwork).max(500),
+  /** Indirizzi bloccati sempre, anche con observe. */
+  block: z.array(WafNetwork).max(500),
+  /** Percorsi a cui una regola non si applica; null per tutte. Con * in fondo
+   * vale anche per ciò che inizia così. "rate" sono i limiti di richieste. */
+  exceptions: z
+    .array(
+      z.object({
+        path: z.string().regex(/^\/[^\x00-\x20\x7f"'\\;{}$|*]{0,253}\*?$/, "invalid path"),
+        rule: z.enum([...SiteWafRule.options, "rate"]).nullable(),
+      }),
+    )
+    .max(200),
+  /** Il sito è dietro Cloudflare: l'indirizzo del visitatore è quello che dice lui. */
+  cloudflare: z.boolean(),
+});
+export type SiteWafSettings = z.infer<typeof SiteWafSettings>;
+
+export const SiteWafEvent = z.object({
+  time: z.string(),
+  ip: z.string(),
+  /** Un gruppo di regole, "ip" per un indirizzo bloccato, "rate" per i limiti. */
+  rule: z.string(),
+  method: z.string(),
+  uri: z.string(),
+  /** Il percorso decodificato, quello delle eccezioni. */
+  path: z.string(),
+  agent: z.string(),
+  blocked: z.boolean(),
+});
+export type SiteWafEvent = z.infer<typeof SiteWafEvent>;
+
+export const SiteWafResult = z.object({
+  settings: SiteWafSettings.extend({
+    exceptions: z.array(z.object({ path: z.string(), rule: z.string() })),
+  }),
+  /** Gli ultimi, dal più recente. */
+  events: z.array(SiteWafEvent),
+});
+export type SiteWafResult = z.infer<typeof SiteWafResult>;
+
 export const SiteConfigResult = z.object({
   nginx: z.string(),
   /** null se il sito non ha un pool suo: non è PHP, o usa l'nginx di sistema. */

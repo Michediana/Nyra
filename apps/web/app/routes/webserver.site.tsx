@@ -22,6 +22,7 @@ import {
   RotateCwIcon,
   ScrollTextIcon,
   SettingsIcon,
+  ShieldIcon,
   TerminalIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import { SitePhp } from "~/components/site-php";
 import { SiteLogs } from "~/components/site-logs";
 import { SiteSftp } from "~/components/site-sftp";
 import { SiteSsh } from "~/components/site-ssh";
+import { SiteWaf } from "~/components/site-waf";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -454,7 +456,7 @@ function SitePage({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const tabs = ["general", ...(site.kind === "php" ? ["php"] : []), "git", "database", "ssl", "backup", "config", "sftp", "ssh", "logs"];
+  const tabs = ["general", ...(site.kind === "php" ? ["php"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -572,6 +574,10 @@ function SitePage({
             <LockIcon />
             SSL
           </TabsTrigger>
+          <TabsTrigger value="waf">
+            <ShieldIcon />
+            WAF
+          </TabsTrigger>
           <TabsTrigger value="backup">
             <ArchiveIcon />
             Backup
@@ -620,6 +626,9 @@ function SitePage({
             save={save}
             onIssued={() => void revalidate()}
           />
+        </TabsContent>
+        <TabsContent value="waf">
+          <SiteWaf site={site} isAdmin={isAdmin} />
         </TabsContent>
         <TabsContent value="backup">
           <SiteBackups site={site} isAdmin={isAdmin} canOperate={canOperate} />

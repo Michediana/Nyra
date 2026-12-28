@@ -166,6 +166,18 @@ Gli account con password possono entrare anche in FTPS, cioè FTP con TLS esplic
 - I client non devono riusare la sessione TLS (`require_ssl_reuse=NO`), perché molti non lo fanno. Le connessioni dei dati si accettano solo dall'indirizzo di chi è entrato.
 - Accessi e trasferimenti sono nel journal: `journalctl -t vsftpd`.
 
+## WAF dei siti
+
+Ogni sito può controllare le richieste prima che arrivino all'app (`internal/sites/waf.go`). Sono direttive di nginx nel file del sito: nessun processo in più.
+
+- Tre stati: spento (nessuna direttiva), solo osserva (registra e lascia passare), attivo (403 per le regole, 429 per i limiti). Gli indirizzi bloccati a mano lo sono anche in «solo osserva».
+- Le regole guardano l'indirizzo richiesto e lo User-Agent, non il contenuto dei moduli: un attacco dentro un POST passa. Non sostituisce gli aggiornamenti di CMS e plugin.
+- Un'eccezione vale per un percorso esatto, o per ciò che inizia così se finisce con `*`. Il percorso è quello richiesto, non quello dopo i reindirizzamenti interni verso `index.php`.
+- Con l'opzione Cloudflare il visitatore è quello di `CF-Connecting-IP`, accettato solo dalle reti di Cloudflare. L'elenco è in `cloudflareNetworks`: va aggiornato a mano se cambia.
+- Gli eventi sono in `logs/waf.log` del sito, ruotato con gli altri; il pannello mostra gli ultimi 200.
+- Se una nuova versione di Nyra cambia le regole, i siti con il WAF acceso si aggiornano all'avvio dell'agent.
+- Il test vero (`TestWAFNginx`) avvia un nginx suo su 127.0.0.1:18080, senza root e senza toccare quello installato.
+
 ## Repository Git
 
 Ogni sito può pubblicare i file da una o più repository, una per cartella (`internal/sites/git.go`, `gitrun.go`, `gitdeploy.go`). Richiede Linux, l'nginx di Nyra e `git`, che si installa dal pannello. Non vale per i reverse proxy.
@@ -273,6 +285,7 @@ NYRA_TEST_REWRITE=1 go test -run TestRewriteReal ./contract   # come sopra: cart
 NYRA_TEST_SSH=1 go test -run TestSiteSSHReal ./contract   # come sopra: accesso SSH ai siti, con nginx, PHP, Node.js e MariaDB
 NYRA_TEST_SSH=1 go test -run TestSiteSFTPReal ./contract   # come root, dove l'nginx di Nyra c'è già: account SFTP dei siti
 NYRA_TEST_SSH=1 go test -run TestSiteFTPSReal ./contract   # come sopra: FTPS, installa vsftpd
+NYRA_TEST_NGINX=/nyra/server/nginx/current/usr/sbin/nginx go test -run WAF ./internal/sites   # regole del WAF; NYRA_TEST_WAF_URLS=<file> prova anche indirizzi veri, che non devono essere bloccati
 NYRA_TEST_GIT=1 go test -run TestGitReal ./contract   # come sopra: deploy da Git, webhook, script e coda, con nginx, PHP e Node.js
 NYRA_TEST_GIT=1 go test -run TestGitAccessReal ./contract   # come sopra: deploy key, token, sottomoduli e git push
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed

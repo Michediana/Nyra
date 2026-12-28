@@ -85,7 +85,7 @@ func List(*protocol.Request) (any, error) {
 	}
 	apps, owners := []*record{}, []int{}
 	for i, r := range records() {
-		r.SSHKeys, r.SFTP, r.PHP = nil, nil, nil // li danno site.ssh.get, site.sftp.list e site.php.read
+		r.SSHKeys, r.SFTP, r.PHP, r.WAF = nil, nil, nil, nil // li danno site.ssh.get, site.sftp.list, site.php.read e site.waf.read
 		item := site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain), FilesPath: files.VirtualPath(r.Root)}
 		if item.CertificateReady {
 			if certificate, err := r.certificate(); err == nil {
@@ -236,7 +236,7 @@ func Update(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
-	r.Databases, r.SSHKeys, r.SFTP, r.PHP = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP
+	r.Databases, r.SSHKeys, r.SFTP, r.PHP, r.WAF = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP, previous.WAF
 	if err := r.checkPublicDir(); err != nil {
 		return nil, err
 	}
