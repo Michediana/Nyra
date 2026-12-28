@@ -85,7 +85,7 @@ func List(*protocol.Request) (any, error) {
 	}
 	apps, owners := []*record{}, []int{}
 	for i, r := range records() {
-		r.SSHKeys = nil // le dà site.ssh.get
+		r.SSHKeys, r.PHP = nil, nil // li danno site.ssh.get e site.php.read
 		item := site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain), FilesPath: files.VirtualPath(r.Root)}
 		if item.CertificateReady {
 			if certificate, err := r.certificate(); err == nil {
@@ -236,7 +236,7 @@ func Update(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
-	r.Databases, r.SSHKeys = previous.Databases, previous.SSHKeys
+	r.Databases, r.SSHKeys, r.PHP = previous.Databases, previous.SSHKeys, previous.PHP
 	if err := r.checkPublicDir(); err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import {
 import {
   SiteDatabase,
   SiteConfigName,
+  SitePhpSettings,
   SiteDomain,
   SiteLetsencryptEmail,
   SiteLogSource,
@@ -764,6 +765,16 @@ const SiteConfigWriteOperation = z.object({
   payload: z.object({ domain: SiteDomain, name: SiteConfigName, content: ConfigContent }),
 });
 
+const SitePhpReadOperation = z.object({
+  type: z.literal("site.php.read"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SitePhpWriteOperation = z.object({
+  type: z.literal("site.php.write"),
+  payload: z.object({ domain: SiteDomain, settings: SitePhpSettings }),
+});
+
 const SiteSshGetOperation = z.object({
   type: z.literal("site.ssh.get"),
   payload: z.object({ domain: SiteDomain }),
@@ -954,6 +965,8 @@ export const Operation = z.discriminatedUnion("type", [
   SiteLogsOperation,
   SiteConfigReadOperation,
   SiteConfigWriteOperation,
+  SitePhpReadOperation,
+  SitePhpWriteOperation,
   SiteSshGetOperation,
   SiteSshKeyAddOperation,
   SiteSshKeyRemoveOperation,

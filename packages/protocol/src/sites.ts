@@ -262,6 +262,36 @@ export type SiteJobStartResult = z.infer<typeof SiteJobStartResult>;
 export const SiteConfigName = z.enum(["nginx", "php"]);
 export type SiteConfigName = z.infer<typeof SiteConfigName>;
 
+const phpLimit = (min: number, max: number) => z.number().int().min(min).max(max).nullable().default(null);
+
+/** Limiti di PHP di un sito; null lascia il valore del php.ini. Da
+ * executionSeconds dipende anche quanto i web server aspettano PHP. */
+export const SitePhpSettings = z.object({
+  /** memory_limit */
+  memoryMb: phpLimit(32, 65536),
+  /** max_execution_time e max_input_time; OpenLiteSpeed non aspetta più di un'ora. */
+  executionSeconds: phpLimit(1, 3600),
+  /** upload_max_filesize; post_max_size è poco più grande. OpenLiteSpeed si ferma a 2 GB. */
+  uploadMb: phpLimit(1, 2000),
+  /** max_input_vars */
+  inputVars: phpLimit(100, 1_000_000),
+  /** pm.max_children: richieste che PHP elabora insieme. */
+  processes: phpLimit(1, 500),
+  displayErrors: z.boolean().nullable().default(null),
+});
+export type SitePhpSettings = z.infer<typeof SitePhpSettings>;
+
+export const SitePhpResult = z.object({
+  /** false se il sito non ha un pool suo: non è PHP, o usa l'nginx di sistema. */
+  supported: z.boolean(),
+  settings: SitePhpSettings,
+  /** I valori del php.ini; null se è senza limite. */
+  defaults: SitePhpSettings,
+  /** Campi che le direttive scritte a mano sostituiscono. */
+  overridden: z.array(z.string()),
+});
+export type SitePhpResult = z.infer<typeof SitePhpResult>;
+
 export const SiteConfigResult = z.object({
   nginx: z.string(),
   /** null se il sito non ha un pool suo: non è PHP, o usa l'nginx di sistema. */

@@ -39,6 +39,7 @@ type record struct {
 	User         string       `json:"user,omitempty"` // vuoto con l'nginx di sistema
 	Databases    []database   `json:"databases"`
 	SSHKeys      []sshKey     `json:"sshKeys,omitempty"`
+	PHP          *phpSettings `json:"php,omitempty"`
 	CreatedAt    string       `json:"createdAt"`
 }
 

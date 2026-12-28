@@ -50,6 +50,8 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Dopo aver cambiato i file l'app va riavviata dal pannello. Un'app che non parte dà solo un avviso. I log stanno nel journal di systemd.
 - Nginx passa i WebSocket ai siti Node.js e ai reverse proxy; quelli già esistenti vanno salvati di nuovo.
 - Un admin può aggiungere direttive sue al blocco nginx di un sito e al suo pool PHP (`site.config.write`). Stanno in `custom.conf` e `custom-php.conf`, nella cartella di configurazione del sito, e i salvataggi dal pannello non le toccano. Se la verifica non passa tornano quelle di prima. Nel pool non si possono cambiare utente e socket, da cui dipende l'isolamento.
+- I limiti di PHP di un sito (`site.php.write`: memoria, durata, caricamenti, campi, processi, errori a schermo) stanno in `site.json`; quelli non indicati li decide il php.ini. Da lì vengono anche i limiti dei web server davanti a PHP: aspettano almeno 5 minuti, o quanto `max_execution_time` se è di più. Le direttive scritte a mano vincono.
+- OpenLiteSpeed interrompe ogni richiesta dopo 30 secondi se `connTimeout` manca: Nyra lo aggiunge a `httpd_config.conf`, anche in quelli già creati, al primo salvataggio di un sito.
 - Il vecchio nginx di sistema (apt) funziona ancora, ma solo con il PHP di sistema e senza Apache o OpenLiteSpeed. Se c'è quello di Nyra, viene usato quello.
 - Configurazione in `/nyra/panel/sites`, file in `/nyra/www`. Dove esiste già `/var/lib/nyra/sites` restano validi i percorsi di prima (`/var/lib/nyra/sites` e `/var/www`).
 

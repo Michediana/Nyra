@@ -190,6 +190,11 @@ func syncEngines() (warning string, err error) {
 		if string(previous) == content {
 			continue
 		}
+		if server.App == "openlitespeed" {
+			if err := server.LitespeedTimeout(); err != nil {
+				return "", err
+			}
+		}
 		if err := system.WriteAtomic(file, []byte(content), 0o644); err != nil {
 			return "", err
 		}
@@ -223,6 +228,10 @@ func phpConf(server stack.Instance, sites []*record) (string, error) {
 	var conf strings.Builder
 	conf.WriteString("; " + strings.TrimPrefix(engineHeader, "# "))
 	for _, r := range sites {
+		custom, err := r.custom("php")
+		if err != nil {
+			return "", err
+		}
 		fmt.Fprintf(&conf, `
 ; %[1]s
 [%[2]s]
@@ -234,19 +243,15 @@ listen.group = %[4]s
 listen.mode = 0660
 ; i processi nascono quando servono: a riposo non occupano memoria
 pm = ondemand
-pm.max_children = 10
+pm.max_children = %[6]d
 pm.process_idle_timeout = 30s
 pm.max_requests = 500
 env[TMPDIR] = %[5]s/tmp
 php_admin_value[sys_temp_dir] = %[5]s/tmp
 php_admin_value[upload_tmp_dir] = %[5]s/tmp
 php_value[session.save_path] = %[5]s/sessions
-`, r.Domain, r.User, server.SiteSocket(r.User), stack.WebUser, siteData(r.User))
-		custom, err := r.custom("php")
-		if err != nil {
-			return "", err
-		}
-		if custom != "" { // a parità di nome vale l'ultima
+%[7]s`, r.Domain, r.User, server.SiteSocket(r.User), stack.WebUser, siteData(r.User), r.phpProcesses(), r.php().poolConf(custom))
+		if custom != "" { // delle direttive del pool, come pm, vale l'ultima
 			conf.WriteString("; --- aggiunte dal pannello\n" + custom)
 		}
 	}
@@ -273,10 +278,14 @@ func apacheConf(server stack.Instance, sites []*record) (string, error) {
 				return "", err
 			}
 			index = "index.php index.html"
-			handler = fmt.Sprintf(`    <FilesMatch "\.php$">
-        SetHandler "proxy:unix:%s|fcgi://localhost"
+			// la dimensione delle richieste la limitano già nginx e PHP
+			handler = fmt.Sprintf(`    Timeout %[2]d
+    ProxyTimeout %[2]d
+    LimitRequestBody 0
+    <FilesMatch "\.php$">
+        SetHandler "proxy:unix:%[1]s|fcgi://localhost"
     </FilesMatch>
-`, socket)
+`, socket, r.webTimeout())
 		}
 		parent := ""
 		if r.PublicDir != "" { // può passare da un collegamento, come "current/public"
@@ -322,8 +331,8 @@ func litespeedConf(server stack.Instance, sites []*record) (string, error) {
 			handler = fmt.Sprintf(`  extprocessor %[1]s {
     type fcgi
     address uds:/%[2]s
-    maxConns 10
-    initTimeout 60
+    maxConns %[3]d
+    initTimeout %[4]d
     retryTimeout 0
     persistConn 1
     respBuffer 0
@@ -332,7 +341,7 @@ func litespeedConf(server stack.Instance, sites []*record) (string, error) {
   scripthandler {
     add fcgi:%[1]s php
   }
-`, r.User, socket)
+`, r.User, socket, r.phpProcesses(), r.webTimeout())
 		}
 		fmt.Fprintf(&conf, `
 virtualhost %[1]s {

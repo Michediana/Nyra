@@ -227,7 +227,11 @@ func (r *record) nginxConf() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	backend = custom + backend
+	limits, err := r.nginxLimits()
+	if err != nil {
+		return "", err
+	}
+	backend = custom + limits + backend
 	if !r.isProxy() {
 		backend = hiddenFiles + backend
 	}

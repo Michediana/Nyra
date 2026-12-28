@@ -14,6 +14,7 @@ import {
   ExternalLinkIcon,
   FileCodeIcon,
   FolderIcon,
+  GaugeIcon,
   GitBranchIcon,
   GlobeIcon,
   LockIcon,
@@ -36,6 +37,7 @@ import { SiteConfig } from "~/components/site-config";
 import { SiteDatabases } from "~/components/site-databases";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
 import { SiteGitTab } from "~/components/site-git";
+import { SitePhp } from "~/components/site-php";
 import { SiteLogs } from "~/components/site-logs";
 import { SiteSsh } from "~/components/site-ssh";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
@@ -450,7 +452,7 @@ function SitePage({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const tabs = ["general", "git", "database", "ssl", "backup", "config", "ssh", "logs"];
+  const tabs = ["general", ...(site.kind === "php" ? ["php"] : []), "git", "database", "ssl", "backup", "config", "ssh", "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -550,6 +552,12 @@ function SitePage({
             <SettingsIcon />
             Generale
           </TabsTrigger>
+          {site.kind === "php" ? (
+            <TabsTrigger value="php">
+              <GaugeIcon />
+              PHP
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="git">
             <GitBranchIcon />
             Git
@@ -583,6 +591,11 @@ function SitePage({
         <TabsContent value="general" forceMount className="data-[state=inactive]:hidden">
           <GeneralCard site={site} options={options} isAdmin={isAdmin} save={save} />
         </TabsContent>
+        {site.kind === "php" ? (
+          <TabsContent value="php" forceMount className="data-[state=inactive]:hidden">
+            <SitePhp site={site} isAdmin={isAdmin} />
+          </TabsContent>
+        ) : null}
         <TabsContent value="git">
           <SiteGitTab site={site} isAdmin={isAdmin} canOperate={canOperate} />
         </TabsContent>

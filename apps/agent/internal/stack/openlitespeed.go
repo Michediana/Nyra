@@ -84,7 +84,7 @@ accesslog %[4]s/access.log {
 tuning {
   maxConnections 2000
   maxSSLConnections 200
-}
+%[6]s}
 accessControl {
   allow ALL
 }
@@ -96,7 +96,7 @@ virtualhost nyra-empty {
 }
 
 include %[5]s
-`, p.user(), litespeedBase(p), p.data(), p.logs(), p.config("sites.conf"))}, nil
+`, p.user(), litespeedBase(p), p.data(), p.logs(), p.config("sites.conf"), litespeedTimeout)}, nil
 	},
 	prepare: func(p paths) error {
 		for _, name := range append([]string{"empty", "swap"}, litespeedFolders...) {
@@ -157,5 +157,38 @@ func litespeedListener(p paths, maps string) string {
 // LitespeedListener è il blocco che associa i domini ai siti: una riga
 // "map <sito> <domini>" per ognuno.
 func (i Instance) LitespeedListener(maps string) string { return litespeedListener(pathsOf(i), maps) }
+
+// litespeedTimeout: OpenLiteSpeed interrompe a 30 secondi anche una richiesta che
+// PHP sta ancora elaborando, e il limite vale per tutti i siti. Quanto aspettare
+// lo decide nginx, sito per sito. 3600 è il massimo: oltre torna a 30 senza avvisare.
+const litespeedTimeout = "  connTimeout 3600\n"
+
+var (
+	litespeedTuning  = regexp.MustCompile(`(?m)^tuning\s*\{[^\n]*\n`)
+	litespeedTimeSet = regexp.MustCompile(`(?mi)^\s*connTimeout\s`)
+)
+
+func addLitespeedTimeout(conf string) string {
+	at := litespeedTuning.FindStringIndex(conf)
+	if at == nil || litespeedTimeSet.MatchString(conf) {
+		return conf
+	}
+	return conf[:at[1]] + litespeedTimeout + conf[at[1]:]
+}
+
+// LitespeedTimeout aggiunge il limite alle configurazioni create prima che ci
+// fosse; se qualcuno ne ha scelto uno, resta il suo.
+func (i Instance) LitespeedTimeout() error {
+	file := i.Config("httpd_config.conf")
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	updated := addLitespeedTimeout(string(content))
+	if updated == string(content) {
+		return nil
+	}
+	return system.WriteAtomic(file, []byte(updated), 0o644)
+}
 
 func litespeedBase(p paths) string { return p.current() + "/" + litespeedHome }

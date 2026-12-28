@@ -117,6 +117,21 @@ func TestSiteConfig(t *testing.T) {
 	w.missing(t, "sites/a.test/custom.conf")
 }
 
+func TestSitePHPNeedsManagedNginx(t *testing.T) {
+	t.Parallel()
+	w := startSites(t)
+	w.ok(t, "admin", "site.create", object{"domain": "a.test", "kind": "static"})
+	if got := w.ok(t, "viewer", "site.php.read", object{"domain": "a.test"}).(object); got["supported"] != false {
+		t.Errorf("unexpected settings: %v", got)
+	}
+	set := func(settings object) object { return object{"domain": "a.test", "settings": settings} }
+	w.fails(t, "admin", "site.php.write", set(object{"memoryMb": 256}), "non ha una configurazione di PHP")
+	w.fails(t, "operator", "site.php.write", set(object{}), "requires the admin role")
+	w.fails(t, "admin", "site.php.write", set(object{"memoryMb": "256M\nuser = root"}), "invalid request")
+	w.fails(t, "admin", "site.php.write", set(object{"uploadMb": 5000}), "invalid request")
+	w.fails(t, "admin", "site.php.read", object{"domain": "c.test"}, "sito non trovato")
+}
+
 // I file di un sito vanno fuori dal server e ne tornano come i database.
 func TestSiteFilesOffsite(t *testing.T) {
 	t.Parallel()
