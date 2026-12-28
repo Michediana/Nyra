@@ -20,8 +20,7 @@ var apache = &recipe{
 	system:   []string{"media-types"}, // /etc/mime.types
 	binaries: []string{"usr/sbin/apache2", "usr/lib/apache2/modules/mpm_itk.so"},
 	versions: func(distro, codename string) ([]Version, error) {
-		from := sury("apache2", distro)
-		list, err := index(from, codename)
+		from, list, err := firstPublished(surySources("apache2", distro), codename)
 		return releases(list, from, "apache2-bin"), err
 	},
 	editable: []string{"httpd.conf"},

@@ -11,8 +11,8 @@ import (
 	"nyra/agent/internal/system"
 )
 
-// Pacchetti di Ondřej Surý, che mantiene PHP e Apache in Debian: li pubblica
-// per Debian su packages.sury.org e per Ubuntu su Launchpad. Chiavi:
+// Pacchetti di Ondřej Surý, che mantiene PHP e Apache in Debian: li pubblica su
+// packages.sury.org e, solo per alcune versioni di Ubuntu, su Launchpad. Chiavi:
 // 15058500A0235D97F5D10063B188E2B695BD4743, da https://packages.sury.org/php/apt.gpg
 // B8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6, dalla pagina della PPA ondrej/php
 var (
@@ -22,11 +22,23 @@ var (
 	suryUbuntuKey []byte
 )
 
-func sury(project, distro string) source {
-	if distro == "ubuntu" {
-		return source{url: "https://ppa.launchpadcontent.net/ondrej/" + project + "/ubuntu", component: "main", key: suryUbuntuKey}
+func surySources(project, distro string) []source {
+	own := source{url: "https://packages.sury.org/" + project, component: "main", key: suryDebianKey}
+	if distro != "ubuntu" {
+		return []source{own}
 	}
-	return source{url: "https://packages.sury.org/" + project, component: "main", key: suryDebianKey}
+	return []source{{url: "https://ppa.launchpadcontent.net/ondrej/" + project + "/ubuntu", component: "main", key: suryUbuntuKey}, own}
+}
+
+// firstPublished legge il primo repository che serve questa distribuzione: per
+// Ubuntu 26.04 su Launchpad la cartella di PHP esiste ma è vuota.
+func firstPublished(sources []source, codename string) (from source, list []published, err error) {
+	for _, from = range sources {
+		if list, err = index(from, codename); err != nil || len(list) > 0 {
+			break
+		}
+	}
+	return from, list, err
 }
 
 // Niente apcu: la sua memoria è condivisa tra tutti i siti della stessa versione.
@@ -155,8 +167,7 @@ func phpExtensions(root string, p paths) error {
 
 // phpVersions: di ogni serie il repository pubblica solo l'ultima versione.
 func phpVersions(distro, codename string) ([]Version, error) {
-	from := sury("php", distro)
-	list, err := index(from, codename)
+	from, list, err := firstPublished(surySources("php", distro), codename)
 	if err != nil {
 		return nil, err
 	}
