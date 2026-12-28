@@ -24,6 +24,14 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - I viewer possono solo elencare e leggere.
 - I caricamenti (`fs.upload`) e i download (`fs.read`) vanno a blocchi, quindi non hanno limiti di dimensione. Il limite di 5 MB resta solo per l'editor (`fs.write`).
 - Un file caricato si chiama `.nyra-upload-<id>` finché non è completo, poi sostituisce in un colpo solo quello con lo stesso nome, mantenendone permessi e proprietario. I resti di caricamenti abbandonati si eliminano dopo 24 ore, al primo caricamento a più blocchi nella stessa cartella.
+- `fs.extract` estrae un archivio nella cartella in cui si trova, in background: zip, 7z, rar, tar (anche gz, bz2, xz, zst) e file singoli compressi. Il formato lo decide il contenuto. Prima di scrivere legge tutto l'archivio: percorsi che escono dalla cartella, password, spazio insufficiente e file già esistenti (senza `overwrite`) si scoprono senza toccare nulla. I collegamenti vengono saltati. Per tutti i ruoli vale il limite di `os.Root` sulla cartella di destinazione. I file prendono i permessi 644 (755 se eseguibili) e il proprietario del sito. Non sono supportati gli archivi divisi in più file.
+- `fs.compress` crea uno zip o un tar.gz con alcune voci di una cartella. I symlink restano tali. Si ferma se restano meno di 200 MB liberi. Come `fs.extract`, non funziona nei volumi Docker.
+- `fs.delete` con `recursive` elimina anche il contenuto delle cartelle, ma rifiuta quelle di primo livello, quelle da cui dipendono il sistema o Nyra e quelle dei siti (`internal/files/delete.go`).
+- `fs.trash` sposta nel cestino, `/nyra/panel/trash` (solo root), con un rename: è immediato, ma vale solo per lo stesso disco e non per i volumi Docker. `fs.list` dice con `trash` se da quella cartella si può. Valgono le stesse cartelle protette di `fs.delete`.
+- Il ripristino rimette l'elemento dov'era con permessi e proprietario di prima; se il sito è stato ricreato, passa al suo nuovo utente. Gli operator vedono solo ciò che era davvero nella cartella dei siti.
+- Il cestino si svuota da solo dopo 30 giorni; la durata è in `/nyra/panel/trash.json` (0: mai).
+- `fs.permissions` cambia permessi e proprietario, in background, anche ricorsivamente. Cartelle e file hanno permessi separati; setuid, setgid e sticky restano come sono. Il proprietario lo cambiano solo gli admin. Rifiuta le stesse cartelle protette di `fs.delete`; di un sito si può cambiare il contenuto ma non la cartella principale. I symlink non vengono seguiti.
+- `fs.size` somma i file di una cartella senza uscire dal suo disco. Dopo 25 secondi risponde con quanto ha contato e `complete: false`.
 - Nei volumi Docker ogni blocco avvia un container, quindi i caricamenti grandi sono più lenti. Con un reverse proxy davanti al pannello, le richieste devono poter arrivare ad almeno 4 MB (`client_max_body_size` in nginx).
 
 ## Siti

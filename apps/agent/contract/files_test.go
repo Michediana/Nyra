@@ -33,7 +33,8 @@ func startFiles(t *testing.T, extraEnv ...string) filesystem {
 		must(t, os.MkdirAll(filepath.Dir(file), 0o755))
 		must(t, os.WriteFile(file, []byte(content), 0o644))
 	}
-	env := append([]string{"NYRA_FS_ROOT=" + root, "NYRA_WWW_ROOT=" + filepath.Join(root, "var", "www")}, extraEnv...)
+	env := append([]string{"NYRA_FS_ROOT=" + root, "NYRA_WWW_ROOT=" + filepath.Join(root, "var", "www"),
+		"NYRA_HOME=" + t.TempDir()}, extraEnv...)
 	return filesystem{start(t, env...), root}
 }
 

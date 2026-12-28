@@ -19,6 +19,7 @@ import type { Route } from "./+types/dashboard";
 const pageTitles: Record<string, string> = {
   "/": "Dashboard",
   "/files": "File manager",
+  "/files/trash": "File manager — Cestino",
   "/apps": "App Store",
   "/docker": "Docker — Panoramica",
   "/docker/containers": "Docker — Container",

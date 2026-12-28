@@ -1,25 +1,38 @@
-import { Fragment, useEffect, useRef, useState } from "react";
-import { Link, redirect, useFetcher, useRevalidator, useRouteLoaderData } from "react-router";
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
+import { Link, redirect, useFetcher, useNavigate, useRevalidator, useRouteLoaderData } from "react-router";
 import {
+  CalculatorIcon,
   ClipboardPasteIcon,
   CopyIcon,
   DownloadIcon,
   FileIcon,
   FileTextIcon,
+  FolderArchiveIcon,
   FolderIcon,
+  FolderOpenIcon,
   FolderPlusIcon,
   FolderUpIcon,
   ImageIcon,
+  KeyRoundIcon,
   LinkIcon,
   MoreHorizontalIcon,
+  PackageOpenIcon,
   PencilIcon,
   PlusIcon,
+  RefreshCwIcon,
   ScissorsIcon,
+  SquareDashedMousePointerIcon,
+  StarIcon,
+  StarOffIcon,
   Trash2Icon,
   UploadIcon,
   XIcon,
 } from "lucide-react";
+import { FileCompressDialog } from "~/components/file-compress-dialog";
+import { FileFavorites } from "~/components/file-favorites";
+import { FilePermissionsDialog, type PermissionTarget } from "~/components/file-permissions-dialog";
 import { FileWorkbench, fileKind, type WorkbenchFile } from "~/components/file-workbench";
+import { JobLogDialog } from "~/components/job-log-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,6 +55,13 @@ import {
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "~/components/ui/context-menu";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -52,7 +72,6 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -75,8 +94,12 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { apiFetch } from "~/lib/api";
+import { isArchive, startFileJob, waitFileJob, type FileJob } from "~/lib/archives";
+import { addFavorites, loadFavorites, relocateFavorites, removeFavorites, type Favorite } from "~/lib/favorites";
 import { folderHref, lastFolder, useFileTabs } from "~/lib/file-tabs";
+import { useFolderSizes, type FolderSize } from "~/lib/folder-sizes";
 import { formatBytes } from "~/lib/format";
+import { useMarquee } from "~/lib/marquee";
 import { readDrop, readInput, startUpload, topLevelNames, useUploads, type Picked } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 import type { clientLoader as dashboardLoader } from "./dashboard";
@@ -88,7 +111,11 @@ type FileEntry = {
   size: number | null;
   modifiedAt: string;
   permissions: string;
+  owner: string | null;
+  group: string | null;
 };
+
+type DeleteTarget = { path: string; recursive: boolean };
 
 type Clipboard = { mode: "copy" | "cut"; sources: string[] };
 
@@ -112,18 +139,22 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs) {
     }
   }
   const path = normalizePath(url.searchParams.get("path"));
-  const response = await apiFetch(`/api/files/list?path=${encodeURIComponent(path)}`,
-  );
+  const [response, favorites] = await Promise.all([
+    apiFetch(`/api/files/list?path=${encodeURIComponent(path)}`),
+    loadFavorites(),
+  ]);
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     return {
       path,
       entries: [] as FileEntry[],
+      trash: false,
+      favorites,
       error: body?.error ?? `impossibile leggere la cartella (HTTP ${response.status})`,
     };
   }
-  const { entries } = (await response.json()) as { entries: FileEntry[] };
-  return { path, entries, error: null };
+  const { entries, trash } = (await response.json()) as { entries: FileEntry[]; trash: boolean };
+  return { path, entries, trash, favorites, error: null };
 }
 
 function jsonPost(body: unknown): RequestInit {
@@ -156,21 +187,23 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
       response = await apiFetch("/api/files/rename",
         jsonPost({ path: target, newName }),
       );
+      if (response.ok) {
+        await relocateFavorites(target, target.slice(0, target.lastIndexOf("/") + 1) + newName);
+      }
       break;
     }
     case "delete": {
-      const target = String(formData.get("target") ?? "");
-      response = await apiFetch("/api/files/delete", jsonPost({ path: target }));
-      break;
-    }
-    case "bulk-delete": {
-      const targets = JSON.parse(String(formData.get("targets") ?? "[]")) as string[];
+      const targets = JSON.parse(String(formData.get("targets") ?? "[]")) as DeleteTarget[];
       const errors: string[] = [];
+      const permanent = formData.get("permanent") === "true";
       for (const target of targets) {
-        const res = await apiFetch("/api/files/delete", jsonPost({ path: target }));
-        if (!res.ok) {
-          const body = (await res.json().catch(() => null)) as { error?: string } | null;
-          errors.push(`${target.split("/").at(-1)}: ${body?.error ?? `HTTP ${res.status}`}`);
+        try {
+          const jobId = permanent
+            ? await startFileJob("delete", target)
+            : await startFileJob("trash", { path: target.path });
+          if (jobId) await waitFileJob(jobId);
+        } catch (reason) {
+          errors.push(`${target.path.split("/").at(-1)}: ${(reason as Error).message}`);
         }
       }
       return errors.length > 0
@@ -189,6 +222,8 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null;
           errors.push(`${source.split("/").at(-1)}: ${body?.error ?? `HTTP ${res.status}`}`);
+        } else if (formData.get("mode") === "cut") {
+          await relocateFavorites(source, entryPath(path, source.split("/").at(-1)!));
         }
       }
       return errors.length > 0
@@ -216,8 +251,25 @@ function formatDate(iso: string): string {
   });
 }
 
+/** Una cartella mostra la dimensione solo su richiesta: per saperla vanno letti tutti i file. */
+function FolderSizeCell({ size, name, onCalculate }: { size?: FolderSize; name: string; onCalculate: () => void }) {
+  if (size?.state === "pending") return <span className="text-muted-foreground">Calcolo…</span>;
+  const done = size?.state === "done";
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={cn("-ml-2 h-7 px-2 font-normal", !done && "text-muted-foreground")}
+      title={size?.state === "error" ? size.error : done ? "Ricalcola" : `Calcola la dimensione di ${name}`}
+      onClick={onCalculate}
+    >
+      {done ? `${size.complete ? "" : "oltre "}${formatBytes(size.sizeBytes)}` : size ? "Non riuscito" : "Calcola"}
+    </Button>
+  );
+}
+
 export default function Files({ loaderData }: Route.ComponentProps) {
-  const { path, entries, error } = loaderData;
+  const { path, entries, trash, favorites, error } = loaderData;
   const segments = path === "/" ? [] : path.slice(1).split("/");
 
   const dashboardData = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard");
@@ -227,24 +279,33 @@ export default function Files({ loaderData }: Route.ComponentProps) {
   const mkdirFetcher = useFetcher<typeof clientAction>();
   const renameFetcher = useFetcher<typeof clientAction>();
   const deleteFetcher = useFetcher<typeof clientAction>();
-  const bulkDeleteFetcher = useFetcher<typeof clientAction>();
   const pasteFetcher = useFetcher<typeof clientAction>();
 
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<FileEntry | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<FileEntry | null>(null);
+  const [deleteTargets, setDeleteTargets] = useState<FileEntry[] | null>(null);
+  const [deletePermanent, setDeletePermanent] = useState(false);
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+  const [favoriteError, setFavoriteError] = useState<string | null>(null);
+  const { sizes, calculate } = useFolderSizes(path);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   /** In attesa di conferma: alcuni nomi esistono già nella cartella. */
   const [replacing, setReplacing] = useState<{ path: string; picked: Picked; names: string[] } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [extractError, setExtractError] = useState<string | null>(null);
+  const [extractConflict, setExtractConflict] = useState<{ archive: string; names: string[]; count: number } | null>(null);
+  const [permissionTargets, setPermissionTargets] = useState<PermissionTarget[] | null>(null);
+  const [compressing, setCompressing] = useState<string[] | null>(null);
+  /** Estrazione (archive è il suo percorso) o compressione in corso. */
+  const [archiveJob, setArchiveJob] = useState<{ jobId: string; title: string; archive?: string } | null>(null);
+  const [archiveJobOpen, setArchiveJobOpen] = useState(false);
   const { tabs, active, select, openTab, closeTab } = useFileTabs(path);
   const tabState = { tab: active };
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [clipboard, setClipboard] = useState<Clipboard | null>(null);
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [workbenchFile, setWorkbenchFile] = useState<WorkbenchFile | null>(null);
 
@@ -260,12 +321,6 @@ export default function Files({ loaderData }: Route.ComponentProps) {
       return next.size === prev.size ? prev : next;
     });
   }, [entries]);
-
-  useEffect(() => {
-    if (bulkDeleteFetcher.state === "idle" && bulkDeleteFetcher.data?.ok) {
-      setBulkDeleteOpen(false);
-    }
-  }, [bulkDeleteFetcher.state, bulkDeleteFetcher.data]);
 
   // dopo un taglia+incolla riuscito la clipboard non è più valida
   useEffect(() => {
@@ -286,11 +341,60 @@ export default function Files({ loaderData }: Route.ComponentProps) {
     });
   };
 
-  const selectedPaths = () => [...selected].map((name) => entryPath(path, name));
+  const selectedEntries = entries.filter((entry) => selected.has(entry.name));
 
-  const stashClipboard = (mode: Clipboard["mode"]) => {
-    setClipboard({ mode, sources: selectedPaths() });
+  const stashClipboard = (mode: Clipboard["mode"], targets: FileEntry[]) => {
+    setClipboard({ mode, sources: targets.map((entry) => entryPath(path, entry.name)) });
     setSelected(new Set());
+  };
+
+  const paste = () => {
+    if (!clipboard) return;
+    void pasteFetcher.submit(
+      { intent: "paste", mode: clipboard.mode, sources: JSON.stringify(clipboard.sources), path },
+      { method: "post" },
+    );
+  };
+
+  /** Dove il cestino non arriva (volumi Docker, altri dischi) si può solo eliminare per sempre. */
+  const askDelete = (targets: FileEntry[], permanent = !trash) => {
+    setDeletePermanent(permanent);
+    setDeleteConfirmed(false);
+    setDeleteTargets(targets);
+  };
+
+  const openFile = (file: WorkbenchFile) => {
+    setWorkbenchFile(file);
+    setWorkbenchOpen(true);
+  };
+
+  const isFavorite = (target: string) => favorites.some((favorite) => favorite.path === target);
+  const toggleFavorites = async (items: Favorite[]) => {
+    setFavoriteError(null);
+    try {
+      if (items.every((item) => isFavorite(item.path))) await removeFavorites(items.map((item) => item.path));
+      else await addFavorites(items);
+    } catch (reason) {
+      setFavoriteError((reason as Error).message);
+    }
+    void revalidate();
+  };
+
+  const areaRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const startMarquee = useMarquee(areaRef, boxRef, selected, setSelected);
+
+  // il menu del tasto destro agisce sulla selezione: se si clicca fuori da
+  // essa, diventa la riga cliccata (o nessuna)
+  const beforeContextMenu = (event: MouseEvent) => {
+    const target = event.target as Element;
+    if (!areaRef.current?.contains(target)) {
+      event.preventDefault(); // dal menu di una riga
+      return;
+    }
+    const name = target.closest<HTMLElement>("[data-entry]")?.dataset.entry;
+    if (!name) setSelected(new Set());
+    else if (!selected.has(name)) setSelected(new Set([name]));
   };
 
   useEffect(() => {
@@ -309,12 +413,25 @@ export default function Files({ loaderData }: Route.ComponentProps) {
   const { finished } = useUploads();
   const seenFinished = useRef(finished);
   const { revalidate } = useRevalidator();
+  const navigate = useNavigate();
   useEffect(() => {
     if (seenFinished.current !== finished) {
       seenFinished.current = finished;
       void revalidate();
     }
   }, [finished, revalidate]);
+
+  const extract = async (archive: string, overwrite: boolean) => {
+    setExtractError(null);
+    try {
+      const jobId = await startFileJob("extract", { path: archive, overwrite });
+      if (!jobId) return;
+      setArchiveJob({ jobId, title: `Estrazione di ${archive.split("/").at(-1)}`, archive });
+      setArchiveJobOpen(true);
+    } catch (reason) {
+      setExtractError((reason as Error).message);
+    }
+  };
 
   const upload = (picked: Picked) => {
     const incoming = topLevelNames(picked);
@@ -366,11 +483,130 @@ export default function Files({ loaderData }: Route.ComponentProps) {
   const bannerError =
     error ??
     uploadError ??
+    extractError ??
+    favoriteError ??
     deleteFetcher.data?.error ??
-    bulkDeleteFetcher.data?.error ??
     pasteFetcher.data?.error ??
     null;
-  const busyBulk = bulkDeleteFetcher.state !== "idle" || pasteFetcher.state !== "idle";
+  const busyBulk = deleteFetcher.state !== "idle" || pasteFetcher.state !== "idle";
+
+  const deleteFolders = deleteTargets?.filter((entry) => entry.type === "directory").length ?? 0;
+  const inVolume = path.startsWith("/@volumes");
+
+  /** Le azioni su una o più voci, uguali nel menu della riga e in quello del tasto destro. */
+  const entryActions = (
+    targets: FileEntry[],
+    Item: typeof DropdownMenuItem | typeof ContextMenuItem,
+    Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator,
+  ) => {
+    const only = targets.length === 1 ? targets[0] : null;
+    const target = only ? entryPath(path, only.name) : "";
+    const locked = !canWrite || busyBulk;
+    const folders = targets.filter((entry) => entry.type === "directory").map((entry) => entry.name);
+    const starred: Favorite[] = targets.flatMap((entry) =>
+      entry.type === "directory" || entry.type === "file"
+        ? [{ path: entryPath(path, entry.name), name: entry.name.slice(0, 100), type: entry.type }]
+        : [],
+    );
+    // di un collegamento contano i permessi di ciò a cui punta
+    const permissionable = targets.flatMap((entry) =>
+      entry.type === "directory" || entry.type === "file" ? [{ ...entry, type: entry.type }] : [],
+    );
+    const allStarred = starred.length > 0 && starred.every((item) => isFavorite(item.path));
+    return (
+      <>
+        {only?.type === "directory" ? (
+          <>
+            <Item onSelect={() => void navigate(folderHref(target), { state: tabState })}>
+              <FolderOpenIcon />
+              Apri
+            </Item>
+            <Item onSelect={() => openTab(target)}>
+              <PlusIcon />
+              Apri in una nuova scheda
+            </Item>
+            <Separator />
+          </>
+        ) : null}
+        {only?.type === "file" ? (
+          <>
+            {isArchive(only.name) ? null : (
+              <Item onSelect={() => openFile({ path: target, name: only.name })}>
+                <FileTextIcon />
+                Apri
+              </Item>
+            )}
+            <Item asChild>
+              <a href={`/api/files/download?path=${encodeURIComponent(target)}`} download={only.name}>
+                <DownloadIcon />
+                Scarica
+              </a>
+            </Item>
+            <Separator />
+          </>
+        ) : null}
+        <Item disabled={locked} onSelect={() => stashClipboard("copy", targets)}>
+          <CopyIcon />
+          Copia
+        </Item>
+        <Item disabled={locked} onSelect={() => stashClipboard("cut", targets)}>
+          <ScissorsIcon />
+          Taglia
+        </Item>
+        {only ? (
+          <Item disabled={locked} onSelect={() => setRenameTarget(only)}>
+            <PencilIcon />
+            Rinomina
+          </Item>
+        ) : null}
+        {starred.length > 0 ? <Separator /> : null}
+        {starred.length > 0 ? (
+          <Item onSelect={() => void toggleFavorites(starred)}>
+            {allStarred ? <StarOffIcon /> : <StarIcon />}
+            {allStarred ? "Togli dai preferiti" : "Aggiungi ai preferiti"}
+          </Item>
+        ) : null}
+        {folders.length > 0 ? (
+          <Item onSelect={() => calculate(folders)}>
+            <CalculatorIcon />
+            Calcola dimensione
+          </Item>
+        ) : null}
+        {inVolume ? null : (
+          <>
+            <Separator />
+            {permissionable.length > 0 ? (
+              <Item disabled={locked} onSelect={() => setPermissionTargets(permissionable)}>
+                <KeyRoundIcon />
+                Permessi…
+              </Item>
+            ) : null}
+            {only?.type === "file" && isArchive(only.name) ? (
+              <Item disabled={locked} onSelect={() => void extract(target, false)}>
+                <PackageOpenIcon />
+                Estrai qui
+              </Item>
+            ) : null}
+            <Item disabled={locked} onSelect={() => setCompressing(targets.map((entry) => entry.name))}>
+              <FolderArchiveIcon />
+              Comprimi…
+            </Item>
+          </>
+        )}
+        <Separator />
+        {trash ? (
+          <Item disabled={locked} onSelect={() => askDelete(targets)}>
+            <Trash2Icon />
+            Sposta nel cestino
+          </Item>
+        ) : null}
+        <Item variant="destructive" disabled={locked} onSelect={() => askDelete(targets, true)}>
+          <Trash2Icon />
+          Elimina definitivamente
+        </Item>
+      </>
+    );
+  };
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4">
@@ -459,7 +695,36 @@ export default function Files({ loaderData }: Route.ComponentProps) {
             })}
           </BreadcrumbList>
         </Breadcrumb>
-        <div className="ml-auto flex items-center gap-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          title={isFavorite(path) ? "Togli dai preferiti" : "Aggiungi ai preferiti"}
+          aria-pressed={isFavorite(path)}
+          onClick={() =>
+            void toggleFavorites([{ path, name: (segments.at(-1) ?? "/").slice(0, 100), type: "directory" }])
+          }
+        >
+          <StarIcon className={cn(isFavorite(path) && "fill-amber-400 text-amber-500")} />
+          <span className="sr-only">Cartella tra i preferiti</span>
+        </Button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <FileFavorites
+            favorites={favorites}
+            onOpen={(favorite) => {
+              if (favorite.type === "directory") void navigate(folderHref(favorite.path), { state: tabState });
+              else openFile({ path: favorite.path, name: favorite.path.split("/").at(-1)! });
+            }}
+            onSaved={() => void revalidate()}
+          />
+          {canWrite ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/files/trash">
+                <Trash2Icon data-icon="inline-start" />
+                Cestino
+              </Link>
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             size="sm"
@@ -514,7 +779,7 @@ export default function Files({ loaderData }: Route.ComponentProps) {
           variant="outline"
           size="sm"
           disabled={!canWrite || selected.size === 0 || busyBulk}
-          onClick={() => stashClipboard("copy")}
+          onClick={() => stashClipboard("copy", selectedEntries)}
         >
           <CopyIcon data-icon="inline-start" />
           Copia
@@ -523,37 +788,38 @@ export default function Files({ loaderData }: Route.ComponentProps) {
           variant="outline"
           size="sm"
           disabled={!canWrite || selected.size === 0 || busyBulk}
-          onClick={() => stashClipboard("cut")}
+          onClick={() => stashClipboard("cut", selectedEntries)}
         >
           <ScissorsIcon data-icon="inline-start" />
           Taglia
         </Button>
+        {inVolume ? null : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!canWrite || selected.size === 0 || busyBulk}
+            onClick={() => setCompressing([...selected])}
+          >
+            <FolderArchiveIcon data-icon="inline-start" />
+            Comprimi
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
           className="text-destructive"
           disabled={!canWrite || selected.size === 0 || busyBulk}
-          onClick={() => setBulkDeleteOpen(true)}
+          onClick={() => askDelete(selectedEntries)}
         >
           <Trash2Icon data-icon="inline-start" />
-          Elimina
+          {deleteFetcher.state !== "idle" ? "Elimino…" : "Elimina"}
         </Button>
         {clipboard ? (
           <>
             <Button
               size="sm"
               disabled={!canWrite || busyBulk}
-              onClick={() => {
-                pasteFetcher.submit(
-                  {
-                    intent: "paste",
-                    mode: clipboard.mode,
-                    sources: JSON.stringify(clipboard.sources),
-                    path,
-                  },
-                  { method: "post" },
-                );
-              }}
+              onClick={paste}
             >
               <ClipboardPasteIcon data-icon="inline-start" />
               {pasteFetcher.state !== "idle"
@@ -580,173 +846,215 @@ export default function Files({ loaderData }: Route.ComponentProps) {
         </div>
       ) : null}
 
-      {entries.length === 0 ? (
-        <Empty className="flex-1 rounded-xl border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FolderIcon />
-            </EmptyMedia>
-            <EmptyTitle>Cartella vuota</EmptyTitle>
-            <EmptyDescription>
-              Non ci sono file in {path}. Trascina qui file e cartelle, oppure usa Carica.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <div className="rounded-xl border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-10">
-                  <Checkbox
-                    aria-label="Seleziona tutto"
-                    checked={
-                      selected.size === 0
-                        ? false
-                        : selected.size === entries.length
-                          ? true
-                          : "indeterminate"
-                    }
-                    onCheckedChange={(checked) => {
-                      setSelected(
-                        checked === true ? new Set(entries.map((e) => e.name)) : new Set(),
-                      );
-                    }}
-                  />
-                </TableHead>
-                <TableHead>Nome</TableHead>
-                <TableHead className="hidden md:table-cell">Permessi</TableHead>
-                <TableHead className="hidden sm:table-cell">Dimensione</TableHead>
-                <TableHead className="hidden lg:table-cell">Ultima modifica</TableHead>
-                <TableHead className="w-12" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {entries.map((entry) => (
-                <TableRow key={entry.name} data-state={selected.has(entry.name) ? "selected" : undefined}>
-                  <TableCell>
-                    <Checkbox
-                      aria-label={`Seleziona ${entry.name}`}
-                      checked={selected.has(entry.name)}
-                      onCheckedChange={(checked) => toggleSelected(entry.name, checked === true)}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    {entry.type === "directory" ? (
-                      <Link
-                        to={folderHref(entryPath(path, entry.name))}
-                        state={tabState}
-                        onAuxClick={(event) => {
-                          if (event.button !== 1) return;
-                          event.preventDefault();
-                          openTab(entryPath(path, entry.name), true);
-                        }}
-                        className="flex items-center gap-2 font-medium hover:underline"
-                      >
-                        <FolderIcon className="size-4 text-muted-foreground" />
-                        {entry.name}
-                      </Link>
-                    ) : entry.type === "file" ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWorkbenchFile({ path: entryPath(path, entry.name), name: entry.name });
-                          setWorkbenchOpen(true);
-                        }}
-                        className="flex items-center gap-2 font-medium hover:underline"
-                      >
-                        {fileKind(entry.name) === "image" ? (
-                          <ImageIcon className="size-4 text-muted-foreground" />
-                        ) : entry.name.endsWith(".log") || entry.name.endsWith(".md") ? (
-                          <FileTextIcon className="size-4 text-muted-foreground" />
-                        ) : (
-                          <FileIcon className="size-4 text-muted-foreground" />
-                        )}
-                        {entry.name}
-                      </button>
-                    ) : (
-                      <span className="flex items-center gap-2">
-                        {entry.type === "symlink" ? (
-                          <LinkIcon className="size-4 text-muted-foreground" />
-                        ) : (
-                          <FileIcon className="size-4 text-muted-foreground" />
-                        )}
-                        {entry.name}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">
-                    {entry.permissions || "—"}
-                  </TableCell>
-                  <TableCell className="hidden sm:table-cell">
-                    {entry.type === "directory" ? (
-                      <Badge variant="outline">cartella</Badge>
-                    ) : entry.type === "symlink" ? (
-                      <Badge variant="outline">symlink</Badge>
-                    ) : (
-                      entry.size === null ? "—" : formatBytes(entry.size)
-                    )}
-                  </TableCell>
-                  <TableCell className="hidden text-muted-foreground lg:table-cell">
-                    {formatDate(entry.modifiedAt)}
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-8">
-                          <MoreHorizontalIcon />
-                          <span className="sr-only">Azioni per {entry.name}</span>
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuGroup>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div
+            ref={areaRef}
+            className="relative flex flex-1 flex-col"
+            onPointerDown={startMarquee}
+            onContextMenu={beforeContextMenu}
+            onDragStart={(event) => event.preventDefault()} // i nomi sono link: il browser trascinerebbe quelli
+          >
+            <div
+              ref={boxRef}
+              className="pointer-events-none absolute z-10 hidden rounded-sm border border-primary bg-primary/15"
+            />
+            {entries.length === 0 ? (
+              <Empty className="flex-1 rounded-xl border border-dashed">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <FolderIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>Cartella vuota</EmptyTitle>
+                  <EmptyDescription>
+                    Non ci sono file in {path}. Trascina qui file e cartelle, oppure usa Carica.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <div className="rounded-xl border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-10">
+                        <Checkbox
+                          aria-label="Seleziona tutto"
+                          checked={
+                            selected.size === 0
+                              ? false
+                              : selected.size === entries.length
+                                ? true
+                                : "indeterminate"
+                          }
+                          onCheckedChange={(checked) => {
+                            setSelected(
+                              checked === true ? new Set(entries.map((e) => e.name)) : new Set(),
+                            );
+                          }}
+                        />
+                      </TableHead>
+                      <TableHead>Nome</TableHead>
+                      <TableHead className="hidden md:table-cell">Permessi</TableHead>
+                      <TableHead className="hidden xl:table-cell">Proprietario</TableHead>
+                      <TableHead className="hidden sm:table-cell">
+                        Dimensione
+                        {entries.some((entry) => entry.type === "directory") ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="ml-1 size-7 text-muted-foreground"
+                            title="Calcola la dimensione di tutte le cartelle"
+                            onClick={() =>
+                              calculate(entries.filter((entry) => entry.type === "directory").map((entry) => entry.name))
+                            }
+                          >
+                            <CalculatorIcon />
+                            <span className="sr-only">Calcola la dimensione di tutte le cartelle</span>
+                          </Button>
+                        ) : null}
+                      </TableHead>
+                      <TableHead className="hidden lg:table-cell">Ultima modifica</TableHead>
+                      <TableHead className="w-12" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {entries.map((entry) => (
+                      <TableRow key={entry.name} data-entry={entry.name} data-state={selected.has(entry.name) ? "selected" : undefined}>
+                        <TableCell>
+                          <Checkbox
+                            aria-label={`Seleziona ${entry.name}`}
+                            checked={selected.has(entry.name)}
+                            onCheckedChange={(checked) => toggleSelected(entry.name, checked === true)}
+                          />
+                        </TableCell>
+                        <TableCell>
                           {entry.type === "directory" ? (
-                            <DropdownMenuItem onSelect={() => openTab(entryPath(path, entry.name))}>
-                              <PlusIcon />
-                              Apri in una nuova scheda
-                            </DropdownMenuItem>
-                          ) : null}
-                          {entry.type === "file" ? (
-                            <DropdownMenuItem asChild>
-                              <a
-                                href={`/api/files/download?path=${encodeURIComponent(
-                                  entryPath(path, entry.name),
-                                )}`}
-                                download={entry.name}
-                              >
-                                <DownloadIcon />
-                                Scarica
-                              </a>
-                            </DropdownMenuItem>
-                          ) : null}
-                          <DropdownMenuItem
-                            disabled={!canWrite}
-                            onSelect={() => setRenameTarget(entry)}
-                          >
-                            <PencilIcon />
-                            Rinomina
-                          </DropdownMenuItem>
-                        </DropdownMenuGroup>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuGroup>
-                          <DropdownMenuItem
-                            variant="destructive"
-                            disabled={!canWrite}
-                            onSelect={() => setDeleteTarget(entry)}
-                          >
-                            <Trash2Icon />
-                            Elimina
-                          </DropdownMenuItem>
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+                            <Link
+                              to={folderHref(entryPath(path, entry.name))}
+                              state={tabState}
+                              onAuxClick={(event) => {
+                                if (event.button !== 1) return;
+                                event.preventDefault();
+                                openTab(entryPath(path, entry.name), true);
+                              }}
+                              className="flex items-center gap-2 font-medium hover:underline"
+                            >
+                              <FolderIcon className="size-4 text-muted-foreground" />
+                              {entry.name}
+                              {isFavorite(entryPath(path, entry.name)) ? (
+                                <StarIcon aria-label="tra i preferiti" className="size-3.5 fill-amber-400 text-amber-500" />
+                              ) : null}
+                            </Link>
+                          ) : entry.type === "file" ? (
+                            <button
+                              type="button"
+                              onClick={() => openFile({ path: entryPath(path, entry.name), name: entry.name })}
+                              className="flex items-center gap-2 font-medium hover:underline"
+                            >
+                              {fileKind(entry.name) === "image" ? (
+                                <ImageIcon className="size-4 text-muted-foreground" />
+                              ) : entry.name.endsWith(".log") || entry.name.endsWith(".md") ? (
+                                <FileTextIcon className="size-4 text-muted-foreground" />
+                              ) : (
+                                <FileIcon className="size-4 text-muted-foreground" />
+                              )}
+                              {entry.name}
+                              {isFavorite(entryPath(path, entry.name)) ? (
+                                <StarIcon aria-label="tra i preferiti" className="size-3.5 fill-amber-400 text-amber-500" />
+                              ) : null}
+                            </button>
+                          ) : (
+                            <span className="flex items-center gap-2">
+                              {entry.type === "symlink" ? (
+                                <LinkIcon className="size-4 text-muted-foreground" />
+                              ) : (
+                                <FileIcon className="size-4 text-muted-foreground" />
+                              )}
+                              {entry.name}
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">
+                          {entry.permissions || "—"}
+                        </TableCell>
+                        <TableCell className="hidden max-w-56 truncate text-muted-foreground xl:table-cell" title={entry.owner ? `${entry.owner}:${entry.group}` : undefined}>
+                          {entry.owner ? `${entry.owner}:${entry.group}` : "—"}
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">
+                          {entry.type === "directory" ? (
+                            <FolderSizeCell
+                              size={sizes[entry.name]}
+                              name={entry.name}
+                              onCalculate={() => calculate([entry.name])}
+                            />
+                          ) : entry.type === "symlink" ? (
+                            <Badge variant="outline">symlink</Badge>
+                          ) : (
+                            entry.size === null ? "—" : formatBytes(entry.size)
+                          )}
+                        </TableCell>
+                        <TableCell className="hidden text-muted-foreground lg:table-cell">
+                          {formatDate(entry.modifiedAt)}
+                        </TableCell>
+                        <TableCell>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" className="size-8" data-no-marquee>
+                                <MoreHorizontalIcon />
+                                <span className="sr-only">Azioni per {entry.name}</span>
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-52">
+                              {entryActions([entry], DropdownMenuItem, DropdownMenuSeparator)}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="min-w-52">
+          {selectedEntries.length > 0 ? (
+            entryActions(selectedEntries, ContextMenuItem, ContextMenuSeparator)
+          ) : (
+            <>
+              <ContextMenuItem disabled={!canWrite} onSelect={() => setNewFolderOpen(true)}>
+                <FolderPlusIcon />
+                Nuova cartella
+              </ContextMenuItem>
+              <ContextMenuItem disabled={!canWrite} onSelect={() => fileInputRef.current?.click()}>
+                <UploadIcon />
+                Carica file
+              </ContextMenuItem>
+              <ContextMenuItem disabled={!canWrite} onSelect={() => folderInputRef.current?.click()}>
+                <FolderUpIcon />
+                Carica una cartella
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem disabled={!canWrite || !clipboard || busyBulk} onSelect={paste}>
+                <ClipboardPasteIcon />
+                {clipboard ? `Incolla ${clipboard.sources.length}` : "Incolla"}
+              </ContextMenuItem>
+              <ContextMenuItem
+                disabled={entries.length === 0}
+                onSelect={() => setSelected(new Set(entries.map((entry) => entry.name)))}
+              >
+                <SquareDashedMousePointerIcon />
+                Seleziona tutto
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem onSelect={() => void revalidate()}>
+                <RefreshCwIcon />
+                Aggiorna
+              </ContextMenuItem>
+            </>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
 
       <AlertDialog
         open={replacing !== null}
@@ -780,6 +1088,75 @@ export default function Files({ loaderData }: Route.ComponentProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog
+        open={extractConflict !== null}
+        onOpenChange={(open) => {
+          if (!open) setExtractConflict(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {extractConflict?.count === 1
+                ? "Un file esiste già"
+                : `${extractConflict?.count.toLocaleString("it-IT") ?? 0} file esistono già`}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="break-words">
+              {extractConflict?.names.join(", ")}
+              {extractConflict && extractConflict.count > extractConflict.names.length ? "…" : ""}. I file
+              con lo stesso nome vengono sostituiti con quelli dell'archivio. Gli altri restano.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (extractConflict) void extract(extractConflict.archive, true);
+              }}
+            >
+              Sostituisci
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <FilePermissionsDialog
+        path={path}
+        targets={permissionTargets}
+        isAdmin={role === "admin"}
+        onClose={() => setPermissionTargets(null)}
+        onDone={() => void revalidate()}
+      />
+
+      <FileCompressDialog
+        path={path}
+        names={compressing}
+        onClose={() => setCompressing(null)}
+        onStarted={(jobId, archive) => {
+          setCompressing(null);
+          setArchiveJob({ jobId, title: `Creazione di ${archive}` });
+          setArchiveJobOpen(true);
+        }}
+      />
+
+      <JobLogDialog<FileJob>
+        open={archiveJobOpen}
+        onOpenChange={(open) => {
+          setArchiveJobOpen(open);
+          if (!open) void revalidate(); // chiusa prima della fine: mostra almeno ciò che c'è
+        }}
+        jobId={archiveJob?.jobId ?? null}
+        title={archiveJob?.title ?? ""}
+        pollPath="/api/files/job"
+        onSettled={(job) => {
+          void revalidate();
+          if (job.conflictCount > 0 && archiveJob?.archive) {
+            setArchiveJobOpen(false);
+            setExtractConflict({ archive: archiveJob.archive, names: job.conflicts, count: job.conflictCount });
+          }
+        }}
+      />
 
       <Dialog open={newFolderOpen} onOpenChange={setNewFolderOpen}>
         <DialogContent>
@@ -857,62 +1234,54 @@ export default function Files({ loaderData }: Route.ComponentProps) {
       </Dialog>
 
       <AlertDialog
-        open={deleteTarget !== null}
+        open={deleteTargets !== null}
         onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+          if (!open) setDeleteTargets(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Eliminare {deleteTarget?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteTarget?.type === "directory"
-                ? "La cartella verrà eliminata solo se vuota."
-                : "L'operazione non può essere annullata."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Annulla</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (deleteTarget) {
-                  deleteFetcher.submit(
-                    { intent: "delete", target: entryPath(path, deleteTarget.name) },
-                    { method: "post" },
-                  );
-                }
-              }}
-            >
-              Elimina
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Eliminare {selected.size} element{selected.size === 1 ? "o" : "i"}?
+            <AlertDialogTitle className="break-all">
+              {deletePermanent ? "Eliminare definitivamente" : "Spostare nel cestino"}{" "}
+              {deleteTargets?.length === 1 ? deleteTargets[0]!.name : `${deleteTargets?.length ?? 0} elementi`}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Le cartelle verranno eliminate solo se vuote. L'operazione non può essere
-              annullata.
+              {!deletePermanent
+                ? "Potrai ripristinare tutto dalla pagina Cestino. Nel frattempo continua a occupare spazio."
+                : trash
+                  ? "L'operazione non può essere annullata."
+                  : "Per questa cartella il cestino non è disponibile. L'operazione non può essere annullata."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deletePermanent && deleteFolders > 0 ? (
+            <Label className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm font-normal text-destructive">
+              <Checkbox
+                className="border-destructive bg-background"
+                checked={deleteConfirmed}
+                onCheckedChange={(checked) => setDeleteConfirmed(checked === true)}
+              />
+              {deleteFolders === 1
+                ? "Elimina la cartella con tutto quello che contiene"
+                : `Elimina ${deleteFolders} cartelle con tutto quello che contengono`}
+            </Label>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel>Annulla</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
+              variant={deletePermanent ? "destructive" : "default"}
+              disabled={deletePermanent && deleteFolders > 0 && !deleteConfirmed}
               onClick={() => {
-                bulkDeleteFetcher.submit(
-                  { intent: "bulk-delete", targets: JSON.stringify(selectedPaths()) },
+                const targets: DeleteTarget[] = (deleteTargets ?? []).map((entry) => ({
+                  path: entryPath(path, entry.name),
+                  recursive: entry.type === "directory",
+                }));
+                void deleteFetcher.submit(
+                  { intent: "delete", permanent: String(deletePermanent), targets: JSON.stringify(targets) },
                   { method: "post" },
                 );
               }}
             >
-              Elimina
+              {deletePermanent ? "Elimina definitivamente" : "Sposta nel cestino"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

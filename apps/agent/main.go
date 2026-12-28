@@ -8,6 +8,7 @@ import (
 	"nyra/agent/internal/agent"
 	"nyra/agent/internal/audit"
 	"nyra/agent/internal/backups"
+	"nyra/agent/internal/files"
 	"nyra/agent/internal/firewall"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/sites"
@@ -38,6 +39,7 @@ func main() {
 	go stack.WatchUpdates()
 	go backups.Watch()
 	go sites.Watch()
+	go files.WatchTrash()
 	go sites.WatchPushes()
 	log.Fatal(agent.New(validator, auditLog).Serve(listener))
 }

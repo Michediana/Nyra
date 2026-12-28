@@ -4,6 +4,7 @@ export default [
   layout("routes/dashboard.tsx", [
     index("routes/home.tsx"),
     route("files", "routes/files.tsx"),
+    route("files/trash", "routes/files.trash.tsx"),
     route("apps", "routes/apps.tsx"),
     route("docker", "routes/docker.overview.tsx"),
     route("docker/containers", "routes/docker.containers.tsx"),

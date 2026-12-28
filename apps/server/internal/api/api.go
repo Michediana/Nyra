@@ -56,6 +56,8 @@ func New(st *store.Store, webDir string, panelPorts []int) http.Handler {
 	api.HandleFunc("PUT "+uploadPath, s.require("operator", s.uploadBlock))
 	api.HandleFunc("DELETE "+uploadPath, s.require("operator", s.uploadCancel))
 	api.HandleFunc("GET /api/files/download", s.require("viewer", s.download))
+	api.HandleFunc("GET /api/files/favorites", s.require("viewer", s.favorites))
+	api.HandleFunc("PUT /api/files/favorites", s.require("viewer", s.setFavorites))
 	api.HandleFunc("GET /api/db/backups/download", s.require("admin", s.downloadBackup))
 	api.HandleFunc("GET /api/docker/hub/search", s.require("viewer", s.hubSearch))
 	api.HandleFunc("GET /api/docker/hub/tags", s.require("viewer", s.hubTags))

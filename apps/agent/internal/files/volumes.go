@@ -116,7 +116,7 @@ func (v volumePath) list(request *protocol.Request) (any, error) {
 			entries = append(entries, entry{Name: name, Type: "directory"})
 		}
 		sortEntries(entries)
-		return listResult{entries}, nil
+		return listResult{Entries: entries}, nil
 	}
 
 	stdout, err := v.run(request, true, nil, `[ -e "$1" ] || { echo "no such file or directory" >&2; exit 4; }
@@ -133,7 +133,7 @@ find "$1" -maxdepth 1 -mindepth 1 -exec stat -c "%n`+statSeparator+`%F`+statSepa
 		}
 	}
 	sortEntries(entries)
-	return listResult{entries}, nil
+	return listResult{Entries: entries}, nil
 }
 
 func statEntry(fields []string) entry {

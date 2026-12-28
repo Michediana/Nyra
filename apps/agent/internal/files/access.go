@@ -46,51 +46,66 @@ type tree interface {
 // appena creato: altrimenti il sito potrebbe leggerlo ma non modificarlo.
 // Fuori dai siti non fa nulla.
 func (a *access) adopt(name string) error {
-	if os.Geteuid() != 0 {
-		return nil
-	}
-	www, err := filepath.EvalSymlinks(system.WWWRoot())
-	if err != nil {
-		return nil
-	}
-	// un admin può arrivarci, o uscirne, passando da un symlink
-	target := filepath.Join(a.real, name)
-	parent, err := filepath.EvalSymlinks(filepath.Dir(target))
-	if err != nil {
+	owner, err := siteOwner(filepath.Join(a.real, name))
+	if err != nil || owner == nil {
 		return err
 	}
-	relative, err := filepath.Rel(www, filepath.Join(parent, filepath.Base(target)))
-	if err != nil || !filepath.IsLocal(relative) {
-		return nil
-	}
-	site, inside, ok := strings.Cut(relative, string(filepath.Separator))
-	if !ok {
-		return nil
-	}
-	folder := filepath.Join(www, site)
-	info, err := os.Lstat(folder)
-	if err != nil || !info.IsDir() {
-		return err
-	}
-	uid, _, ok := system.Owner(info)
-	if !ok || uid == 0 {
-		return nil
-	}
-	// il gruppo della cartella è quello dei web server, non quello del sito
-	account, err := user.LookupId(strconv.Itoa(uid))
-	if err != nil {
-		return nil
-	}
-	gid, err := strconv.Atoi(account.Gid)
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(folder)
+	root, err := os.OpenRoot(owner.folder)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	return system.ChownTree(root, inside, uid, gid)
+	return system.ChownTree(root, owner.inside, owner.uid, owner.gid)
+}
+
+type ownership struct {
+	folder   string // la cartella del sito
+	inside   string // il percorso al suo interno
+	uid, gid int
+}
+
+// siteOwner dice a chi deve appartenere un percorso reale, la cui cartella
+// esiste già; nil se non è dentro un sito.
+func siteOwner(target string) (*ownership, error) {
+	if os.Geteuid() != 0 {
+		return nil, nil
+	}
+	www, err := filepath.EvalSymlinks(system.WWWRoot())
+	if err != nil {
+		return nil, nil
+	}
+	// un admin può arrivarci, o uscirne, passando da un symlink
+	parent, err := filepath.EvalSymlinks(filepath.Dir(target))
+	if err != nil {
+		return nil, err
+	}
+	relative, err := filepath.Rel(www, filepath.Join(parent, filepath.Base(target)))
+	if err != nil || !filepath.IsLocal(relative) {
+		return nil, nil
+	}
+	site, inside, ok := strings.Cut(relative, string(filepath.Separator))
+	if !ok {
+		return nil, nil
+	}
+	folder := filepath.Join(www, site)
+	info, err := os.Lstat(folder)
+	if err != nil || !info.IsDir() {
+		return nil, err
+	}
+	uid, _, ok := system.Owner(info)
+	if !ok || uid == 0 {
+		return nil, nil
+	}
+	// il gruppo della cartella è quello dei web server, non quello del sito
+	account, err := user.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		return nil, nil
+	}
+	gid, err := strconv.Atoi(account.Gid)
+	if err != nil {
+		return nil, err
+	}
+	return &ownership{folder, inside, uid, gid}, nil
 }
 
 // hostTree è l'accesso degli admin: segue i symlink come farebbe una shell.

@@ -53,6 +53,19 @@ var handlers = map[string]handler{
 	"fs.upload.cancel": {"operator", files.CancelUpload},
 	"fs.copy":          {"operator", files.Copy},
 	"fs.move":          {"operator", files.Move},
+	"fs.extract":       {"operator", files.Extract},
+	"fs.compress":      {"operator", files.Compress},
+	"fs.job":           {"operator", files.Job},
+	"fs.size":          {"viewer", files.Size},
+
+	"fs.permissions": {"operator", files.SetPermissions}, // il proprietario solo gli admin
+	"fs.accounts":    {"admin", files.Accounts},
+
+	"fs.trash":          {"operator", files.Trash},
+	"fs.trash.list":     {"operator", files.TrashList},
+	"fs.trash.restore":  {"operator", files.TrashRestore},
+	"fs.trash.delete":   {"operator", files.TrashDelete},
+	"fs.trash.settings": {"admin", files.SetTrash},
 
 	"site.list":        {"viewer", sites.List},
 	"site.job":         {"viewer", sites.Job},

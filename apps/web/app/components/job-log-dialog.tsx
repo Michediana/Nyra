@@ -22,7 +22,7 @@ const pending = (job: JobLike) => job.state === "running" || job.state === "queu
 
 /** Dialog riusabile per i job asincroni dell'agent (pull di immagini, compose,
  * pacchetti): interroga periodicamente le API e mostra il log in tempo reale. */
-export function JobLogDialog({
+export function JobLogDialog<Job extends JobLike = JobLike>({
   open,
   onOpenChange,
   jobId,
@@ -37,9 +37,9 @@ export function JobLogDialog({
   /** Endpoint a cui si aggiunge /<jobId> (es. "/api/docker/job"). */
   pollPath: string;
   /** Invocata una volta quando il job esce dallo stato running. */
-  onSettled?: () => void;
+  onSettled?: (job: Job) => void;
 }) {
-  const [job, setJob] = useState<JobLike | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
   const settledRef = useRef(false);
   const onSettledRef = useRef(onSettled);
@@ -64,12 +64,12 @@ export function JobLogDialog({
       try {
         const response = await fetch(`${pollPath}/${encodeURIComponent(jobId)}`);
         if (!response.ok || cancelled) return;
-        const next = (await response.json()) as JobLike;
+        const next = (await response.json()) as Job;
         if (cancelled || !next?.id) return;
         setJob(next);
         if (!pending(next) && !settledRef.current) {
           settledRef.current = true;
-          onSettledRef.current?.();
+          onSettledRef.current?.(next);
         }
       } catch {
         // errore transitorio di rete: si ritenta al prossimo giro

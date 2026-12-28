@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/system"
 )
 
 // maxFileBytes è ciò che entra in un messaggio: il massimo per Write, un blocco
@@ -31,10 +32,14 @@ type entry struct {
 	Size        *int64 `json:"size"`
 	ModifiedAt  string `json:"modifiedAt"`
 	Permissions string `json:"permissions"`
+	// nil se non si conoscono: volumi Docker e Windows
+	Owner *string `json:"owner"`
+	Group *string `json:"group"`
 }
 
 type listResult struct {
 	Entries []entry `json:"entries"`
+	Trash   bool    `json:"trash"` // ciò che si elimina qui può andare nel cestino
 }
 
 type readResult struct {
@@ -67,16 +72,21 @@ func List(request *protocol.Request) (any, error) {
 		return nil, describe(err)
 	}
 	entries := make([]entry, 0, len(names))
+	accounts := newAccountNames()
 	for _, child := range names {
 		item := entry{Name: child, Type: "other"}
 		// se lstat fallisce (voce sparita, permessi) la voce resta visibile senza metadati
 		if info, err := a.Lstat(filepath.Join(name, child)); err == nil {
 			item = describeEntry(child, info)
+			if uid, gid, ok := system.Owner(info); ok {
+				owner, group := accounts.user(uid), accounts.group(gid)
+				item.Owner, item.Group = &owner, &group
+			}
 		}
 		entries = append(entries, item)
 	}
 	sortEntries(entries)
-	return listResult{entries}, nil
+	return listResult{entries, a.canTrash(name)}, nil
 }
 
 // listAncestor permette ai ruoli limitati di arrivare alla cartella dei siti
@@ -91,7 +101,7 @@ func listAncestor(directory string) (any, bool, error) {
 		return nil, false, nil
 	}
 	next, _, _ := strings.Cut(rest, "/")
-	return listResult{[]entry{{Name: next, Type: "directory"}}}, true, nil
+	return listResult{Entries: []entry{{Name: next, Type: "directory"}}}, true, nil
 }
 
 func readNames(t tree, name string) ([]string, error) {
@@ -152,24 +162,6 @@ func Rename(request *protocol.Request) (any, error) {
 		return nil, describe(err)
 	}
 	return nil, describe(a.Rename(from, to))
-}
-
-// Delete non è ricorsiva: cancellare un albero intero merita una conferma dedicata.
-func Delete(request *protocol.Request) (any, error) {
-	target := request.Operation.Payload.String("path")
-	if volume, ok := parseVolumePath(target); ok {
-		return nil, volume.delete(request)
-	}
-	a, err := open(request)
-	if err != nil {
-		return nil, describe(err)
-	}
-	defer a.Close()
-	name, err := a.resolveEntry(target)
-	if err != nil {
-		return nil, err
-	}
-	return nil, describe(a.Remove(name))
 }
 
 // Read legge un blocco del file, da offset in poi.

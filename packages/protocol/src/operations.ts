@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AppId, PkgAction, PkgJobId } from "./catalog.js";
+import { AppId, PkgAction, PkgJobId, PkgJobState } from "./catalog.js";
 import {
   ComposeAction,
   ComposeProjectName,
@@ -89,10 +89,15 @@ export const FsEntry = z.object({
   size: z.number().nullable(),
   modifiedAt: z.string(),
   permissions: z.string(),
+  /** Nomi, o numeri se l'utente non esiste più; null se non si conoscono. */
+  owner: z.string().nullable(),
+  group: z.string().nullable(),
 });
 
 export const FsListResult = z.object({
   entries: z.array(FsEntry),
+  /** Ciò che si elimina da questa cartella può andare nel cestino. */
+  trash: z.boolean(),
 });
 
 export const FsReadResult = z.object({
@@ -129,6 +134,8 @@ const FsDeleteOperation = z.object({
   type: z.literal("fs.delete"),
   payload: z.object({
     path: FsPath,
+    /** Anche il contenuto delle cartelle: la risposta contiene un jobId. */
+    recursive: z.boolean().default(false),
   }),
 });
 
@@ -180,6 +187,145 @@ const FsMoveOperation = z.object({
     destinationDir: FsPath,
   }),
 });
+
+/** Estrae un archivio (zip, 7z, rar, tar anche compresso, gz…) nella cartella in
+ * cui si trova. Risponde con un job. */
+const FsExtractOperation = z.object({
+  type: z.literal("fs.extract"),
+  payload: z.object({
+    path: FsPath,
+    /** false: se qualche file esiste già non estrae nulla e lo elenca nel job. */
+    overwrite: z.boolean().default(false),
+  }),
+});
+
+/** Crea un archivio in `path` con alcune delle sue voci. Risponde con un job. */
+const FsCompressOperation = z.object({
+  type: z.literal("fs.compress"),
+  payload: z.object({
+    path: FsPath,
+    names: z.array(FsName).min(1).max(10_000),
+    /** Nome dell'archivio, estensione compresa. */
+    name: FsName,
+    format: z.enum(["zip", "tar.gz"]),
+  }),
+});
+
+/** Somma i file di una cartella; dopo 25 secondi risponde con quanto contato. */
+const FsSizeOperation = z.object({
+  type: z.literal("fs.size"),
+  payload: z.object({ path: FsPath }),
+});
+
+export const FsSizeResult = z.object({
+  sizeBytes: z.number(),
+  complete: z.boolean(),
+});
+
+/** I nove permessi rwx: gli altri bit (setuid, sticky…) restano come sono. */
+const FsMode = z.string().regex(/^[0-7]{3}$/);
+const FsAccount = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\$?$/);
+
+/** Cambia permessi e proprietario di alcune voci di `path`. Ciò che manca resta
+ * com'è. Il proprietario lo cambiano solo gli admin. Risponde con un job. */
+const FsPermissionsOperation = z.object({
+  type: z.literal("fs.permissions"),
+  payload: z.object({
+    path: FsPath,
+    names: z.array(FsName).min(1).max(10_000),
+    folderMode: FsMode.optional(),
+    fileMode: FsMode.optional(),
+    /** Nome o numero. */
+    owner: FsAccount.optional(),
+    group: FsAccount.optional(),
+    /** Anche tutto il contenuto delle cartelle. */
+    recursive: z.boolean().default(false),
+  }),
+});
+
+const FsAccountsOperation = z.object({
+  type: z.literal("fs.accounts"),
+  payload: z.object({ path: FsPath }),
+});
+
+export const FsAccountsResult = z.object({
+  users: z.array(z.string()),
+  groups: z.array(z.string()),
+  /** A chi dovrebbe appartenere `path`, se è dentro un sito con un suo utente. */
+  site: z.object({ owner: z.string(), group: z.string() }).nullable(),
+});
+
+const FsTrashId = z.string().regex(/^[A-Z2-7]{26}$/);
+
+/** Sposta nel cestino. fs.delete invece elimina definitivamente. */
+const FsTrashOperation = z.object({
+  type: z.literal("fs.trash"),
+  payload: z.object({ path: FsPath }),
+});
+
+const FsTrashListOperation = z.object({
+  type: z.literal("fs.trash.list"),
+  payload: z.object({}),
+});
+
+export const FsTrashListResult = z.object({
+  /** I più recenti: count li conta tutti. */
+  items: z.array(
+    z.object({
+      id: FsTrashId,
+      /** Da dove viene. */
+      path: z.string(),
+      type: FsEntry.shape.type,
+      size: z.number().nullable(),
+      deletedAt: z.string(),
+      deletedBy: z.string(),
+    }),
+  ),
+  count: z.number(),
+  sizeBytes: z.number(),
+  /** Dopo quanti giorni si elimina da solo; 0: mai. */
+  days: z.number(),
+});
+
+/** Con "ask", se il nome è già occupato non fa nulla e risponde path: null. Con
+ * "replace" ciò che c'è ora va nel cestino. */
+const FsTrashRestoreOperation = z.object({
+  type: z.literal("fs.trash.restore"),
+  payload: z.object({
+    id: FsTrashId,
+    onConflict: z.enum(["ask", "rename", "replace"]),
+  }),
+});
+
+/** Elimina definitivamente. Risponde con un job. */
+const FsTrashDeleteOperation = z.object({
+  type: z.literal("fs.trash.delete"),
+  payload: z.object({ ids: z.array(FsTrashId).min(1).max(10_000) }),
+});
+
+const FsTrashSettingsOperation = z.object({
+  type: z.literal("fs.trash.settings"),
+  payload: z.object({ days: z.number().int().min(0).max(3650) }),
+});
+
+const FsJobOperation = z.object({
+  type: z.literal("fs.job"),
+  payload: z.object({ jobId: PkgJobId }),
+});
+
+export const FsJob = z.object({
+  id: PkgJobId,
+  state: PkgJobState,
+  log: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  error: z.string().nullable(),
+  /** Solo per le estrazioni: i primi file che esistono già, per cui non è stato
+   * estratto nulla; conflictCount li conta tutti. */
+  conflicts: z.array(z.string()),
+  conflictCount: z.number(),
+});
+export type FsJob = z.infer<typeof FsJob>;
 
 const FsWriteOperation = z.object({
   type: z.literal("fs.write"),
@@ -1011,6 +1157,17 @@ export const Operation = z.discriminatedUnion("type", [
   FsUploadCancelOperation,
   FsCopyOperation,
   FsMoveOperation,
+  FsExtractOperation,
+  FsCompressOperation,
+  FsJobOperation,
+  FsSizeOperation,
+  FsPermissionsOperation,
+  FsAccountsOperation,
+  FsTrashOperation,
+  FsTrashListOperation,
+  FsTrashRestoreOperation,
+  FsTrashDeleteOperation,
+  FsTrashSettingsOperation,
 ]);
 
 export type Operation = z.infer<typeof Operation>;
