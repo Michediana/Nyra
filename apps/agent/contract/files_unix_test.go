@@ -5,6 +5,7 @@ package contract
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -76,6 +77,29 @@ func TestDockerVolumes(t *testing.T) {
 		t.Errorf("unexpected read: %v", read)
 	}
 	f.fails(t, admin, "fs.read", object{"path": "/@volumes/data/dir"}, "not a regular file")
+
+	const mib = 1 << 20
+	head, tail := strings.Repeat("a", 5*mib), strings.Repeat("b", 10)
+	f.ok(t, admin, "fs.upload", block("/@volumes/data", "it's big", 0, 5*mib+10, head, "up", "load"))
+	for range 2 { // la seconda volta il file c'è già: si riparte
+		f.ok(t, admin, "fs.upload", block("/@volumes/data", "it's big", 0, 5*mib+10, head, "up", "load"))
+		f.ok(t, admin, "fs.upload", block("/@volumes/data", "it's big", 5*mib, 5*mib+10, tail, "up", "load"))
+	}
+	if got, err := os.ReadFile(filepath.Join(volume, "up/load/it's big")); err != nil || string(got) != head+tail {
+		t.Errorf("volume upload: %d bytes, %v", len(got), err)
+	}
+	part := f.ok(t, admin, "fs.read", object{"path": "/@volumes/data/up/load/it's big", "offset": 5 * mib}).(object)
+	if part["contentBase64"] != b64(tail) || part["sizeBytes"] != float64(5*mib+10) {
+		t.Errorf("volume block: %v", part)
+	}
+	f.fails(t, admin, "fs.upload", block("/@volumes/data", "lost", mib, 2*mib, "x"), "start again")
+	f.fails(t, admin, "fs.upload", block("/@volumes/data", "dir", 0, 1, "x"), "is a directory")
+	f.ok(t, admin, "fs.upload", block("/@volumes/data", "gone", 0, 2*mib, "x"))
+	f.ok(t, admin, "fs.upload.cancel", object{"path": "/@volumes/data", "uploadId": "abcdefghij0123456789"})
+	f.ok(t, admin, "fs.upload", block("/@volumes/data", "zero", 0, 0, ""))
+	if got := names(f.ok(t, admin, "fs.list", object{"path": "/@volumes/data"})); got != "dir,up,empty,it's $(id).txt,zero" {
+		t.Errorf("unexpected entries: %s", got)
+	}
 
 	f.ok(t, admin, "fs.mkdir", object{"path": "/@volumes/data", "name": "new"})
 	f.ok(t, admin, "fs.rename", object{"path": "/@volumes/data/empty", "newName": "e"})

@@ -53,6 +53,8 @@ func New(st *store.Store, webDir string, panelPorts []int) http.Handler {
 	api.HandleFunc("GET /api/system/processes", s.require("viewer", s.processes))
 	api.HandleFunc("GET /api/terminal/ws", s.require("admin", s.terminal))
 	api.HandleFunc("GET /api/apps", s.require("viewer", s.apps))
+	api.HandleFunc("PUT "+uploadPath, s.require("operator", s.uploadBlock))
+	api.HandleFunc("DELETE "+uploadPath, s.require("operator", s.uploadCancel))
 	api.HandleFunc("GET /api/files/download", s.require("viewer", s.download))
 	api.HandleFunc("GET /api/db/backups/download", s.require("admin", s.downloadBackup))
 	api.HandleFunc("GET /api/docker/hub/search", s.require("viewer", s.hubSearch))
@@ -112,6 +114,11 @@ func (s *server) limit(next http.Handler) http.Handler {
 		if r.URL.Path == "/api/auth/login" {
 			limiter = s.logins
 		}
+		// un caricamento sono migliaia di richieste: il limite serve contro chi non è entrato
+		if r.URL.Path == uploadPath && s.hasSession(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !limiter.allow(clientIP(r)) {
 			w.Header().Set("Retry-After", "60")
 			fail(w, http.StatusTooManyRequests, "troppe richieste, riprova tra un minuto")
@@ -119,6 +126,15 @@ func (s *server) limit(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (s *server) hasSession(r *http.Request) bool {
+	cookie, err := r.Cookie(cookieName)
+	if err != nil {
+		return false
+	}
+	_, _, err = s.store.UserBySession(r.Context(), cookie.Value)
+	return err == nil
 }
 
 type userKey struct{}

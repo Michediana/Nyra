@@ -49,7 +49,17 @@ func (f filesystem) call(t *testing.T, role, opType string, payload object) obje
 	conn := f.connect(t)
 	message := request("1", opType, payload)
 	message["identity"].(object)["role"] = role
+	content, binary := "", opType == "fs.upload"
+	if binary {
+		content = payload["content"].(string)
+		delete(payload, "content")
+	}
 	send(t, conn, message)
+	if binary {
+		if _, err := conn.Write(frame([]byte(content))); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return receive(t, conn)
 }
 
@@ -193,8 +203,99 @@ func TestFileSizeLimit(t *testing.T) {
 		t.Error("content differs at the size limit")
 	}
 	f.fails(t, "admin", "fs.write", object{"path": "/etc", "name": "big", "contentBase64": b64(text + "x")}, "larger than")
-	must(t, os.WriteFile(filepath.Join(f.root, "etc/big"), []byte(text+"x"), 0o644))
-	f.fails(t, "admin", "fs.read", object{"path": "/etc/big"}, "larger than")
+	// leggere non ha limiti: un blocco alla volta
+	must(t, os.WriteFile(filepath.Join(f.root, "etc/big"), []byte(text+"yz"), 0o644))
+	first := f.ok(t, "admin", "fs.read", object{"path": "/etc/big"}).(object)
+	rest := f.ok(t, "admin", "fs.read", object{"path": "/etc/big", "offset": limit}).(object)
+	if first["contentBase64"] != b64(text) || rest["contentBase64"] != b64("yz") || rest["sizeBytes"] != float64(limit+2) {
+		t.Errorf("unexpected blocks: %v", rest)
+	}
+}
+
+func block(directory, name string, offset, size int, content string, folder ...string) object {
+	if folder == nil {
+		folder = []string{}
+	}
+	return object{"path": directory, "folder": folder, "name": name, "uploadId": "abcdefghij0123456789",
+		"offset": offset, "sizeBytes": size, "content": content}
+}
+
+func TestUpload(t *testing.T) {
+	t.Parallel()
+	f := startFiles(t)
+	const site, partial = "/var/www/site", "var/www/site/x/y/.nyra-upload-abcdefghij0123456789"
+	missing := func(name string) {
+		t.Helper()
+		if _, err := os.Lstat(filepath.Join(f.root, name)); !os.IsNotExist(err) {
+			t.Errorf("%s should not exist: %v", name, err)
+		}
+	}
+
+	send := func(offset int, content string) {
+		t.Helper()
+		f.ok(t, "operator", "fs.upload", block(site, "a.zip", offset, 9, content, "x", "y"))
+	}
+	send(0, "abc")
+	missing("var/www/site/x/y/a.zip")
+	send(3, "def")
+	send(3, "def") // risposta persa: il browser rimanda
+	send(6, "ghi")
+	send(6, "ghi")
+	f.content(t, "var/www/site/x/y/a.zip", "abcdefghi")
+	missing(partial)
+	f.fails(t, "operator", "fs.upload", block(site, "a.zip", 6, 9, "XXX", "x", "y"), "start again")
+	f.fails(t, "operator", "fs.upload", block(site, "b", 3, 9, "def"), "start again")
+	f.fails(t, "operator", "fs.upload", block(site, "b", 0, 2, "abc"), "larger than declared")
+
+	// finché il nuovo non è completo resta quello vecchio
+	must(t, os.Chmod(filepath.Join(f.root, "var/www/site/index.html"), 0o600))
+	f.ok(t, "operator", "fs.upload", block(site, "index.html", 0, 4, "nu"))
+	f.content(t, "var/www/site/index.html", "<h1>ciao</h1>")
+	f.ok(t, "operator", "fs.upload", block(site, "index.html", 2, 4, "ov"))
+	f.content(t, "var/www/site/index.html", "nuov")
+	if info, err := os.Stat(filepath.Join(f.root, "var/www/site/index.html")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("the permissions changed: %v %v", info, err)
+	}
+	f.ok(t, "operator", "fs.upload", block(site, "empty", 0, 0, ""))
+	f.content(t, "var/www/site/empty", "")
+
+	folders := block(site, "", 0, 0, "", "only", "folders")
+	delete(folders, "name")
+	f.ok(t, "operator", "fs.upload", folders)
+	if info, err := os.Stat(filepath.Join(f.root, "var/www/site/only/folders")); err != nil || !info.IsDir() {
+		t.Errorf("folders: %v", err)
+	}
+
+	// annullato e abbandonato
+	send(0, "abc")
+	cancel := object{"path": site, "folder": []string{"x", "y"}, "uploadId": "abcdefghij0123456789"}
+	f.ok(t, "operator", "fs.upload.cancel", cancel)
+	f.ok(t, "operator", "fs.upload.cancel", cancel)
+	missing(partial)
+	old, recent := filepath.Join(f.root, "var/www/site/.nyra-upload-old"), filepath.Join(f.root, "var/www/site/.nyra-upload-new")
+	must(t, os.WriteFile(old, nil, 0o644))
+	must(t, os.WriteFile(recent, nil, 0o644))
+	must(t, os.Chtimes(old, time.Now(), time.Now().Add(-25*time.Hour)))
+	f.ok(t, "operator", "fs.upload", block(site, "z", 0, 9, "abc"))
+	missing("var/www/site/.nyra-upload-old")
+	f.content(t, "var/www/site/.nyra-upload-new", "")
+
+	f.fails(t, "operator", "fs.upload", block(site, "sub", 0, 1, "a"), "directory with that name")
+	f.fails(t, "operator", "fs.upload", block(site, "a", 0, 1, "a", "index.html"), "not a directory")
+	f.fails(t, "operator", "fs.upload", block("/etc", "a", 0, 1, "a"), "outside")
+	f.fails(t, "viewer", "fs.upload", block(site, "a", 0, 1, "a"), "requires the operator role")
+	f.fails(t, "admin", "fs.upload", block(site, "a", 0, 1, "a", ".."), "invalid entry name")
+	f.fails(t, "admin", "fs.upload", block(site, "../a", 0, 1, "a"), "invalid entry name")
+}
+
+func TestUploadDoesNotFollowSymlinks(t *testing.T) {
+	t.Parallel()
+	f := startFiles(t)
+	f.symlink(t, filepath.Join(f.root, "etc/secret"), "var/www/site/link")
+	f.symlink(t, filepath.Join(f.root, "etc/secret"), "var/www/site/.nyra-upload-abcdefghij0123456789")
+	f.fails(t, "admin", "fs.upload", block("/var/www/site", "link", 0, 1, "a"), "not a regular file")
+	f.fails(t, "admin", "fs.upload", block("/var/www/site", "new", 1, 2, "a"), "not a regular file")
+	f.content(t, "etc/secret", "top secret")
 }
 
 func TestInvalidPathsAreRejected(t *testing.T) {

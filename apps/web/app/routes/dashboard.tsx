@@ -9,6 +9,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "~/components/ui/breadcrumb";
+import { UploadPanel } from "~/components/upload-panel";
 import { Separator } from "~/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
 import { apiFetch, getCurrentUser } from "~/lib/api";
@@ -29,6 +30,7 @@ const pageTitles: Record<string, string> = {
   "/database": "Database",
   "/backups": "Backup",
   "/firewall": "Firewall",
+  "/updates": "Aggiornamenti di sistema",
   "/terminal": "Terminale",
 };
 
@@ -107,6 +109,7 @@ export default function DashboardLayout({ loaderData }: Route.ComponentProps) {
           <Outlet context={{ stack, setStack, stackError, reloadStack } satisfies DashboardContext} />
         </div>
       </SidebarInset>
+      <UploadPanel />
     </SidebarProvider>
   );
 }

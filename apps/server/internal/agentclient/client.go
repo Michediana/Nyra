@@ -49,13 +49,25 @@ type operation struct {
 
 // Send apre una connessione per richiesta, quindi la prima risposta è la nostra.
 func Send(ctx context.Context, identity Identity, opType string, payload map[string]any) (json.RawMessage, error) {
+	return send(ctx, identity, opType, payload)
+}
+
+// SendContent accoda alla richiesta un frame con il contenuto, anche vuoto.
+func SendContent(ctx context.Context, identity Identity, opType string, payload map[string]any, content []byte) (json.RawMessage, error) {
+	return send(ctx, identity, opType, payload, content)
+}
+
+func send(ctx context.Context, identity Identity, opType string, payload map[string]any, contents ...[]byte) (json.RawMessage, error) {
 	id := rand.Text()
 	body, err := json.Marshal(request{id, identity, operation{opType, payload}})
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > maxFrameLength {
-		return nil, ErrTooLarge
+	frames := append([][]byte{body}, contents...)
+	for _, frame := range frames {
+		if len(frame) > maxFrameLength {
+			return nil, ErrTooLarge
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -69,12 +81,14 @@ func Send(ctx context.Context, identity Identity, opType string, payload map[str
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
 	var header [4]byte
-	binary.BigEndian.PutUint32(header[:], uint32(len(body)))
-	if _, err := conn.Write(header[:]); err != nil {
-		return nil, err
-	}
-	if _, err := conn.Write(body); err != nil {
-		return nil, err
+	for _, frame := range frames {
+		binary.BigEndian.PutUint32(header[:], uint32(len(frame)))
+		if _, err := conn.Write(header[:]); err != nil {
+			return nil, err
+		}
+		if _, err := conn.Write(frame); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := io.ReadFull(conn, header[:]); err != nil {
 		return nil, fmt.Errorf("risposta dell'agent: %w", err)

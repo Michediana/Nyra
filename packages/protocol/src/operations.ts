@@ -42,9 +42,9 @@ import {
 } from "./firewall.js";
 import { ConfigContent, StackAppId, StackLogSource, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
 
-/** Dimensione massima (byte, decodificati) di un file trasferibile in un
- * singolo frame fs.read / fs.write: il framing ha un massimo di 8 MiB e
- * base64 gonfia di 4/3. File più grandi richiederanno il supporto streaming. */
+/** Byte (decodificati) che entrano in un singolo frame: il framing ha un massimo
+ * di 8 MiB e base64 gonfia di 4/3. È il limite di fs.write, usata dall'editor;
+ * fs.read e fs.upload trasferiscono un file di qualsiasi dimensione a blocchi. */
 export const MAX_FS_FILE_BYTES = 5 * 1024 * 1024;
 
 const MAX_FS_CONTENT_BASE64_CHARS = Math.ceil(MAX_FS_FILE_BYTES / 3) * 4 + 4;
@@ -96,6 +96,8 @@ export const FsListResult = z.object({
 
 export const FsReadResult = z.object({
   name: z.string(),
+  /** Dimensione del file intero, non del blocco. */
+  sizeBytes: z.number(),
   contentBase64: z.string(),
 });
 
@@ -133,7 +135,33 @@ const FsReadOperation = z.object({
   type: z.literal("fs.read"),
   payload: z.object({
     path: FsPath,
+    offset: z.number().int().min(0).default(0),
   }),
+});
+
+const FsUploadId = z.string().regex(/^[A-Za-z0-9]{16,64}$/);
+/** Sottocartelle di `path`, dalla più esterna. */
+const FsFolder = z.array(FsName).max(256).default([]);
+
+/** Un blocco di un file. Il file compare con il suo nome solo dopo l'ultimo.
+ * Il contenuto non è nel JSON, dove costerebbe molto più tempo e memoria: arriva
+ * così com'è nel frame subito successivo, che c'è sempre, anche vuoto. */
+const FsUploadOperation = z.object({
+  type: z.literal("fs.upload"),
+  payload: z.object({
+    path: FsPath,
+    folder: FsFolder,
+    /** Se manca vengono create solo le cartelle. */
+    name: FsName.optional(),
+    uploadId: FsUploadId,
+    offset: z.number().int().min(0),
+    sizeBytes: z.number().int().min(0),
+  }),
+});
+
+const FsUploadCancelOperation = z.object({
+  type: z.literal("fs.upload.cancel"),
+  payload: z.object({ path: FsPath, folder: FsFolder, uploadId: FsUploadId }),
 });
 
 const FsCopyOperation = z.object({
@@ -240,6 +268,32 @@ const FirewallInstallOperation = z.object({
 const FirewallJobOperation = z.object({
   type: z.literal("firewall.job"),
   payload: z.object({ jobId: PkgJobId }),
+});
+
+/** Aggiornamenti del sistema operativo: apt upgrade, senza parametri dal browser. */
+const SystemUpdatesOperation = z.object({
+  type: z.literal("system.updates"),
+  payload: z.object({}),
+});
+
+const SystemUpdatesCheckOperation = z.object({
+  type: z.literal("system.updates.check"),
+  payload: z.object({}),
+});
+
+const SystemUpdatesInstallOperation = z.object({
+  type: z.literal("system.updates.install"),
+  payload: z.object({}),
+});
+
+const SystemUpdatesJobOperation = z.object({
+  type: z.literal("system.updates.job"),
+  payload: z.object({ jobId: PkgJobId }),
+});
+
+const SystemRebootOperation = z.object({
+  type: z.literal("system.reboot"),
+  payload: z.object({}),
 });
 
 const PkgStatusOperation = z.object({
@@ -929,12 +983,19 @@ export const Operation = z.discriminatedUnion("type", [
   FirewallProtectOperation,
   FirewallInstallOperation,
   FirewallJobOperation,
+  SystemUpdatesOperation,
+  SystemUpdatesCheckOperation,
+  SystemUpdatesInstallOperation,
+  SystemUpdatesJobOperation,
+  SystemRebootOperation,
   FsListOperation,
   FsMkdirOperation,
   FsRenameOperation,
   FsDeleteOperation,
   FsReadOperation,
   FsWriteOperation,
+  FsUploadOperation,
+  FsUploadCancelOperation,
   FsCopyOperation,
   FsMoveOperation,
 ]);
@@ -993,6 +1054,11 @@ export type FirewallCancelOperation = z.infer<typeof FirewallCancelOperation>;
 export type FirewallProtectOperation = z.infer<typeof FirewallProtectOperation>;
 export type FirewallInstallOperation = z.infer<typeof FirewallInstallOperation>;
 export type FirewallJobOperation = z.infer<typeof FirewallJobOperation>;
+export type SystemUpdatesOperation = z.infer<typeof SystemUpdatesOperation>;
+export type SystemUpdatesCheckOperation = z.infer<typeof SystemUpdatesCheckOperation>;
+export type SystemUpdatesInstallOperation = z.infer<typeof SystemUpdatesInstallOperation>;
+export type SystemUpdatesJobOperation = z.infer<typeof SystemUpdatesJobOperation>;
+export type SystemRebootOperation = z.infer<typeof SystemRebootOperation>;
 export type FsListOperation = z.infer<typeof FsListOperation>;
 export type FsMkdirOperation = z.infer<typeof FsMkdirOperation>;
 export type FsRenameOperation = z.infer<typeof FsRenameOperation>;

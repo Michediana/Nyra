@@ -16,6 +16,7 @@ export default [
     route("database", "routes/database.tsx"),
     route("backups", "routes/backups.tsx"),
     route("firewall", "routes/firewall.tsx"),
+    route("updates", "routes/updates.tsx"),
     route("terminal", "routes/terminal.tsx"),
   ]),
   route("docker/hub-search", "routes/docker.hub.search.ts"),

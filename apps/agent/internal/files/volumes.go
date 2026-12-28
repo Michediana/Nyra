@@ -195,16 +195,25 @@ func (v volumePath) checkEntry(request *protocol.Request) error {
 	return nil
 }
 
-func (v volumePath) read(request *protocol.Request) (any, error) {
+func (v volumePath) read(request *protocol.Request, offset int64) (any, error) {
+	if offset%blockBytes != 0 {
+		return nil, fmt.Errorf("the offset must be a multiple of %d", blockBytes)
+	}
 	stdout, err := v.run(request, true, nil, fmt.Sprintf(`[ -e "$1" ] || { echo "no such file or directory" >&2; exit 4; }
 [ ! -L "$1" ] && [ -f "$1" ] || { echo "not a regular file" >&2; exit 4; }
-[ "$(stat -c %%s "$1")" -le %d ] || { echo "file too large" >&2; exit 4; }
-base64 "$1"`, maxFileBytes), v.inContainer())
+stat -c %%s "$1"
+dd if="$1" bs=%d skip="$2" count=%d 2>/dev/null | base64`, blockBytes, maxFileBytes/blockBytes),
+		v.inContainer(), strconv.FormatInt(offset/blockBytes, 10))
 	if err != nil {
 		return nil, err
 	}
 	// base64 di busybox va a capo
-	return readResult{path.Base(v.sub), strings.Join(strings.Fields(stdout), "")}, nil
+	first, content, _ := strings.Cut(stdout, "\n")
+	size, err := strconv.ParseInt(strings.TrimSpace(first), 10, 64)
+	if err != nil {
+		return nil, errors.New("operation failed")
+	}
+	return readResult{path.Base(v.sub), size, strings.Join(strings.Fields(content), "")}, nil
 }
 
 func (v volumePath) write(request *protocol.Request, name string, content []byte) error {
@@ -250,7 +259,6 @@ func describeDocker(stderr string, err error) error {
 		{"is a directory", errors.New("target is a directory")},
 		{"not a directory", errNotDirectory},
 		{"not a regular file", errNotRegular},
-		{"file too large", errTooLarge},
 		{"cannot connect to the docker daemon", errors.New("il daemon Docker non risponde")},
 		{"failed to connect to the docker api", errors.New("il daemon Docker non risponde")},
 		{"error during connect", errors.New("il daemon Docker non risponde")},

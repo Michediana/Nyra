@@ -22,6 +22,9 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Il limite passa da `os.Root`, che rifiuta anche i symlink diretti fuori dalla cartella.
 - Le cartelle superiori mostrano ai ruoli limitati solo il passo successivo, così da `/` si arriva a `/nyra/www`.
 - I viewer possono solo elencare e leggere.
+- I caricamenti (`fs.upload`) e i download (`fs.read`) vanno a blocchi, quindi non hanno limiti di dimensione. Il limite di 5 MB resta solo per l'editor (`fs.write`).
+- Un file caricato si chiama `.nyra-upload-<id>` finché non è completo, poi sostituisce in un colpo solo quello con lo stesso nome, mantenendone permessi e proprietario. I resti di caricamenti abbandonati si eliminano dopo 24 ore, al primo caricamento a più blocchi nella stessa cartella.
+- Nei volumi Docker ogni blocco avvia un container, quindi i caricamenti grandi sono più lenti. Con un reverse proxy davanti al pannello, le richieste devono poter arrivare ad almeno 4 MB (`client_max_body_size` in nginx).
 
 ## Siti
 
@@ -160,6 +163,15 @@ Nyra usa UFW (`internal/firewall`). Le regole restano le sue: si leggono da `ufw
 - La protezione dei container si accende insieme al firewall, o dall'interruttore se il firewall era già acceso: fino ad allora non si tocca niente.
 - La tabella è salvata in `/nyra/panel/firewall-docker.nft` e la ricarica `nyra-firewall-docker.service` prima che parta Docker. Ogni 5 secondi l'agent controlla se è sparita o se sono cambiate le regole di UFW o le reti: una regola aggiunta con `ufw` vale per i container dopo quel tempo.
 - Per i container `limit` consente senza contare i tentativi, e le regole che Nyra non interpreta (nomi di applicazione, interfacce) non aprono niente.
+
+## Aggiornamenti di sistema
+
+La pagina Aggiornamenti (`internal/updates`) fa ciò che fa `apt upgrade`: aggiunge i pacchetti nuovi, non ne toglie, e lascia come sono le configurazioni modificate. L'elenco viene da `apt-get -s`, quindi è esattamente ciò che verrebbe installato.
+
+- `update.sh` gira in uno scope di systemd suo, `nyra-system-update.scope`: un aggiornamento può riavviare l'agent, e non deve interrompersi. Stato e log sono in `/nyra/panel/updates`.
+- È uno scope e non un servizio perché needrestart, alla fine, riavvia i servizi che usano librerie vecchie.
+- Un'installazione rimasta a metà (`dpkg --configure -a`) viene completata prima di riprovare.
+- Dal pannello si può riavviare il server, ma non mentre si installano pacchetti.
 
 ## Database e utenti
 

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Link, useFetcher, useRouteLoaderData } from "react-router";
+import { Link, redirect, useFetcher, useRevalidator, useRouteLoaderData } from "react-router";
 import {
   ClipboardPasteIcon,
   CopyIcon,
@@ -8,10 +8,12 @@ import {
   FileTextIcon,
   FolderIcon,
   FolderPlusIcon,
+  FolderUpIcon,
   ImageIcon,
   LinkIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  PlusIcon,
   ScissorsIcon,
   Trash2Icon,
   UploadIcon,
@@ -72,7 +74,11 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
-import { apiFetch, toBase64 } from "~/lib/api";
+import { apiFetch } from "~/lib/api";
+import { folderHref, lastFolder, useFileTabs } from "~/lib/file-tabs";
+import { formatBytes } from "~/lib/format";
+import { readDrop, readInput, startUpload, topLevelNames, useUploads, type Picked } from "~/lib/uploads";
+import { cn } from "~/lib/utils";
 import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/files";
 
@@ -83,10 +89,6 @@ type FileEntry = {
   modifiedAt: string;
   permissions: string;
 };
-
-// Deve combaciare con MAX_FS_FILE_BYTES di @nyra/protocol (limite del framing
-// verso l'agent); duplicato qui per non trascinare zod nel bundle client.
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 type Clipboard = { mode: "copy" | "cut"; sources: string[] };
 
@@ -103,6 +105,12 @@ function entryPath(path: string, name: string): string {
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs) {
   const url = new URL(request.url);
+  if (!url.searchParams.has("path")) {
+    const last = lastFolder();
+    if (last && last !== "/") {
+      return redirect(folderHref(last));
+    }
+  }
   const path = normalizePath(url.searchParams.get("path"));
   const response = await apiFetch(`/api/files/list?path=${encodeURIComponent(path)}`,
   );
@@ -187,20 +195,6 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
         ? { error: `non incollati — ${errors.join("; ")}` }
         : { ok: true as const, error: null };
     }
-    case "upload": {
-      const file = formData.get("file");
-      if (!(file instanceof File) || file.size === 0) {
-        return { error: "nessun file selezionato" };
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        return { error: `il file supera il limite di ${MAX_UPLOAD_BYTES / 1024} KB` };
-      }
-      const contentBase64 = await toBase64(file);
-      response = await apiFetch("/api/files/upload",
-        jsonPost({ path, name: file.name, contentBase64 }),
-      );
-      break;
-    }
     default:
       return { error: "azione sconosciuta" };
   }
@@ -212,19 +206,6 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
   return { ok: true as const, error: null };
 }
 
-function formatSize(bytes: number | null): string {
-  if (bytes === null) {
-    return "—";
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function formatDate(iso: string): string {
   if (!iso) {
     return "—";
@@ -233,10 +214,6 @@ function formatDate(iso: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   });
-}
-
-function entryHref(path: string, name: string): string {
-  return `/files?path=${encodeURIComponent(entryPath(path, name))}`;
 }
 
 export default function Files({ loaderData }: Route.ComponentProps) {
@@ -250,7 +227,6 @@ export default function Files({ loaderData }: Route.ComponentProps) {
   const mkdirFetcher = useFetcher<typeof clientAction>();
   const renameFetcher = useFetcher<typeof clientAction>();
   const deleteFetcher = useFetcher<typeof clientAction>();
-  const uploadFetcher = useFetcher<typeof clientAction>();
   const bulkDeleteFetcher = useFetcher<typeof clientAction>();
   const pasteFetcher = useFetcher<typeof clientAction>();
 
@@ -259,6 +235,12 @@ export default function Files({ loaderData }: Route.ComponentProps) {
   const [deleteTarget, setDeleteTarget] = useState<FileEntry | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  /** In attesa di conferma: alcuni nomi esistono già nella cartella. */
+  const [replacing, setReplacing] = useState<{ path: string; picked: Picked; names: string[] } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const { tabs, active, select, openTab, closeTab } = useFileTabs(path);
+  const tabState = { tab: active };
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [clipboard, setClipboard] = useState<Clipboard | null>(null);
@@ -323,16 +305,67 @@ export default function Files({ loaderData }: Route.ComponentProps) {
     }
   }, [renameFetcher.state, renameFetcher.data]);
 
+  // a caricamenti finiti la cartella aperta va riletta
+  const { finished } = useUploads();
+  const seenFinished = useRef(finished);
+  const { revalidate } = useRevalidator();
   useEffect(() => {
-    if (uploadFetcher.state === "idle" && fileInputRef.current) {
-      fileInputRef.current.value = "";
+    if (seenFinished.current !== finished) {
+      seenFinished.current = finished;
+      void revalidate();
     }
-  }, [uploadFetcher.state]);
+  }, [finished, revalidate]);
+
+  const upload = (picked: Picked) => {
+    const incoming = topLevelNames(picked);
+    if (incoming.size === 0) return;
+    const names = entries.filter((entry) => incoming.has(entry.name)).map((entry) => entry.name);
+    if (names.length > 0) {
+      setReplacing({ path, picked, names });
+    } else {
+      startUpload(path, picked);
+    }
+  };
+  const uploadRef = useRef(upload);
+  uploadRef.current = upload;
+
+  // Si può trascinare in qualsiasi punto della pagina. Senza preventDefault il
+  // browser aprirebbe il file al posto del pannello.
+  useEffect(() => {
+    const withFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+    const over = (event: DragEvent) => {
+      if (!withFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = canWrite ? "copy" : "none";
+      setDragging(canWrite);
+    };
+    const leave = (event: DragEvent) => {
+      if (event.relatedTarget === null) setDragging(false); // uscito dalla finestra
+    };
+    const drop = (event: DragEvent) => {
+      if (!withFiles(event)) return;
+      event.preventDefault();
+      setDragging(false);
+      if (!canWrite) return;
+      setUploadError(null);
+      readDrop(event.dataTransfer!).then(
+        (picked) => uploadRef.current(picked),
+        () => setUploadError("impossibile leggere i file trascinati"),
+      );
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
+  }, [canWrite]);
 
   const bannerError =
     error ??
     uploadError ??
-    uploadFetcher.data?.error ??
     deleteFetcher.data?.error ??
     bulkDeleteFetcher.data?.error ??
     pasteFetcher.data?.error ??
@@ -340,8 +373,59 @@ export default function Files({ loaderData }: Route.ComponentProps) {
   const busyBulk = bulkDeleteFetcher.state !== "idle" || pasteFetcher.state !== "idle";
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
-      <div className="flex items-center gap-2">
+    <div className="flex min-w-0 flex-1 flex-col gap-4">
+      {dragging ? (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-6">
+          <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary bg-popover px-10 py-8 text-center">
+            <UploadIcon className="size-8 text-primary" />
+            <p className="font-medium">Rilascia per caricare</p>
+            <p className="font-mono text-sm break-all text-muted-foreground">{path}</p>
+          </div>
+        </div>
+      ) : null}
+      <div className="flex items-end border-b">
+        <div role="tablist" aria-label="Cartelle aperte" className="flex min-w-0 overflow-x-auto">
+          {tabs.map((tab) => (
+            <div
+              key={tab.id}
+              className={cn(
+                "flex shrink-0 items-center border-b-2 border-transparent text-muted-foreground",
+                tab.id === active && "border-primary text-foreground",
+              )}
+              onAuxClick={(event) => {
+                if (event.button === 1) closeTab(tab.id);
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab.id === active}
+                title={tab.path}
+                className="flex items-center gap-2 py-2 pr-1 pl-3 text-sm hover:text-foreground"
+                onClick={() => {
+                  if (tab.id !== active) select(tab);
+                }}
+              >
+                <FolderIcon className="size-4" />
+                <span className="max-w-40 truncate">{tab.path === "/" ? "/" : tab.path.split("/").at(-1)}</span>
+              </button>
+              {tabs.length > 1 ? (
+                <Button variant="ghost" size="icon" className="size-6" onClick={() => closeTab(tab.id)}>
+                  <XIcon />
+                  <span className="sr-only">Chiudi scheda {tab.path}</span>
+                </Button>
+              ) : (
+                <span className="w-2" />
+              )}
+            </div>
+          ))}
+        </div>
+        <Button variant="ghost" size="icon" className="mb-1 ml-1 size-8 shrink-0" onClick={() => openTab(path)}>
+          <PlusIcon />
+          <span className="sr-only">Nuova scheda</span>
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
@@ -349,7 +433,7 @@ export default function Files({ loaderData }: Route.ComponentProps) {
                 <BreadcrumbPage>/</BreadcrumbPage>
               ) : (
                 <BreadcrumbLink asChild>
-                  <Link to="/files">/</Link>
+                  <Link to={folderHref("/")} state={tabState}>/</Link>
                 </BreadcrumbLink>
               )}
             </BreadcrumbItem>
@@ -366,7 +450,7 @@ export default function Files({ loaderData }: Route.ComponentProps) {
                       <BreadcrumbPage>{segment}</BreadcrumbPage>
                     ) : (
                       <BreadcrumbLink asChild>
-                        <Link to={`/files?path=${encodeURIComponent(target)}`}>{segment}</Link>
+                        <Link to={folderHref(target)} state={tabState}>{segment}</Link>
                       </BreadcrumbLink>
                     )}
                   </BreadcrumbItem>
@@ -385,38 +469,40 @@ export default function Files({ loaderData }: Route.ComponentProps) {
             <FolderPlusIcon data-icon="inline-start" />
             Nuova cartella
           </Button>
-          <uploadFetcher.Form method="post" encType="multipart/form-data">
-            <input type="hidden" name="intent" value="upload" />
-            <input type="hidden" name="path" value={path} />
+          {[fileInputRef, folderInputRef].map((ref, index) => (
             <input
-              ref={fileInputRef}
+              key={index}
+              ref={ref}
               type="file"
-              name="file"
+              multiple
               className="hidden"
+              {...(index === 1 ? { webkitdirectory: "" } : {})}
               onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                if (!file) return;
-                if (file.size > MAX_UPLOAD_BYTES) {
-                  setUploadError(
-                    `"${file.name}" supera il limite di ${MAX_UPLOAD_BYTES / 1024} KB`,
-                  );
-                  event.currentTarget.value = "";
-                  return;
-                }
+                const picked = readInput(event.currentTarget.files!);
+                event.currentTarget.value = ""; // per poter riscegliere lo stesso file
                 setUploadError(null);
-                uploadFetcher.submit(event.currentTarget.form);
+                upload(picked);
               }}
             />
-            <Button
-              type="button"
-              size="sm"
-              disabled={!canWrite || uploadFetcher.state !== "idle"}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <UploadIcon data-icon="inline-start" />
-              {uploadFetcher.state !== "idle" ? "Caricamento…" : "Carica"}
-            </Button>
-          </uploadFetcher.Form>
+          ))}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" disabled={!canWrite}>
+                <UploadIcon data-icon="inline-start" />
+                Carica
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                <FileIcon />
+                File
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => folderInputRef.current?.click()}>
+                <FolderUpIcon />
+                Cartella
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -502,7 +588,7 @@ export default function Files({ loaderData }: Route.ComponentProps) {
             </EmptyMedia>
             <EmptyTitle>Cartella vuota</EmptyTitle>
             <EmptyDescription>
-              Non ci sono file in {path}. Carica un file o crea una cartella.
+              Non ci sono file in {path}. Trascina qui file e cartelle, oppure usa Carica.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -548,7 +634,13 @@ export default function Files({ loaderData }: Route.ComponentProps) {
                   <TableCell>
                     {entry.type === "directory" ? (
                       <Link
-                        to={entryHref(path, entry.name)}
+                        to={folderHref(entryPath(path, entry.name))}
+                        state={tabState}
+                        onAuxClick={(event) => {
+                          if (event.button !== 1) return;
+                          event.preventDefault();
+                          openTab(entryPath(path, entry.name), true);
+                        }}
                         className="flex items-center gap-2 font-medium hover:underline"
                       >
                         <FolderIcon className="size-4 text-muted-foreground" />
@@ -592,7 +684,7 @@ export default function Files({ loaderData }: Route.ComponentProps) {
                     ) : entry.type === "symlink" ? (
                       <Badge variant="outline">symlink</Badge>
                     ) : (
-                      formatSize(entry.size)
+                      entry.size === null ? "—" : formatBytes(entry.size)
                     )}
                   </TableCell>
                   <TableCell className="hidden text-muted-foreground lg:table-cell">
@@ -608,6 +700,12 @@ export default function Files({ loaderData }: Route.ComponentProps) {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuGroup>
+                          {entry.type === "directory" ? (
+                            <DropdownMenuItem onSelect={() => openTab(entryPath(path, entry.name))}>
+                              <PlusIcon />
+                              Apri in una nuova scheda
+                            </DropdownMenuItem>
+                          ) : null}
                           {entry.type === "file" ? (
                             <DropdownMenuItem asChild>
                               <a
@@ -649,6 +747,39 @@ export default function Files({ loaderData }: Route.ComponentProps) {
           </Table>
         </div>
       )}
+
+      <AlertDialog
+        open={replacing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReplacing(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {replacing?.names.length === 1
+                ? `${replacing.names[0]} esiste già`
+                : `${replacing?.names.length ?? 0} elementi esistono già`}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="break-words">
+              {replacing && replacing.names.length > 1
+                ? `${replacing.names.slice(0, 5).join(", ")}${replacing.names.length > 5 ? "…" : ""}. `
+                : ""}
+              I file con lo stesso nome vengono sostituiti. Nelle cartelle gli altri file restano.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (replacing) startUpload(replacing.path, replacing.picked);
+              }}
+            >
+              Sostituisci
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={newFolderOpen} onOpenChange={setNewFolderOpen}>
         <DialogContent>

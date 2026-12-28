@@ -15,13 +15,13 @@ import (
 	"nyra/agent/internal/protocol"
 )
 
-// maxFileBytes deve restare allineato a MAX_FS_FILE_BYTES in operations.ts.
+// maxFileBytes è ciò che entra in un messaggio: il massimo per Write, un blocco
+// per Read. Deve restare allineato a MAX_FS_FILE_BYTES in operations.ts.
 const maxFileBytes = 5 * 1024 * 1024
 
 var (
 	errNotDirectory = errors.New("target is not a directory")
 	errNotRegular   = errors.New("target is not a regular file")
-	errTooLarge     = fmt.Errorf("file is larger than %d bytes (streaming not supported yet)", maxFileBytes)
 	errIntoItself   = errors.New("cannot copy or move a directory into itself")
 )
 
@@ -39,6 +39,7 @@ type listResult struct {
 
 type readResult struct {
 	Name          string `json:"name"`
+	SizeBytes     int64  `json:"sizeBytes"`
 	ContentBase64 string `json:"contentBase64"`
 }
 
@@ -171,10 +172,15 @@ func Delete(request *protocol.Request) (any, error) {
 	return nil, describe(a.Remove(name))
 }
 
+// Read legge un blocco del file, da offset in poi.
 func Read(request *protocol.Request) (any, error) {
 	target := request.Operation.Payload.String("path")
+	var offset int64
+	if value := request.Operation.Payload.OptionalInt("offset"); value != nil {
+		offset = int64(*value)
+	}
 	if volume, ok := parseVolumePath(target); ok {
-		return volume.read(request)
+		return volume.read(request, offset)
 	}
 	a, err := open(request)
 	if err != nil {
@@ -185,20 +191,16 @@ func Read(request *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	file, _, err := openRegular(a, name)
+	file, info, err := openRegular(a, name)
 	if err != nil {
 		return nil, describe(err)
 	}
 	defer file.Close()
-	// il limite vale su ciò che si legge davvero: il file può crescere nel frattempo
-	content, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
+	content, err := io.ReadAll(io.NewSectionReader(file, offset, maxFileBytes))
 	if err != nil {
 		return nil, describe(err)
 	}
-	if len(content) > maxFileBytes {
-		return nil, errTooLarge
-	}
-	return readResult{path.Base(target), base64.StdEncoding.EncodeToString(content)}, nil
+	return readResult{path.Base(target), info.Size(), base64.StdEncoding.EncodeToString(content)}, nil
 }
 
 // openRegular apre in lettura solo file normali, senza seguire un symlink
@@ -226,7 +228,7 @@ func openRegular(t tree, name string) (*os.File, fs.FileInfo, error) {
 	return file, after, nil
 }
 
-// Write crea o sovrascrive un file (è ciò che ci si aspetta da un upload).
+// Write crea o sovrascrive un file: è il salvataggio dell'editor.
 func Write(request *protocol.Request) (any, error) {
 	directory, name := request.Operation.Payload.String("path"), request.Operation.Payload.String("name")
 	content, err := base64.StdEncoding.DecodeString(request.Operation.Payload.String("contentBase64"))

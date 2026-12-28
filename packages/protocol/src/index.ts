@@ -7,3 +7,4 @@ export * from "./messages.js";
 export * from "./stack.js";
 export * from "./git.js";
 export * from "./firewall.js";
+export * from "./updates.js";

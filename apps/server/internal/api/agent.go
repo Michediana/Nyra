@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -66,6 +67,12 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/firewall/docker":      {role: "admin", operation: "firewall.docker", fields: []string{"enabled"}, panel: true},
 	"POST /api/firewall/confirm":     {role: "admin", operation: "firewall.confirm"},
 	"POST /api/firewall/cancel":      {role: "admin", operation: "firewall.cancel"},
+
+	"GET /api/system/updates":             {role: "viewer", operation: "system.updates", result: true},
+	"GET /api/system/updates/job/{jobId}": {role: "viewer", operation: "system.updates.job", fields: []string{"jobId"}, result: true},
+	"POST /api/system/updates/check":      {role: "admin", operation: "system.updates.check", result: true},
+	"POST /api/system/updates/install":    {role: "admin", operation: "system.updates.install", result: true},
+	"POST /api/system/reboot":             {role: "admin", operation: "system.reboot"},
 
 	"GET /api/db/instances":              {role: "viewer", operation: "db.instances", result: true},
 	"POST /api/db/databases/create":      {role: "admin", operation: "db.database.create", fields: []string{"instanceId", "name", "username", "password"}},
@@ -190,9 +197,16 @@ func (s *server) forward(route agentRoute) http.HandlerFunc {
 
 // runOperation, se fallisce, ha già inviato la risposta di errore.
 func (s *server) runOperation(w http.ResponseWriter, r *http.Request, operation string, payload map[string]any) (json.RawMessage, bool) {
+	result, err := agentclient.Send(r.Context(), identity(r), operation, payload)
+	return s.agentResult(w, r, result, err)
+}
+
+func identity(r *http.Request) agentclient.Identity {
 	user := currentUser(r)
-	result, err := agentclient.Send(r.Context(),
-		agentclient.Identity{UserID: user.ID, Username: user.Username, Role: user.Role}, operation, payload)
+	return agentclient.Identity{UserID: user.ID, Username: user.Username, Role: user.Role}
+}
+
+func (s *server) agentResult(w http.ResponseWriter, r *http.Request, result json.RawMessage, err error) (json.RawMessage, bool) {
 	if err == nil {
 		return result, true
 	}
@@ -236,30 +250,39 @@ func (s *server) apps(w http.ResponseWriter, r *http.Request) {
 	reply(w, status)
 }
 
-// downloadBackup chiede il file all'agent un pezzo alla volta: può essere molto
-// più grande di un frame e della memoria.
+// downloadBackup e download chiedono il file all'agent un blocco alla volta: può
+// essere molto più grande di un frame e della memoria.
 func (s *server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
-	var sent int64
-	for first := true; ; first = false {
-		payload := map[string]any{"id": id, "offset": sent}
+	name := strings.NewReplacer("@", "-", "/", "_").Replace(id)
+	s.stream(w, r, "db.backup.read", map[string]any{"id": id}, name, "application/gzip")
+}
+
+func (s *server) download(w http.ResponseWriter, r *http.Request) {
+	s.stream(w, r, "fs.read", map[string]any{"path": r.URL.Query().Get("path")}, "", "application/octet-stream")
+}
+
+// stream prende il nome dall'agent se name è vuoto.
+func (s *server) stream(w http.ResponseWriter, r *http.Request, operation string, payload map[string]any, name, contentType string) {
+	var sent, size int64
+	for first := true; first || sent < size; first = false {
+		payload["offset"] = sent
 		var result json.RawMessage
 		if first {
 			var ok bool
-			if result, ok = s.runOperation(w, r, "db.backup.read", payload); !ok {
+			if result, ok = s.runOperation(w, r, operation, payload); !ok {
 				return
 			}
 		} else {
-			user := currentUser(r)
 			var err error
-			result, err = agentclient.Send(r.Context(),
-				agentclient.Identity{UserID: user.ID, Username: user.Username, Role: user.Role}, "db.backup.read", payload)
+			result, err = agentclient.Send(r.Context(), identity(r), operation, payload)
 			if err != nil {
 				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 				panic(http.ErrAbortHandler) // il browser deve vedere un download interrotto
 			}
 		}
 		var chunk struct {
+			Name      string `json:"name"`
 			SizeBytes int64  `json:"sizeBytes"`
 			Content   []byte `json:"contentBase64"`
 		}
@@ -271,18 +294,73 @@ func (s *server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 		if first {
-			attachment(w, strings.NewReplacer("@", "-", "/", "_").Replace(id), "application/gzip", chunk.SizeBytes)
+			// vale la dimensione iniziale: un log può crescere nel frattempo
+			size = chunk.SizeBytes
+			if name == "" {
+				name = chunk.Name
+			}
+			attachment(w, name, contentType, size)
 		}
-		if _, err := w.Write(chunk.Content); err != nil {
-			return // il browser ha annullato
-		}
-		sent += int64(len(chunk.Content))
-		if sent >= chunk.SizeBytes {
-			return
-		}
-		if len(chunk.Content) == 0 { // il file si è accorciato
+		content := chunk.Content[:min(int64(len(chunk.Content)), size-sent)]
+		if len(content) == 0 && sent < size { // il file si è accorciato
 			panic(http.ErrAbortHandler)
 		}
+		if _, err := w.Write(content); err != nil {
+			return // il browser ha annullato
+		}
+		sent += int64(len(content))
+	}
+}
+
+const (
+	uploadPath = "/api/files/upload"
+	// uploadBlockBytes: il blocco sta in memoria e deve entrare in un frame
+	uploadBlockBytes = 5 << 20
+)
+
+// uploadTarget legge dall'URL dove va il file; folder sono le sottocartelle, separate da "/".
+func uploadTarget(r *http.Request) map[string]any {
+	query := r.URL.Query()
+	payload := map[string]any{"path": query.Get("path"), "uploadId": query.Get("id")}
+	if folder := query.Get("folder"); folder != "" {
+		payload["folder"] = strings.Split(folder, "/")
+	}
+	return payload
+}
+
+// uploadBlock riceve un blocco di un file: il corpo è il contenuto, senza codifica.
+func (s *server) uploadBlock(w http.ResponseWriter, r *http.Request) {
+	query, payload := r.URL.Query(), uploadTarget(r)
+	if name := query.Get("name"); name != "" {
+		payload["name"] = name
+	}
+	for field, parameter := range map[string]string{"offset": "offset", "sizeBytes": "size"} {
+		value, err := strconv.ParseInt(query.Get(parameter), 10, 64)
+		if err != nil {
+			fail(w, http.StatusBadRequest, parameter+" deve essere un numero")
+			return
+		}
+		payload[field] = value
+	}
+	// con la dimensione nota si evita di riallocare il buffer man mano che cresce
+	body := bytes.NewBuffer(make([]byte, 0, min(max(r.ContentLength, 0), uploadBlockBytes)+bytes.MinRead))
+	if _, err := body.ReadFrom(http.MaxBytesReader(w, r.Body, uploadBlockBytes)); err != nil {
+		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+			fail(w, http.StatusRequestEntityTooLarge, "blocco troppo grande")
+		} else {
+			fail(w, http.StatusRequestTimeout, "blocco interrotto")
+		}
+		return
+	}
+	result, err := agentclient.SendContent(r.Context(), identity(r), "fs.upload", payload, body.Bytes())
+	if _, ok := s.agentResult(w, r, result, err); ok {
+		reply(w, map[string]bool{"ok": true})
+	}
+}
+
+func (s *server) uploadCancel(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.runOperation(w, r, "fs.upload.cancel", uploadTarget(r)); ok {
+		reply(w, map[string]bool{"ok": true})
 	}
 }
 
@@ -292,21 +370,4 @@ func attachment(w http.ResponseWriter, name, contentType string, size int64) {
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition",
 		"attachment; filename*=UTF-8''"+strings.ReplaceAll(url.QueryEscape(name), "+", "%20"))
-}
-
-func (s *server) download(w http.ResponseWriter, r *http.Request) {
-	result, ok := s.runOperation(w, r, "fs.read", map[string]any{"path": r.URL.Query().Get("path")})
-	if !ok {
-		return
-	}
-	var file struct {
-		Name    string `json:"name"`
-		Content []byte `json:"contentBase64"`
-	}
-	if err := json.Unmarshal(result, &file); err != nil {
-		internalError(w, r, err)
-		return
-	}
-	attachment(w, file.Name, "application/octet-stream", int64(len(file.Content)))
-	w.Write(file.Content)
 }

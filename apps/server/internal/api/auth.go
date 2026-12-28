@@ -24,13 +24,16 @@ type userReply struct {
 	Role     string `json:"role"`
 }
 
+// instance cambia a ogni avvio: così la webapp si accorge anche di un riavvio rapidissimo.
+var instance = rand.Text()
+
 func (s *server) setupStatus(w http.ResponseWriter, r *http.Request) {
 	exists, err := s.store.HasUsers(r.Context())
 	if err != nil {
 		internalError(w, r, err)
 		return
 	}
-	reply(w, map[string]bool{"needsSetup": !exists})
+	reply(w, map[string]any{"needsSetup": !exists, "instance": instance})
 }
 
 func (s *server) setup(w http.ResponseWriter, r *http.Request) {

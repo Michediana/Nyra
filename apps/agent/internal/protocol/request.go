@@ -30,7 +30,11 @@ type Request struct {
 	ID        string
 	Identity  Identity
 	Operation Operation
+	Content   []byte // solo se HasContent
 }
+
+// HasContent: il frame dopo la richiesta è un contenuto binario, non un'altra richiesta.
+func (r *Request) HasContent() bool { return r != nil && r.Operation.Type == "fs.upload" }
 
 type Response struct {
 	ID     string `json:"id"`
@@ -83,7 +87,8 @@ func NewValidator() (*Validator, error) {
 }
 
 // Parse valida un frame. Restituisce ErrInvalidJSON se non è JSON, un altro
-// errore se è JSON ma non è una richiesta ammessa.
+// errore se è JSON ma non è una richiesta ammessa: in quel caso la richiesta ha
+// solo il tipo, che serve a sapere se segue un contenuto.
 func (v *Validator) Parse(payload []byte) (*Request, error) {
 	raw, err := jsonschema.UnmarshalJSON(bytes.NewReader(payload))
 	if err != nil {
@@ -97,22 +102,23 @@ func (v *Validator) Parse(payload []byte) (*Request, error) {
 	if !ok {
 		return nil, errors.New("id must be a string")
 	}
-	if err := v.identity.Validate(message["identity"]); err != nil {
-		return nil, fmt.Errorf("identity: %w", err)
-	}
 	operation, _ := message["operation"].(map[string]any)
 	opType, _ := operation["type"].(string)
+	rejected := &Request{Operation: Operation{Type: opType}}
+	if err := v.identity.Validate(message["identity"]); err != nil {
+		return rejected, fmt.Errorf("identity: %w", err)
+	}
 	schema, known := v.operations[opType]
 	if !known {
 		return nil, errors.New("unknown operation type")
 	}
 	if err := schema.Validate(operation); err != nil {
 		hideValues(err)
-		return nil, fmt.Errorf("operation: %w", err)
+		return rejected, fmt.Errorf("operation: %w", err)
 	}
 	parsed := Operation{Type: opType, Payload: operation["payload"].(map[string]any)}
 	if err := refine(parsed); err != nil {
-		return nil, fmt.Errorf("operation: %w", err)
+		return rejected, fmt.Errorf("operation: %w", err)
 	}
 
 	identity := message["identity"].(map[string]any)

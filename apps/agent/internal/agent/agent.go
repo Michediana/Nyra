@@ -24,6 +24,7 @@ import (
 	"nyra/agent/internal/sites"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
+	"nyra/agent/internal/updates"
 )
 
 // roles è in ordine crescente di permessi.
@@ -42,14 +43,16 @@ var handlers = map[string]handler{
 	}},
 
 	// quali cartelle può usare ogni ruolo lo decide il package files
-	"fs.list":   {"viewer", files.List},
-	"fs.read":   {"viewer", files.Read},
-	"fs.mkdir":  {"operator", files.Mkdir},
-	"fs.rename": {"operator", files.Rename},
-	"fs.delete": {"operator", files.Delete},
-	"fs.write":  {"operator", files.Write},
-	"fs.copy":   {"operator", files.Copy},
-	"fs.move":   {"operator", files.Move},
+	"fs.list":          {"viewer", files.List},
+	"fs.read":          {"viewer", files.Read},
+	"fs.mkdir":         {"operator", files.Mkdir},
+	"fs.rename":        {"operator", files.Rename},
+	"fs.delete":        {"operator", files.Delete},
+	"fs.write":         {"operator", files.Write},
+	"fs.upload":        {"operator", files.Upload},
+	"fs.upload.cancel": {"operator", files.CancelUpload},
+	"fs.copy":          {"operator", files.Copy},
+	"fs.move":          {"operator", files.Move},
 
 	"site.list":        {"viewer", sites.List},
 	"site.job":         {"viewer", sites.Job},
@@ -143,6 +146,12 @@ var handlers = map[string]handler{
 	"firewall.install":     {"admin", firewall.Install},
 	"firewall.protect":     {"admin", firewall.Protect}, // la manda il server quando parte
 
+	"system.updates":         {"viewer", updates.Status},
+	"system.updates.job":     {"viewer", updates.Job},
+	"system.updates.check":   {"admin", updates.Check},
+	"system.updates.install": {"admin", updates.Install},
+	"system.reboot":          {"admin", updates.Reboot},
+
 	"stack.list":         {"viewer", stack.List},
 	"stack.versions":     {"viewer", stack.Versions},
 	"stack.job":          {"viewer", stack.Job},
@@ -223,6 +232,15 @@ func (a *Agent) serveConn(conn net.Conn) {
 		if errors.Is(err, protocol.ErrInvalidJSON) {
 			log.Printf("closing connection: %v", err)
 			return
+		}
+		// anche se la richiesta è rifiutata: altrimenti chi scrive resta bloccato
+		if request.HasContent() {
+			content, err := protocol.ReadFrame(reader)
+			if err != nil {
+				log.Printf("closing connection: %v", err)
+				return
+			}
+			request.Content = content
 		}
 		if err != nil {
 			respond(protocol.Response{ID: "unknown", Error: fmt.Sprintf("invalid request: %v", err)})

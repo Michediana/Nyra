@@ -32,6 +32,13 @@ func refine(op Operation) error {
 			return errors.New(field + ": invalid filesystem path")
 		}
 	}
+	if folder, ok := op.Payload["folder"].([]any); ok {
+		for _, segment := range folder {
+			if !validFsName(segment) {
+				return errors.New("folder: invalid entry name")
+			}
+		}
+	}
 	for _, field := range nameFields {
 		if value, present := op.Payload[field]; present && !validFsName(value) {
 			return errors.New(field + ": invalid entry name")

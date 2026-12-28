@@ -21,6 +21,9 @@ import { useIsDark } from "~/lib/theme";
 import type { clientAction as contentAction } from "~/routes/files.content";
 import type { clientLoader as filesLoader } from "~/routes/files";
 
+// Deve combaciare con MAX_FS_FILE_BYTES di @nyra/protocol: di più non si potrebbe salvare.
+const MAX_EDIT_BYTES = 5 * 1024 * 1024;
+
 export type WorkbenchFile = { path: string; name: string };
 
 const IMAGE_EXTENSIONS = new Set([
@@ -207,6 +210,12 @@ function TextEditorPane({
         setStatus("error");
         return;
       }
+      if (Number(response.headers.get("content-length")) > MAX_EDIT_BYTES) {
+        void response.body?.cancel();
+        setLoadError("Il file è troppo grande per l'editor (massimo 5 MB). Puoi scaricarlo dall'elenco.");
+        setStatus("error");
+        return;
+      }
       const text = await response.text();
       if (cancelled) return;
       latestText.current = text;
@@ -310,7 +319,7 @@ function ImagePane({ file }: { file: WorkbenchFile }) {
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
         {failed ? (
           <p className="text-sm text-destructive">
-            Impossibile caricare l'immagine (troppo grande o non leggibile).
+            Impossibile caricare l'immagine (formato non supportato o file non leggibile).
           </p>
         ) : (
           <img

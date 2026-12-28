@@ -220,6 +220,12 @@ func fakeAgent(t *testing.T, handle func(agentRequest) map[string]any) {
 				io.ReadFull(conn, raw)
 				var request agentRequest
 				json.Unmarshal(raw, &request)
+				if request.Operation.Type == "fs.upload" {
+					binary.Read(conn, binary.BigEndian, &length)
+					content := make([]byte, length)
+					io.ReadFull(conn, content)
+					request.Operation.Payload["content"] = string(content)
+				}
 				response := handle(request)
 				if response["id"] == nil {
 					response["id"] = request.ID
@@ -238,8 +244,10 @@ func TestAgentRoutes(t *testing.T) {
 		last = r
 		switch r.Operation.Type {
 		case "fs.read":
-			return map[string]any{"ok": true, "result": map[string]any{
-				"name": "è +.txt", "contentBase64": base64.StdEncoding.EncodeToString([]byte("ciao"))}}
+			// il file cresce durante il download
+			offset := int(r.Operation.Payload["offset"].(float64))
+			return map[string]any{"ok": true, "result": map[string]any{"name": "è +.txt", "sizeBytes": 4 + offset,
+				"contentBase64": base64.StdEncoding.EncodeToString([]byte("ciao!!!!")[offset : offset+3])}}
 		case "db.backup.read":
 			if r.Operation.Payload["id"] == "x" {
 				return map[string]any{"ok": false, "error": "backup non trovato"}
@@ -317,6 +325,23 @@ func TestAgentRoutes(t *testing.T) {
 	if status != 200 || body["raw"] != "ciao" ||
 		response.Header.Get("Content-Disposition") != "attachment; filename*=UTF-8''%C3%A8%20%2B.txt" {
 		t.Errorf("download: %d %v %v", status, body, response.Header)
+	}
+	// il corpo di un blocco arriva così com'è, e i blocchi non hanno un limite al minuto
+	block := "/api/files/upload?path=/a&folder=b/c&name=x%2B.zip&id=abc&offset=5242880&size=9000000000"
+	for range 700 {
+		c.expect(200, "PUT", block, "\x00\xffz")
+	}
+	if p := last.Operation.Payload; last.Operation.Type != "fs.upload" || p["path"] != "/a" || p["name"] != "x+.zip" ||
+		fmt.Sprint(p["folder"]) != "[b c]" || p["uploadId"] != "abc" || p["offset"] != 5242880.0 || p["sizeBytes"] != 9e9 ||
+		p["content"] != "\x00\xffz" {
+		t.Errorf("blocco: %+v", last)
+	}
+	c.expect(200, "PUT", block, strings.Repeat("x", 5<<20))
+	c.expect(413, "PUT", block, strings.Repeat("x", 5<<20+1))
+	c.expect(400, "PUT", "/api/files/upload?path=/a&name=x&id=abc&size=1", "x")
+	c.expect(200, "DELETE", "/api/files/upload?path=/a&id=abc", "")
+	if p := last.Operation.Payload; last.Operation.Type != "fs.upload.cancel" || len(p) != 2 {
+		t.Errorf("annullamento: %+v", last)
 	}
 	c.expect(200, "POST", "/api/db/users/create", `{"instanceId":"mysql@8.4","username":"a","password":"segretissima","databases":["x"],"host":"%"}`)
 	if p := last.Operation.Payload; p["password"] != "segretissima" || len(p) != 4 {

@@ -16,7 +16,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
   }
   const bytes = new Blob([content]);
   if (bytes.size > MAX_UPLOAD_BYTES) {
-    return { error: `il file supera il limite di ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB` };
+    return { error: `l'editor salva file fino a ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB` };
   }
 
   const dir = separator === 0 ? "/" : path.slice(0, separator);
