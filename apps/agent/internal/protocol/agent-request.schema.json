@@ -450,6 +450,100 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "stack.status"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb",
+                    "mysql",
+                    "mongodb",
+                    "redis",
+                    "node"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                }
+              },
+              "required": [
+                "app",
+                "series"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.logs"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "mariadb",
+                    "mysql",
+                    "mongodb",
+                    "redis",
+                    "node"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "error",
+                    "service"
+                  ]
+                },
+                "tail": {
+                  "default": 200,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5000
+                }
+              },
+              "required": [
+                "app",
+                "series",
+                "source"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "stack.config.read"
             },
             "payload": {
@@ -3180,35 +3274,327 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "firewall.status"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "panelPorts": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                }
+              },
+              "required": [
+                "panelPorts"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.enable"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "panelPorts": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                }
+              },
+              "required": [
+                "panelPorts"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.disable"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "panelPorts": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                }
+              },
+              "required": [
+                "panelPorts"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "firewall.rule.add"
             },
             "payload": {
               "type": "object",
               "properties": {
-                "port": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 65535
-                },
-                "protocol": {
-                  "type": "string",
-                  "enum": [
-                    "tcp",
-                    "udp"
-                  ]
+                "panelPorts": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
                 },
                 "action": {
                   "type": "string",
                   "enum": [
                     "allow",
-                    "deny"
+                    "deny",
+                    "reject",
+                    "limit"
                   ]
+                },
+                "protocol": {
+                  "type": "string",
+                  "enum": [
+                    "tcp",
+                    "udp",
+                    "any"
+                  ]
+                },
+                "ports": {
+                  "type": "string",
+                  "pattern": "^\\d{1,5}(:\\d{1,5})?$"
+                },
+                "source": {
+                  "type": "string",
+                  "pattern": "^[0-9A-Fa-f.:]{2,45}(\\/\\d{1,3})?$"
+                },
+                "comment": {
+                  "type": "string",
+                  "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} .,:()_/@+-]{0,59}$"
                 }
               },
               "required": [
-                "port",
-                "protocol",
-                "action"
+                "panelPorts",
+                "action",
+                "protocol"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.rule.remove"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "panelPorts": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{16}$"
+                }
+              },
+              "required": [
+                "panelPorts",
+                "id"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.docker"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "panelPorts": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "panelPorts",
+                "enabled"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.confirm"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.cancel"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.protect"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "panelPorts": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                }
+              },
+              "required": [
+                "panelPorts"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.install"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firewall.job"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "jobId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "jobId"
               ]
             }
           },

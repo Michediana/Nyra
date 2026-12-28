@@ -56,13 +56,10 @@ func (linux) instances() ([]Instance, error) {
 			if instance == nil { // rimossa nel frattempo
 				continue
 			}
-			if instance.Installed && app.unit != nil {
-				state := serviceState(pathsOf(*instance).service())
-				instance.ServiceState = &state
-			}
 			out = append(out, *instance)
 		}
 	}
+	withHealth(out)
 	slices.SortFunc(out, func(a, b Instance) int {
 		if a.App != b.App {
 			return strings.Compare(a.App, b.App)

@@ -11,6 +11,7 @@ import {
   ServerIcon,
 } from "lucide-react";
 import { ProcessesDialog } from "~/components/processes-dialog";
+import { ServicesSection } from "~/components/services-section";
 import { Badge } from "~/components/ui/badge";
 import {
   Card,
@@ -20,7 +21,8 @@ import {
   CardTitle,
 } from "~/components/ui/card";
 import { apiFetch } from "~/lib/api";
-import { formatBytes, formatPercent } from "~/lib/format";
+import { formatBytes, formatPercent, formatUptime } from "~/lib/format";
+import { CARD_BUTTON, CLICKABLE_CARD } from "~/lib/clickable-card";
 import { stackNotices, supportNotice, useDashboardContext } from "~/lib/stack";
 import { cn } from "~/lib/utils";
 import type { Route } from "./+types/home";
@@ -55,15 +57,6 @@ export async function clientLoader() {
     // server irraggiungibile: la dashboard mostra i dati come non disponibili
   }
   return { serverOnline, metrics };
-}
-
-function formatUptime(seconds: number): string {
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (days > 0) return `${days}g ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
 }
 
 /**
@@ -111,14 +104,10 @@ function formatLoad(load: number): string {
   return load.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** Card interamente cliccabile: il bottone nel titolo si estende su tutta l'area. */
-const CLICKABLE_CARD =
-  "relative transition-colors hover:bg-muted/50 has-focus-visible:ring-2 has-focus-visible:ring-ring";
-const CARD_BUTTON = "cursor-pointer outline-none after:absolute after:inset-0";
-
 export default function Home({ loaderData }: Route.ComponentProps) {
   const { serverOnline, metrics } = loaderData;
-  const notices = stackNotices(useDashboardContext().stack);
+  const { stack, stackError } = useDashboardContext();
+  const notices = stackNotices(stack);
   const revalidator = useRevalidator();
   const [processSort, setProcessSort] = useState<"cpuPercent" | "memoryBytes" | null>(null);
 
@@ -288,8 +277,9 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </Card>
         )}
       </section>
+      <ServicesSection />
       <section className="flex flex-col gap-4">
-        <h2 className="font-heading text-sm font-medium">Servizi</h2>
+        <h2 className="font-heading text-sm font-medium">Componenti di Nyra</h2>
         <div className="grid auto-rows-min gap-4 md:grid-cols-3">
           <Card>
             <CardHeader>
@@ -320,11 +310,13 @@ export default function Home({ loaderData }: Route.ComponentProps) {
               <CardTitle className="flex items-center gap-2">
                 <HardDriveIcon className="size-4" />
                 System agent
-                <Badge variant="outline" className="ml-auto">
-                  socket locale
-                </Badge>
+                {stack || stackError ? (
+                  <Badge variant={stackError ? "destructive" : "secondary"} className="ml-auto">
+                    {stackError ? "non risponde" : "online"}
+                  </Badge>
+                ) : null}
               </CardTitle>
-              <CardDescription>Operazioni privilegiate via @nyra/protocol</CardDescription>
+              <CardDescription>Operazioni di sistema, su un socket locale</CardDescription>
             </CardHeader>
           </Card>
         </div>

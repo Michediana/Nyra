@@ -2,17 +2,14 @@ package sites
 
 import (
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/stack"
+	"nyra/agent/internal/system"
 )
-
-const maxLogBytes = 1 << 20
 
 // Logs restituisce le ultime righe dei log web del sito.
 func Logs(request *protocol.Request) (any, error) {
@@ -40,33 +37,17 @@ func Logs(request *protocol.Request) (any, error) {
 	if value := payload.OptionalInt("tail"); value != nil {
 		lines = *value
 	}
-	logs, err := lastLines(path, lines)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	file, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]any{"logs": ""}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	logs, err := system.LastLines(file, lines)
+	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"logs": logs}, nil
-}
-
-// lastLines legge solo la fine del file: un log può essere enorme.
-func lastLines(path string, lines int) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return "", err
-	}
-	start := max(0, info.Size()-maxLogBytes)
-	content, err := io.ReadAll(io.NewSectionReader(file, start, maxLogBytes))
-	if err != nil {
-		return "", err
-	}
-	text := strings.ToValidUTF8(string(content), "�")
-	if start > 0 { // la prima riga è a metà
-		_, text, _ = strings.Cut(text, "\n")
-	}
-	all := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	return strings.Join(all[max(0, len(all)-lines):], "\n"), nil
 }

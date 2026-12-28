@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -31,9 +32,15 @@ func main() {
 	}
 	defer db.Close()
 
+	host, port := cmp.Or(os.Getenv("NYRA_HOST"), "0.0.0.0"), cmp.Or(os.Getenv("PORT"), "4000")
+	panelPorts, err := api.PanelPorts(host, port)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	server := &http.Server{
-		Addr:              cmp.Or(os.Getenv("NYRA_HOST"), "0.0.0.0") + ":" + cmp.Or(os.Getenv("PORT"), "4000"),
-		Handler:           api.New(db, cmp.Or(os.Getenv("NYRA_WEB_DIR"), "../web/build/client")),
+		Addr:              net.JoinHostPort(host, port),
+		Handler:           api.New(db, cmp.Or(os.Getenv("NYRA_WEB_DIR"), "../web/build/client"), panelPorts),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    32 << 10,
@@ -50,6 +57,7 @@ func main() {
 		server.Shutdown(grace)
 	}()
 
+	go api.ProtectPanel(ctx, panelPorts)
 	log.Printf("in ascolto su http://%s", server.Addr)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)

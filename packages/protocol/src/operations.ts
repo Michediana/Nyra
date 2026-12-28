@@ -31,7 +31,16 @@ import {
   DbPassword,
 } from "./db.js";
 import { GitCommitId, GitId, GitRefsRequest, GitSaveRequest, GitWebhookRequest } from "./git.js";
-import { ConfigContent, StackAppId, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
+import {
+  FirewallAction,
+  FirewallComment,
+  FirewallPorts,
+  FirewallProtocol,
+  FirewallRuleId,
+  FirewallSource,
+  PanelPorts,
+} from "./firewall.js";
+import { ConfigContent, StackAppId, StackLogSource, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
 
 /** Dimensione massima (byte, decodificati) di un file trasferibile in un
  * singolo frame fs.read / fs.write: il framing ha un massimo di 8 MiB e
@@ -167,13 +176,70 @@ const UserCreateOperation = z.object({
   }),
 });
 
+const FirewallStatusOperation = z.object({
+  type: z.literal("firewall.status"),
+  payload: z.object({ panelPorts: PanelPorts }),
+});
+
+/** Apre SSH, 80 e 443 e blocca il resto. Come ogni modifica che può togliere un
+ * accesso va confermata (firewall.confirm), altrimenti dopo un minuto si torna indietro. */
+const FirewallEnableOperation = z.object({
+  type: z.literal("firewall.enable"),
+  payload: z.object({ panelPorts: PanelPorts }),
+});
+
+const FirewallDisableOperation = z.object({
+  type: z.literal("firewall.disable"),
+  payload: z.object({ panelPorts: PanelPorts }),
+});
+
 const FirewallRuleAddOperation = z.object({
   type: z.literal("firewall.rule.add"),
   payload: z.object({
-    port: z.number().int().min(1).max(65535),
-    protocol: z.enum(["tcp", "udp"]),
-    action: z.enum(["allow", "deny"]),
+    panelPorts: PanelPorts,
+    action: FirewallAction,
+    protocol: FirewallProtocol,
+    ports: FirewallPorts.optional(),
+    source: FirewallSource.optional(),
+    comment: FirewallComment.optional(),
   }),
+});
+
+const FirewallRuleRemoveOperation = z.object({
+  type: z.literal("firewall.rule.remove"),
+  payload: z.object({ panelPorts: PanelPorts, id: FirewallRuleId }),
+});
+
+/** Applica le regole anche alle porte pubblicate dai container Docker. */
+const FirewallDockerOperation = z.object({
+  type: z.literal("firewall.docker"),
+  payload: z.object({ panelPorts: PanelPorts, enabled: z.boolean() }),
+});
+
+const FirewallConfirmOperation = z.object({
+  type: z.literal("firewall.confirm"),
+  payload: z.object({}),
+});
+
+const FirewallCancelOperation = z.object({
+  type: z.literal("firewall.cancel"),
+  payload: z.object({}),
+});
+
+/** La manda il server quando parte, per tenere aperta la propria porta. */
+const FirewallProtectOperation = z.object({
+  type: z.literal("firewall.protect"),
+  payload: z.object({ panelPorts: PanelPorts }),
+});
+
+const FirewallInstallOperation = z.object({
+  type: z.literal("firewall.install"),
+  payload: z.object({}),
+});
+
+const FirewallJobOperation = z.object({
+  type: z.literal("firewall.job"),
+  payload: z.object({ jobId: PkgJobId }),
 });
 
 const PkgStatusOperation = z.object({
@@ -254,6 +320,21 @@ const StackRemoveOperation = z.object({
 const StackServiceOperation = z.object({
   type: z.literal("stack.service"),
   payload: z.object({ app: StackAppId, series: StackSeries, action: StackServiceAction }),
+});
+
+const StackStatusOperation = z.object({
+  type: z.literal("stack.status"),
+  payload: z.object({ app: StackAppId, series: StackSeries }),
+});
+
+const StackLogsOperation = z.object({
+  type: z.literal("stack.logs"),
+  payload: z.object({
+    app: StackAppId,
+    series: StackSeries,
+    source: StackLogSource,
+    tail: z.number().int().min(1).max(5000).default(200),
+  }),
 });
 
 /** I file di configurazione dell'app, con il loro contenuto. */
@@ -764,6 +845,8 @@ export const Operation = z.discriminatedUnion("type", [
   StackRemoveOperation,
   StackServiceOperation,
   StackJobOperation,
+  StackStatusOperation,
+  StackLogsOperation,
   StackConfigReadOperation,
   StackConfigWriteOperation,
   StackCheckOperation,
@@ -835,7 +918,17 @@ export const Operation = z.discriminatedUnion("type", [
   SiteSslIssueOperation,
   SiteJobOperation,
   UserCreateOperation,
+  FirewallStatusOperation,
+  FirewallEnableOperation,
+  FirewallDisableOperation,
   FirewallRuleAddOperation,
+  FirewallRuleRemoveOperation,
+  FirewallDockerOperation,
+  FirewallConfirmOperation,
+  FirewallCancelOperation,
+  FirewallProtectOperation,
+  FirewallInstallOperation,
+  FirewallJobOperation,
   FsListOperation,
   FsMkdirOperation,
   FsRenameOperation,
@@ -889,7 +982,17 @@ export type SiteSshKeyRemoveOperation = z.infer<typeof SiteSshKeyRemoveOperation
 export type SiteSslIssueOperation = z.infer<typeof SiteSslIssueOperation>;
 export type SiteJobOperation = z.infer<typeof SiteJobOperation>;
 export type UserCreateOperation = z.infer<typeof UserCreateOperation>;
+export type FirewallStatusOperation = z.infer<typeof FirewallStatusOperation>;
+export type FirewallEnableOperation = z.infer<typeof FirewallEnableOperation>;
+export type FirewallDisableOperation = z.infer<typeof FirewallDisableOperation>;
 export type FirewallRuleAddOperation = z.infer<typeof FirewallRuleAddOperation>;
+export type FirewallRuleRemoveOperation = z.infer<typeof FirewallRuleRemoveOperation>;
+export type FirewallDockerOperation = z.infer<typeof FirewallDockerOperation>;
+export type FirewallConfirmOperation = z.infer<typeof FirewallConfirmOperation>;
+export type FirewallCancelOperation = z.infer<typeof FirewallCancelOperation>;
+export type FirewallProtectOperation = z.infer<typeof FirewallProtectOperation>;
+export type FirewallInstallOperation = z.infer<typeof FirewallInstallOperation>;
+export type FirewallJobOperation = z.infer<typeof FirewallJobOperation>;
 export type FsListOperation = z.infer<typeof FsListOperation>;
 export type FsMkdirOperation = z.infer<typeof FsMkdirOperation>;
 export type FsRenameOperation = z.infer<typeof FsRenameOperation>;

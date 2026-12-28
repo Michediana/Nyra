@@ -45,6 +45,7 @@ import { Label } from "~/components/ui/label";
 import { apiFetch } from "~/lib/api";
 import {
   formatDate,
+  reachability,
   supportNotice,
   type StackApp,
   type StackInstance,
@@ -113,15 +114,6 @@ function StateBadge({ instance }: { instance: StackInstance }) {
     default:
       return null;
   }
-}
-
-/** Chi può raggiungere l'app. PHP non usa porte: risponde su un socket. Node.js
- * non è un servizio: serve sapere dove sono i suoi programmi. */
-function reachability(instance: StackInstance): string | null {
-  if (instance.app === "nginx") return "Porte 80 e 443, riceve tutti i siti";
-  if (instance.app === "node") return `Programmi in /nyra/server/node/${instance.series}/current/bin`;
-  if (instance.port === 0) return null;
-  return `Porta ${instance.port}, solo da questo server`;
 }
 
 /** Un'app installata sotto /nyra: più serie possono convivere, tranne per i

@@ -77,7 +77,7 @@ const navMain = [
     url: "#",
     icon: <ShieldIcon />,
     items: [
-      { title: "Firewall", url: "#" },
+      { title: "Firewall", url: "/firewall" },
       { title: "Certificati SSL", url: "#" },
     ],
   },

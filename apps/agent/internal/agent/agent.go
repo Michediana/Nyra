@@ -18,6 +18,7 @@ import (
 	"nyra/agent/internal/databases"
 	"nyra/agent/internal/docker"
 	"nyra/agent/internal/files"
+	"nyra/agent/internal/firewall"
 	"nyra/agent/internal/packages"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/sites"
@@ -130,11 +131,25 @@ var handlers = map[string]handler{
 	"db.backup.remote.key":    {"admin", backups.OffsiteKey},
 	"db.backup.remote.sync":   {"operator", backups.SyncOffsite},
 
+	"firewall.status":      {"viewer", firewall.Status},
+	"firewall.job":         {"viewer", firewall.Job},
+	"firewall.enable":      {"admin", firewall.Enable},
+	"firewall.disable":     {"admin", firewall.Disable},
+	"firewall.rule.add":    {"admin", firewall.AddRule},
+	"firewall.rule.remove": {"admin", firewall.RemoveRule},
+	"firewall.docker":      {"admin", firewall.ProtectDocker},
+	"firewall.confirm":     {"admin", firewall.Confirm},
+	"firewall.cancel":      {"admin", firewall.Cancel},
+	"firewall.install":     {"admin", firewall.Install},
+	"firewall.protect":     {"admin", firewall.Protect}, // la manda il server quando parte
+
 	"stack.list":         {"viewer", stack.List},
 	"stack.versions":     {"viewer", stack.Versions},
 	"stack.job":          {"viewer", stack.Job},
 	"stack.check":        {"operator", stack.Check},
 	"stack.service":      {"operator", stack.Service},
+	"stack.status":       {"viewer", stack.Status},
+	"stack.logs":         {"operator", stack.Logs},    // possono contenere pezzi di query
 	"stack.config.read":  {"admin", stack.ReadConfig}, // redis.conf contiene la password
 	"stack.config.write": {"admin", stack.WriteConfig},
 	"stack.install":      {"admin", stack.Install},

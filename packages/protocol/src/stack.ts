@@ -59,6 +59,11 @@ export const StackInstance = z.object({
   installed: z.boolean(),
   /** null quando l'app non è installata o non è un servizio (Node.js). */
   serviceState: ServiceState.nullable(),
+  /** Cosa non va nel servizio, già spiegato; null se va tutto bene. */
+  problem: z.string().nullable(),
+  /** Da quando il servizio è attivo e quanta memoria usa, null se non si sa. */
+  startedAt: z.string().nullable(),
+  memoryBytes: z.number().int().nullable(),
   /** Versione a cui si può aggiornare, null se non risulta. */
   update: StackVersionId.nullable(),
   /** Supporto della serie e sua fine (YYYY-MM-DD), null se ignoti. */
@@ -79,6 +84,29 @@ export const StackListResult = z.object({
   checkFailed: z.array(z.string()),
 });
 export type StackListResult = z.infer<typeof StackListResult>;
+
+/** Ciò che serve solo guardando un singolo servizio. */
+export const StackStatusResult = z.object({
+  /** "nyra-nginx.service" */
+  service: z.string(),
+  /** Riparte da solo quando si riavvia il server. */
+  autostart: z.boolean(),
+  /** Riavvii automatici dopo un'interruzione, null se non si sa. */
+  restarts: z.number().int().nullable(),
+  tasks: z.number().int().nullable(),
+  /** Le cartelle dell'app. */
+  program: z.string(),
+  config: z.string(),
+  data: z.string(),
+  logs: z.string(),
+  /** Domini dei siti che dipendono dal servizio. */
+  sites: z.array(z.string()),
+});
+export type StackStatusResult = z.infer<typeof StackStatusResult>;
+
+/** error: il log degli errori dell'app. service: avvii e arresti, dal journal. */
+export const StackLogSource = z.enum(["error", "service"]);
+export type StackLogSource = z.infer<typeof StackLogSource>;
 
 /** Testo di un file di configurazione. */
 export const ConfigContent = z.string().max(1_000_000);

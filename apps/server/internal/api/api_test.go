@@ -34,7 +34,7 @@ func start(t *testing.T) (*client, *store.Store) {
 	os.WriteFile(filepath.Join(web, "index.html"), []byte("<html>spa</html>"), 0o644)
 	os.WriteFile(filepath.Join(web, "assets", "a.js"), []byte("js"), 0o644)
 	os.WriteFile(filepath.Join(filepath.Dir(web), "segreto"), []byte("no"), 0o644)
-	server := httptest.NewServer(New(st, web))
+	server := httptest.NewServer(New(st, web, []int{4000}))
 	t.Cleanup(func() { server.Close(); st.Close() })
 	return newClient(t, server.URL), st
 }

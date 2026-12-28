@@ -47,7 +47,7 @@ Responsabilità:
 | Variabile | Predefinito | |
 |---|---|---|
 | `PORT` | `4000` | |
-| `NYRA_HOST` | `0.0.0.0` | `127.0.0.1` dietro un reverse proxy |
+| `NYRA_HOST` | `0.0.0.0` | `127.0.0.1` dietro un reverse proxy; decide anche quali porte il firewall tiene sempre aperte |
 | `NYRA_DB_PATH` | `./data/nyra.db` | |
 | `NYRA_WEB_DIR` | `../web/build/client` | cartella della webapp compilata |
 | `NYRA_AGENT_SOCKET_PATH` | come l'agent | |

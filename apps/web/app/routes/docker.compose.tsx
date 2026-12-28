@@ -59,6 +59,7 @@ import {
 import { Textarea } from "~/components/ui/textarea";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import { apiFetch } from "~/lib/api";
+import { exposedPorts } from "~/lib/compose-ports";
 import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/docker.compose";
 
@@ -71,7 +72,7 @@ const COMPOSE_TEMPLATE = `services:
   app:
     image: nginx:alpine
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     restart: unless-stopped
 `;
 
@@ -170,6 +171,7 @@ export default function DockerCompose({ loaderData }: Route.ComponentProps) {
   const seenJobIdRef = useRef<string | null>(null);
 
   const isNewProject = editorProject === "";
+  const exposed = editorProject !== null && !editorLoading ? exposedPorts(editorContent) : [];
 
   const openEditor = async (name: string | "") => {
     setEditorProject(name);
@@ -402,6 +404,20 @@ export default function DockerCompose({ loaderData }: Route.ComponentProps) {
               spellCheck={false}
               className="max-h-96 min-h-64 font-mono text-xs"
             />
+            {exposed.length > 0 ? (
+              <div role="status" className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm">
+                <p className="font-medium text-amber-700 dark:text-amber-400">
+                  {exposed.length === 1
+                    ? `La porta ${exposed[0]} è pubblicata su tutti gli indirizzi del server`
+                    : `Le porte ${exposed.join(", ")} sono pubblicate su tutti gli indirizzi del server`}
+                </p>
+                <p className="text-muted-foreground">
+                  Se serve solo a un sito su questo server, scrivi{" "}
+                  <code>127.0.0.1:{exposed[0]}:…</code> e usa un reverse proxy. Se deve essere
+                  raggiungibile da fuori, controlla la pagina Firewall.
+                </p>
+              </div>
+            ) : null}
             {writeFetcher.data?.error ? (
               <p className="text-sm text-destructive">{writeFetcher.data.error}</p>
             ) : null}

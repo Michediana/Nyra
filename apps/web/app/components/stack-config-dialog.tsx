@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CodeEditor } from "~/components/code-editor";
 import { Button } from "~/components/ui/button";
 import {
@@ -37,14 +37,26 @@ async function jobLog(jobId: string): Promise<string> {
   }
 }
 
-export function StackConfigDialog({
-  app,
+export type ConfigEditorState = { dirty: boolean; busy: boolean };
+
+export const configDescription = (app: StackApp, instance: StackInstance) =>
+  app.category === "database"
+    ? `Salvando, ${instance.name} viene riavviato: per qualche secondo i siti non lo raggiungono. Se non riparte torna la configurazione di prima.`
+    : "La modifica viene verificata prima di attivarla, senza interrompere i siti: se non è valida torna la configurazione di prima.";
+
+/** L'editor dei file di un'app: riempie una colonna flex di altezza definita. */
+export function StackConfigEditor({
   instance,
-  onClose,
+  onStateChange,
+  onSaved,
+  actions,
 }: {
-  app: StackApp;
   instance: StackInstance;
-  onClose: () => void;
+  /** per chiedere conferma prima di chiudere; va passata una funzione stabile */
+  onStateChange: (state: ConfigEditorState) => void;
+  onSaved?: () => void;
+  /** altri pulsanti, accanto a quello che salva */
+  actions?: ReactNode;
 }) {
   const [files, setFiles] = useState<ConfigFile[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -83,6 +95,8 @@ export function StackConfigDialog({
   const isDirty = (item: ConfigFile) =>
     texts[item.name] !== undefined && texts[item.name] !== item.content;
   const running = instance.serviceState === "active";
+  const dirty = files?.some(isDirty) ?? false;
+  useEffect(() => onStateChange({ dirty, busy }), [onStateChange, dirty, busy]);
 
   const save = async () => {
     if (!file) return;
@@ -112,11 +126,94 @@ export function StackConfigDialog({
       });
     }
     setBusy(false);
+    onSaved?.();
   };
 
+  return (
+    <>
+      {failure ? (
+        <p role="alert" className="text-sm text-destructive">
+          {failure}
+        </p>
+      ) : null}
+      {files && files.length > 1 ? (
+        <Tabs
+          value={active}
+          onValueChange={(name) => {
+            setActive(name);
+            setOutcome(null);
+          }}
+        >
+          <TabsList>
+            {files.map((item) => (
+              <TabsTrigger key={item.name} value={item.name} disabled={busy}>
+                {item.name}
+                {isDirty(item) ? " •" : ""}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      ) : null}
+      {file ? (
+        <>
+          <p className="font-mono text-xs break-all text-muted-foreground">{file.path}</p>
+          <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">
+            <CodeEditor
+              path={`stack/${instance.id}/${file.name}`}
+              label={file.name}
+              value={text}
+              readOnly={busy}
+              onChange={(value) => setTexts((current) => ({ ...current, [file.name]: value }))}
+            />
+          </div>
+        </>
+      ) : failure ? null : (
+        <p className="flex-1 text-sm text-muted-foreground">Leggo i file…</p>
+      )}
+      {outcome ? (
+        <pre
+          role={outcome.ok ? "status" : "alert"}
+          className={`max-h-40 shrink-0 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap ${outcome.ok ? "text-muted-foreground" : "text-destructive"}`}
+        >
+          {outcome.text}
+        </pre>
+      ) : null}
+      <DialogFooter>
+        {file?.previous && file.previous !== text ? (
+          <Button
+            variant="outline"
+            className="sm:mr-auto"
+            disabled={busy}
+            title="Mette nell'editor il file com'era prima dell'ultimo salvataggio"
+            onClick={() =>
+              setTexts((current) => ({ ...current, [file.name]: file.previous ?? "" }))
+            }
+          >
+            Riprendi la versione precedente
+          </Button>
+        ) : null}
+        {actions}
+        <Button disabled={busy || !file || !isDirty(file)} onClick={() => void save()}>
+          {busy ? "Verifico e applico…" : "Salva e applica"}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+export function StackConfigDialog({
+  app,
+  instance,
+  onClose,
+}: {
+  app: StackApp;
+  instance: StackInstance;
+  onClose: () => void;
+}) {
+  const [state, setState] = useState<ConfigEditorState>({ dirty: false, busy: false });
   const close = () => {
-    if (busy) return;
-    if (files?.some(isDirty) && !window.confirm("Chiudere senza salvare le modifiche?")) return;
+    if (state.busy) return;
+    if (state.dirty && !window.confirm("Chiudere senza salvare le modifiche?")) return;
     onClose();
   };
 
@@ -129,80 +226,17 @@ export function StackConfigDialog({
       >
         <DialogHeader>
           <DialogTitle>Configurazione di {instance.name}</DialogTitle>
-          <DialogDescription>
-            {app.category === "database"
-              ? `Salvando, ${instance.name} viene riavviato: per qualche secondo i siti non lo raggiungono. Se non riparte torna la configurazione di prima.`
-              : "La modifica viene verificata prima di attivarla, senza interrompere i siti: se non è valida torna la configurazione di prima."}
-          </DialogDescription>
+          <DialogDescription>{configDescription(app, instance)}</DialogDescription>
         </DialogHeader>
-        {failure ? (
-          <p role="alert" className="text-sm text-destructive">
-            {failure}
-          </p>
-        ) : null}
-        {files && files.length > 1 ? (
-          <Tabs
-            value={active}
-            onValueChange={(name) => {
-              setActive(name);
-              setOutcome(null);
-            }}
-          >
-            <TabsList>
-              {files.map((item) => (
-                <TabsTrigger key={item.name} value={item.name} disabled={busy}>
-                  {item.name}
-                  {isDirty(item) ? " •" : ""}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        ) : null}
-        {file ? (
-          <>
-            <p className="font-mono text-xs break-all text-muted-foreground">{file.path}</p>
-            <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">
-              <CodeEditor
-                path={`stack/${instance.id}/${file.name}`}
-                label={file.name}
-                value={text}
-                readOnly={busy}
-                onChange={(value) => setTexts((current) => ({ ...current, [file.name]: value }))}
-              />
-            </div>
-          </>
-        ) : failure ? null : (
-          <p className="flex-1 text-sm text-muted-foreground">Leggo i file…</p>
-        )}
-        {outcome ? (
-          <pre
-            role={outcome.ok ? "status" : "alert"}
-            className={`max-h-40 shrink-0 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap ${outcome.ok ? "text-muted-foreground" : "text-destructive"}`}
-          >
-            {outcome.text}
-          </pre>
-        ) : null}
-        <DialogFooter>
-          {file?.previous && file.previous !== text ? (
-            <Button
-              variant="outline"
-              className="sm:mr-auto"
-              disabled={busy}
-              title="Mette nell'editor il file com'era prima dell'ultimo salvataggio"
-              onClick={() =>
-                setTexts((current) => ({ ...current, [file.name]: file.previous ?? "" }))
-              }
-            >
-              Riprendi la versione precedente
+        <StackConfigEditor
+          instance={instance}
+          onStateChange={setState}
+          actions={
+            <Button variant="outline" disabled={state.busy} onClick={close}>
+              Chiudi
             </Button>
-          ) : null}
-          <Button variant="outline" disabled={busy} onClick={close}>
-            Chiudi
-          </Button>
-          <Button disabled={busy || !file || !isDirty(file)} onClick={() => void save()}>
-            {busy ? "Verifico e applico…" : "Salva e applica"}
-          </Button>
-        </DialogFooter>
+          }
+        />
       </DialogContent>
     </Dialog>
   );

@@ -8,6 +8,7 @@ import (
 	"nyra/agent/internal/agent"
 	"nyra/agent/internal/audit"
 	"nyra/agent/internal/backups"
+	"nyra/agent/internal/firewall"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/sites"
 	"nyra/agent/internal/stack"
@@ -32,6 +33,8 @@ func main() {
 		log.Fatalf("cannot listen on %s: %v", path, err)
 	}
 	log.Printf("listening on %s (platform: %s)", path, system.Platform)
+	firewall.Resume()
+	go firewall.Watch()
 	go stack.WatchUpdates()
 	go backups.Watch()
 	go sites.Watch()

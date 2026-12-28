@@ -79,6 +79,14 @@ func TestStackSimulated(t *testing.T) {
 	if got := f.stack(t, "mariadb@11.4"); got["serviceState"] != "inactive" {
 		t.Errorf("the service should be stopped: %v", got)
 	}
+	status := f.ok(t, "viewer", "stack.status", mariadb(object{"series": "10.11"})).(object)
+	if status["service"] != "nyra-mariadb@10.11.service" || status["autostart"] != true || len(status["sites"].([]any)) != 0 {
+		t.Errorf("unexpected status: %v", status)
+	}
+	f.ok(t, "operator", "stack.logs", mariadb(object{"series": "10.11", "source": "error"}))
+	f.fails(t, "viewer", "stack.logs", mariadb(object{"series": "10.11", "source": "error"}), "requires the operator role")
+	f.fails(t, "operator", "stack.logs", mariadb(object{"series": "10.11", "source": "../passwd"}), "invalid request")
+	f.fails(t, "viewer", "stack.status", mariadb(object{"series": "10.6"}), "non è installato")
 	f.succeed(t, "stack.upgrade", mariadb(object{"version": "10.11.20"}))
 	if got := f.stack(t, "mariadb@10.11"); got["version"] != "10.11.20" || got["update"] != nil {
 		t.Errorf("unexpected version: %v", got)
@@ -133,6 +141,7 @@ func TestStackSimulated(t *testing.T) {
 		t.Errorf("unexpected Node.js: %v", got)
 	}
 	f.fails(t, "operator", "stack.service", node(object{"series": "24", "action": "start"}), "non è un servizio")
+	f.fails(t, "viewer", "stack.status", node(object{"series": "24"}), "non è un servizio")
 	f.succeed(t, "stack.upgrade", node(object{"version": "24.24.0"}))
 	f.succeed(t, "stack.remove", node(object{"series": "26", "deleteData": true}))
 

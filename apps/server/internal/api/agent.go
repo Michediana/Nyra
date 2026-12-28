@@ -22,6 +22,7 @@ type agentRoute struct {
 	fields    []string // dal corpo JSON per i POST, dall'URL per i GET
 	result    bool     // false: risponde {"ok":true} al posto del risultato
 	bodyLimit int64
+	panel     bool // aggiunge le porte del pannello, che il firewall non deve chiudere
 }
 
 var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "nodeVersion", "startCommand", "engine", "publicDir", "rewrite", "ssl"}
@@ -50,8 +51,21 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/stack/upgrade":    {role: "admin", operation: "stack.upgrade", fields: []string{"app", "version", "copyData"}, result: true},
 	"POST /api/stack/remove":     {role: "admin", operation: "stack.remove", fields: []string{"app", "series", "deleteData"}, result: true},
 
+	"GET /api/stack/status":  {role: "viewer", operation: "stack.status", fields: []string{"app", "series"}, result: true},
+	"GET /api/stack/logs":    {role: "operator", operation: "stack.logs", fields: []string{"app", "series", "source", "tail"}, result: true},
 	"GET /api/stack/config":  {role: "admin", operation: "stack.config.read", fields: []string{"app", "series"}, result: true}, // redis.conf contiene la password
 	"POST /api/stack/config": {role: "admin", operation: "stack.config.write", fields: []string{"app", "series", "name", "content", "version"}, result: true, bodyLimit: 4 << 20},
+
+	"GET /api/firewall":              {role: "viewer", operation: "firewall.status", result: true, panel: true},
+	"GET /api/firewall/job/{jobId}":  {role: "viewer", operation: "firewall.job", fields: []string{"jobId"}, result: true},
+	"POST /api/firewall/install":     {role: "admin", operation: "firewall.install", result: true},
+	"POST /api/firewall/enable":      {role: "admin", operation: "firewall.enable", panel: true},
+	"POST /api/firewall/disable":     {role: "admin", operation: "firewall.disable", panel: true},
+	"POST /api/firewall/rule-add":    {role: "admin", operation: "firewall.rule.add", fields: []string{"action", "protocol", "ports", "source", "comment"}, panel: true},
+	"POST /api/firewall/rule-remove": {role: "admin", operation: "firewall.rule.remove", fields: []string{"id"}, panel: true},
+	"POST /api/firewall/docker":      {role: "admin", operation: "firewall.docker", fields: []string{"enabled"}, panel: true},
+	"POST /api/firewall/confirm":     {role: "admin", operation: "firewall.confirm"},
+	"POST /api/firewall/cancel":      {role: "admin", operation: "firewall.cancel"},
 
 	"GET /api/db/instances":              {role: "viewer", operation: "db.instances", result: true},
 	"POST /api/db/databases/create":      {role: "admin", operation: "db.database.create", fields: []string{"instanceId", "name", "username", "password"}},
@@ -156,6 +170,10 @@ func (s *server) forward(route agentRoute) http.HandlerFunc {
 				}
 				payload["tail"] = lines
 			}
+		}
+
+		if route.panel {
+			payload["panelPorts"] = s.panelPorts
 		}
 
 		result, ok := s.runOperation(w, r, route.operation, payload)

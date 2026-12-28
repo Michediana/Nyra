@@ -9,6 +9,19 @@ export function formatBytes(bytes: number): string {
   return `${value.toLocaleString("it-IT", { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 
+export function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}g ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return minutes > 0 ? `${minutes}m` : "meno di 1m";
+}
+
+/** Tempo passato da una data. */
+export const formatElapsed = (since: string) =>
+  formatUptime(Math.max(0, (Date.now() - new Date(since).getTime()) / 1000));
+
 export function formatPercent(percent: number): string {
   return `${percent.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%`;
 }

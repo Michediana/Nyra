@@ -49,6 +49,7 @@ type Instance struct {
 	Port         int     `json:"port"`
 	Installed    bool    `json:"installed"`
 	ServiceState *string `json:"serviceState"`
+	Health
 }
 
 type listResult struct {

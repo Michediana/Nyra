@@ -21,6 +21,10 @@ export type StackInstance = {
   port: number;
   installed: boolean;
   serviceState: "active" | "inactive" | "failed" | "unknown" | null;
+  /** cosa non va nel servizio, null se va tutto bene */
+  problem: string | null;
+  startedAt: string | null;
+  memoryBytes: number | null;
   /** versione a cui si può aggiornare */
   update: string | null;
   support: StackSupport | null;
@@ -39,6 +43,37 @@ export type Stack = {
 
 export const formatDate = (date: string) =>
   new Date(`${date}T00:00:00`).toLocaleDateString("it-IT", { dateStyle: "medium" });
+
+/** Chi può raggiungere l'app. PHP non usa porte: risponde su un socket. Node.js
+ * non è un servizio: serve sapere dove sono i suoi programmi. */
+export function reachability(instance: StackInstance): string | null {
+  if (instance.app === "nginx") return "Porte 80 e 443, riceve tutti i siti";
+  if (instance.app === "node") return `Programmi in /nyra/server/node/${instance.series}/current/bin`;
+  if (instance.port === 0) return null;
+  return `Porta ${instance.port}, solo da questo server`;
+}
+
+const CATEGORY_ORDER: StackApp["category"][] = ["webserver", "php", "database", "runtime"];
+
+/** Le app installate che sono un servizio: Node.js è solo un programma. */
+export function stackServices(stack: Stack): { app: StackApp; instance: StackInstance }[] {
+  return stack.instances
+    .flatMap((instance) => {
+      const app = stack.apps.find((item) => item.id === instance.app);
+      return app && instance.installed && instance.serviceState !== null ? [{ app, instance }] : [];
+    })
+    .sort((a, b) => CATEGORY_ORDER.indexOf(a.app.category) - CATEGORY_ORDER.indexOf(b.app.category));
+}
+
+export type ServiceTone = "ok" | "problem" | "stopped" | "pending";
+
+export function serviceStatus(instance: StackInstance): { tone: ServiceTone; label: string } {
+  if (instance.serviceState === "failed") return { tone: "problem", label: "In errore" };
+  if (instance.problem) return { tone: "problem", label: "Con problemi" };
+  if (instance.serviceState === "active") return { tone: "ok", label: "Online" };
+  if (instance.serviceState === "inactive") return { tone: "stopped", label: "Offline" };
+  return { tone: "pending", label: "In avvio o in arresto" };
+}
 
 const ENDING_SOON_DAYS = 90;
 
@@ -61,6 +96,9 @@ export function stackNotices(stack: Stack | null): StackInstance[] {
 export type DashboardContext = {
   stack: Stack | null;
   setStack: (stack: Stack) => void;
+  /** perché l'ultima lettura non è riuscita: stack è quello di prima */
+  stackError: string | null;
+  reloadStack: () => Promise<void>;
 };
 
 export const useDashboardContext = () => useOutletContext<DashboardContext>();

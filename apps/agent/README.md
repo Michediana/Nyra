@@ -6,7 +6,7 @@ Processo privilegiato, unico componente di Nyra autorizzato a toccare il sistema
 
 ## Stato
 
-Disponibili: servizi, file manager, siti, Docker, pacchetti e database. `user.create` e `firewall.rule.add` sono dichiarate nel protocollo ma rispondono `not implemented`.
+Disponibili: servizi, file manager, siti, Docker, pacchetti, database e firewall. `user.create` è dichiarata nel protocollo ma risponde `not implemented`.
 
 ## Ruoli
 
@@ -113,6 +113,8 @@ Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`in
 - Node.js è firmato da singole persone: quando ne arriva una nuova, le sue versioni non si installano finché la chiave non è in `keys/node.asc`.
 - Le configurazioni in `editable` si modificano dal pannello (`stack.config.write`, solo admin: `redis.conf` contiene la password). Web server e PHP verificano il file e lo rileggono senza interrompere i siti; i database non sanno verificarlo, quindi si riavviano. Se qualcosa va storto torna il file di prima. L'ultima versione sostituita resta in `<file>.previous`.
 - La riga che include le configurazioni dei siti non si può togliere. OpenLiteSpeed accetta con un avviso anche direttive che non conosce: il pannello lo mostra.
+- Lo stato dei servizi nella dashboard viene da `systemctl show`, con una sola chiamata per tutti (`status.go`). Un servizio ha un problema se si è fermato per un errore, se continua a riavviarsi, se è ripartito da solo negli ultimi 15 minuti o se è acceso ma nessuno ascolta sulla sua porta. La porta si cerca in `/proc/net/tcp`: collegarsi per prova farebbe contare errori a MySQL e MariaDB.
+- `stack.logs` legge il log degli errori di un'app o il journal del suo servizio. Serve il ruolo operator, perché quelli dei database possono contenere pezzi di query.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
 
 ## Accesso SSH ai siti
@@ -143,6 +145,21 @@ Ogni sito può pubblicare i file da una o più repository, una per cartella (`in
 - I deploy partono uno alla volta su tutto il server, perché due build insieme possono esaurire la memoria. Si conservano gli ultimi 30 di ogni repository, con il log. Se l'agent si riavvia, quello in corso va rilanciato.
 - La chiave del server della repository si accetta la prima volta e poi non può cambiare (`git/known_hosts` nella home del sito). I sottomoduli si scaricano con le stesse credenziali; Git LFS non è supportato.
 - I backup dei file del sito non contengono `git.json` né la copia della repository.
+
+## Firewall
+
+Nyra usa UFW (`internal/firewall`). Le regole restano le sue: si leggono da `ufw show added` e valgono anche quelle scritte da terminale.
+
+- La porta del pannello è riservata. La sua regola sta prima di tutte e dal pannello non si può togliere, limitare o bloccare. Il numero lo aggiunge il server a ogni richiesta (`panelPorts`), scartando quello eventualmente mandato dal browser. Con `NYRA_HOST=127.0.0.1` le porte riservate sono 80 e 443, quelle del reverse proxy.
+- Il server chiede di proteggerla a ogni avvio (`firewall.protect`): cambiando `PORT` si apre quella nuova e si toglie la regola di quella vecchia. Se UFW non è installato non succede niente.
+- Una regola scritta a mano che apre la porta del pannello solo ad alcuni indirizzi viene rispettata.
+- Accendendo il firewall si aprono anche SSH (le porte lette da `sshd -T` e quelle su cui ascolta davvero), 80 e 443, se non c'è già una regola che le nomina.
+- L'accensione, i blocchi e l'eliminazione di una regola che consente vanno confermati entro un minuto, altrimenti tornano i file di UFW di prima. L'attesa è in `/nyra/panel/firewall-pending.json`, quindi vale anche se l'agent o il server si riavviano.
+- Vale la prima regola che corrisponde: quelle con un indirizzo vanno in cima, dopo il pannello; le altre in fondo.
+- Le porte pubblicate da Docker scavalcano UFW, perché il traffico viene deviato prima. Nyra ricopia le regole in una tabella di nftables sua, `inet nyra_docker` (`docker.go`, `containers.go`), che guarda solo il traffico deviato da fuori verso le reti di Docker e controlla la porta pubblicata, non quella interna. Il traffico tra container, in uscita e dal server ai container non cambia.
+- La protezione dei container si accende insieme al firewall, o dall'interruttore se il firewall era già acceso: fino ad allora non si tocca niente.
+- La tabella è salvata in `/nyra/panel/firewall-docker.nft` e la ricarica `nyra-firewall-docker.service` prima che parta Docker. Ogni 5 secondi l'agent controlla se è sparita o se sono cambiate le regole di UFW o le reti: una regola aggiunta con `ufw` vale per i container dopo quel tempo.
+- Per i container `limit` consente senza contare i tentativi, e le regole che Nyra non interpreta (nomi di applicazione, interfacce) non aprono niente.
 
 ## Database e utenti
 

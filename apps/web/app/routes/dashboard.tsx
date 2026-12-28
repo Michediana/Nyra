@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, Outlet, redirect, useLocation } from "react-router";
 import { AppSidebar } from "~/components/app-sidebar";
 import {
@@ -28,6 +28,7 @@ const pageTitles: Record<string, string> = {
   "/webserver": "Siti web",
   "/database": "Database",
   "/backups": "Backup",
+  "/firewall": "Firewall",
   "/terminal": "Terminale",
 };
 
@@ -40,6 +41,8 @@ export async function clientLoader() {
 }
 
 const STACK_REFRESH_MS = 10 * 60_000;
+/** Nella dashboard si vede lo stato dei servizi. */
+const SERVICES_REFRESH_MS = 10_000;
 
 export default function DashboardLayout({ loaderData }: Route.ComponentProps) {
   const { user } = loaderData;
@@ -50,19 +53,29 @@ export default function DashboardLayout({ loaderData }: Route.ComponentProps) {
 
   // Non nel loader: la dashboard lo ripete ogni secondo per le metriche.
   const [stack, setStack] = useState<Stack | null>(null);
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const response = await apiFetch("/api/stack");
-        if (response.ok) setStack((await response.json()) as Stack);
-      } catch {
-        // si riprova al prossimo giro; l'App Store mostra l'errore
+  const [stackError, setStackError] = useState<string | null>(null);
+  const reloadStack = useCallback(async () => {
+    try {
+      const response = await apiFetch("/api/stack");
+      if (response.ok) {
+        setStack((await response.json()) as Stack);
+        setStackError(null);
+        return;
       }
-    };
-    void load();
-    const interval = setInterval(load, STACK_REFRESH_MS);
-    return () => clearInterval(interval);
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      setStackError(body?.error ?? `lettura non riuscita (HTTP ${response.status})`);
+    } catch {
+      setStackError("server non raggiungibile");
+    }
   }, []);
+  const refreshMs = location.pathname === "/" ? SERVICES_REFRESH_MS : STACK_REFRESH_MS;
+  useEffect(() => {
+    void reloadStack();
+    const interval = setInterval(() => {
+      if (!document.hidden) void reloadStack();
+    }, refreshMs);
+    return () => clearInterval(interval);
+  }, [reloadStack, refreshMs]);
 
   return (
     <SidebarProvider>
@@ -91,7 +104,7 @@ export default function DashboardLayout({ loaderData }: Route.ComponentProps) {
           </div>
         </header>
         <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
-          <Outlet context={{ stack, setStack } satisfies DashboardContext} />
+          <Outlet context={{ stack, setStack, stackError, reloadStack } satisfies DashboardContext} />
         </div>
       </SidebarInset>
     </SidebarProvider>
