@@ -141,6 +141,14 @@ func TestParseSockets(t *testing.T) {
 	if len(out) != 1 || out["100"].Port != 80 {
 		t.Errorf("only port 80 is reachable: %v", out)
 	}
+	out = map[string]listener{}
+	parseSockets(`  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref
+   0: 0F02000A:0044 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 200 2
+   1: 00000000:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 201 2
+`, "udp", out)
+	if len(out) != 1 || out["201"].Port != 53 {
+		t.Errorf("the DHCP client is not a service: %v", out)
+	}
 }
 
 func TestParseSocketPorts(t *testing.T) {

@@ -231,6 +231,10 @@ func (linux) listening() []listener {
 // firstEphemeral: oltre, le porte UDP sono quasi sempre risposte attese da un client.
 const firstEphemeral = 32768
 
+// dhcpClient: chi riceve l'indirizzo della macchina, su IPv4 e IPv6. UFW lo
+// lascia sempre passare.
+var dhcpClient = []int64{68, 546}
+
 // parseSockets tiene quelli in ascolto e raggiungibili da fuori.
 func parseSockets(table, protocol string, out map[string]listener) {
 	for line := range strings.Lines(table) {
@@ -240,7 +244,7 @@ func parseSockets(table, protocol string, out map[string]listener) {
 		}
 		address, hex, _ := strings.Cut(fields[1], ":")
 		port, err := strconv.ParseInt(hex, 16, 32)
-		if err != nil || protocol == "udp" && port >= firstEphemeral {
+		if err != nil || protocol == "udp" && (port >= firstEphemeral || slices.Contains(dhcpClient, port)) {
 			continue
 		}
 		// a gruppi di 4 byte rovesciati: 127.x.x.x finisce con 7F, anche dentro IPv6
