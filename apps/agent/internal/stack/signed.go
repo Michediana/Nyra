@@ -32,7 +32,7 @@ func signedFiles(app *recipe, version string, from source, dir, debs string) job
 			if err := execute(logLine, "", "apt-get", "update"); err != nil {
 				logLine("aggiornamento degli elenchi non riuscito: proseguo con quelli presenti")
 			}
-			if err := execute(logLine, "", aptInstall("gpgv")...); err != nil {
+			if err := aptInstall(logLine, "--no-upgrade", "gpgv"); err != nil {
 				return err
 			}
 		}

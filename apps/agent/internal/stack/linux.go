@@ -601,9 +601,23 @@ func libraries(app *recipe, debs, root string, logLine func(string)) error {
 		}
 	}
 	slices.Sort(names)
-	if err := execute(logLine, "", aptInstall(names...)...); err != nil {
+	// aggiornare anche le librerie già presenti trascinerebbe con sé systemd,
+	// udev e l'immagine di avvio: si fa solo se il programma non parte senza
+	if err := aptInstall(logLine, "--no-upgrade", names...); err != nil {
 		return err
 	}
+	if err := linked(app, root); err != nil {
+		logLine(err.Error() + "\naggiorno le librerie già presenti")
+		if err := aptInstall(logLine, "--upgrade", names...); err != nil {
+			return err
+		}
+		return linked(app, root)
+	}
+	return nil
+}
+
+// linked controlla che i programmi trovino tutte le loro librerie.
+func linked(app *recipe, root string) error {
 	binaries := []string{}
 	for _, pattern := range app.binaries {
 		found, err := filepath.Glob(filepath.Join(root, pattern))
@@ -621,7 +635,8 @@ func libraries(app *recipe, debs, root string, logLine func(string)) error {
 		if err != nil {
 			return fmt.Errorf("%s: %s", binary, strings.TrimSpace(stderr))
 		}
-		for _, line := range strings.Split(stdout, "\n") {
+		// una libreria troppo vecchia è segnalata su stderr
+		for _, line := range strings.Split(stdout+"\n"+stderr, "\n") {
 			if strings.Contains(line, "not found") {
 				return fmt.Errorf("%s: libreria mancante: %s", binary, strings.TrimSpace(line))
 			}
@@ -630,8 +645,24 @@ func libraries(app *recipe, debs, root string, logLine func(string)) error {
 	return nil
 }
 
-func aptInstall(names ...string) command {
-	return append(command{"apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y", "--no-install-recommends"}, names...)
+// aptInstall installa i pacchetti che mancano. mode decide cosa fare di quelli
+// già presenti: --no-upgrade o --upgrade. Se un'installazione precedente è stata
+// interrotta, per esempio da un riavvio, prima la completa.
+func aptInstall(logLine func(string), mode string, names ...string) error {
+	args := append(command{"apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y", "--no-install-recommends", mode}, names...)
+	interrupted := false
+	err := execute(func(text string) {
+		interrupted = interrupted || strings.Contains(text, "dpkg --configure -a")
+		logLine(text)
+	}, "", args...)
+	if err == nil || !interrupted {
+		return err
+	}
+	logLine("completo l'installazione interrotta e riprovo")
+	if err := execute(logLine, "", "dpkg", "--force-confdef", "--force-confold", "--configure", "-a"); err != nil {
+		return err
+	}
+	return execute(logLine, "", args...)
 }
 
 // folders crea l'utente del servizio e le sue cartelle.
