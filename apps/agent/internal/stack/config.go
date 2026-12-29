@@ -218,6 +218,9 @@ func activateConfig(app *recipe, i Instance, state string, logLine func(string))
 			}
 		}
 	}
+	if app.unit == nil { // i siti che lo usano li riavvia Configuring
+		return nil
+	}
 	if state == "inactive" {
 		if app.test == nil {
 			logLine("il servizio è fermo: la configurazione non è stata verificata e varrà al prossimo avvio")

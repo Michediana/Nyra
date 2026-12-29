@@ -64,13 +64,7 @@ var php = &recipe{
 			return nil, err
 		}
 		return map[string]string{
-			"php.ini": string(base) + `
-; --- Aggiunto da Nyra. Puoi modificare questo file: gli aggiornamenti non lo
-; sovrascrivono. Valgono le righe più in basso.
-upload_max_filesize = 128M
-post_max_size = 128M
-session.gc_probability = 1
-`,
+			"php.ini": string(base) + phpIniDefaults,
 			"php-fpm.conf": fmt.Sprintf(`; Creato da Nyra. Puoi modificarlo: gli aggiornamenti non lo sovrascrivono.
 ; Ogni sito ha un pool con il suo utente in sites.conf, riscritto dal pannello.
 [global]
@@ -112,6 +106,14 @@ include = %s
 
 const phpConfD = "nyra/conf.d"
 
+const phpIniDefaults = `
+; --- Aggiunto da Nyra. Puoi modificare questo file: gli aggiornamenti non lo
+; sovrascrivono. Valgono le righe più in basso.
+upload_max_filesize = 128M
+post_max_size = 128M
+session.gc_probability = 1
+`
+
 func phpScanDir(p paths) string { return p.current() + "/" + phpConfD }
 
 func phpCommand(p paths) command {
@@ -120,10 +122,16 @@ func phpCommand(p paths) command {
 
 var phpPriority = regexp.MustCompile(`(?m)^; priority=(\d+)`)
 
-// phpExtensions fa ciò che nel sistema fa phpenmod: attiva ogni estensione
-// estratta, nell'ordine indicato dal suo pacchetto.
 func phpExtensions(root string, p paths) error {
-	folders, err := filepath.Glob(root + "/usr/lib/php/20*")
+	// le estensioni mantenute a parte (redis, apcu) hanno il file in mods-available
+	return enableExtensions(root, p, "/usr/lib/php/20*",
+		"/usr/share/php"+p.series+"-*/*/*.ini", "/etc/php/"+p.series+"/mods-available/*.ini")
+}
+
+// enableExtensions fa ciò che nel sistema fa phpenmod: attiva ogni estensione
+// estratta, nell'ordine indicato dal suo pacchetto.
+func enableExtensions(root string, p paths, modules string, settings ...string) error {
+	folders, err := filepath.Glob(root + modules)
 	if err != nil {
 		return err
 	}
@@ -136,20 +144,19 @@ func phpExtensions(root string, p paths) error {
 	}
 	// la memoria di opcache è unica: validate_permission impedisce a un sito di
 	// usare la copia di uno script che non potrebbe leggere
-	first := "extension_dir = " + p.current() + "/usr/lib/php/" + filepath.Base(folders[0]) + "\nopcache.validate_permission = 1\n"
+	first := "extension_dir = " + p.current() + filepath.ToSlash(strings.TrimPrefix(folders[0], root)) + "\nopcache.validate_permission = 1\n"
 	if err := os.WriteFile(dir+"/00-nyra.ini", []byte(first), 0o644); err != nil {
 		return err
 	}
-	files, err := filepath.Glob(root + "/usr/share/php" + p.series + "-*/*/*.ini")
-	if err != nil {
-		return err
+	files := []string{}
+	for _, pattern := range settings {
+		found, err := filepath.Glob(root + pattern)
+		if err != nil {
+			return err
+		}
+		files = append(files, found...)
 	}
-	// le estensioni mantenute a parte (redis, apcu) hanno il file già qui
-	others, err := filepath.Glob(root + "/etc/php/" + p.series + "/mods-available/*.ini")
-	if err != nil {
-		return err
-	}
-	for _, file := range append(files, others...) {
+	for _, file := range files {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			return err
@@ -171,35 +178,41 @@ func phpVersions(distro, codename string) ([]Version, error) {
 	if err != nil {
 		return nil, err
 	}
-	var branches []struct {
-		Branch string `json:"branch"`
-		State  string `json:"state"`
-		End    string `json:"security_support_end"`
-	}
-	if err := fetchJSON("https://www.php.net/releases/branches.php", &branches); err != nil {
-		return nil, err
-	}
 	out := []Version{}
 	for _, item := range list {
 		series, ok := strings.CutSuffix(strings.TrimPrefix(item.name, "php"), "-fpm")
 		if !ok || !strings.Contains(series, ".") {
 			continue
 		}
-		for _, version := range releases([]published{item}, from, item.name) {
-			version.Support = "eol"
-			for _, branch := range branches {
-				if branch.Branch != version.Series {
-					continue
-				}
-				if branch.State != "eol" {
-					version.Support = "stable"
-				}
-				if end, _, ok := strings.Cut(branch.End, "T"); ok {
-					version.SupportEndsAt = &end
-				}
+		out = append(out, releases([]published{item}, from, item.name)...)
+	}
+	return out, phpSupport(out)
+}
+
+// phpSupport aggiunge fino a quando php.net corregge ogni serie.
+func phpSupport(versions []Version) error {
+	var branches []struct {
+		Branch string `json:"branch"`
+		State  string `json:"state"`
+		End    string `json:"security_support_end"`
+	}
+	if err := fetchJSON("https://www.php.net/releases/branches.php", &branches); err != nil {
+		return err
+	}
+	for i := range versions {
+		version := &versions[i]
+		version.Support = "eol"
+		for _, branch := range branches {
+			if branch.Branch != version.Series {
+				continue
 			}
-			out = append(out, version)
+			if branch.State != "eol" {
+				version.Support = "stable"
+			}
+			if end, _, ok := strings.Cut(branch.End, "T"); ok {
+				version.SupportEndsAt = &end
+			}
 		}
 	}
-	return out, nil
+	return nil
 }

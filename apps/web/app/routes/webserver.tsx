@@ -52,6 +52,9 @@ import {
   sitePageUrl,
   siteSettings,
   siteUrl,
+  phpChoices,
+  saveSite,
+  type PostResult,
   type Site,
 } from "~/lib/sites";
 import type { clientLoader as dashboardLoader } from "./dashboard";
@@ -62,16 +65,16 @@ export const clientLoader = loadSites;
 /** Il tipo di sito; per PHP è anche il menu per cambiare versione. */
 function KindCell({
   site,
-  phpVersions,
+  choices,
   disabled,
   onPhpChange,
 }: {
   site: Site;
-  phpVersions: string[];
+  choices: string[];
   disabled: boolean;
   onPhpChange: (version: string) => void;
 }) {
-  const others = phpVersions.filter((version) => version !== site.phpVersion);
+  const others = choices.filter((version) => version !== site.phpVersion);
   return (
     <div className="flex flex-wrap items-center gap-1">
       {site.kind === "php" && others.length > 0 ? (
@@ -108,7 +111,7 @@ function KindCell({
 }
 
 export default function Webserver({ loaderData }: Route.ComponentProps) {
-  const { sites, supported, message, phpVersions, nodeVersions, engines, error } = loaderData;
+  const { sites, supported, message, phpVersions, lsphpVersions, nodeVersions, engines, error } = loaderData;
   const role = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard")?.user.role;
   const canOperate = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
@@ -122,14 +125,17 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
   // l'operazione è riuscita, ma ad esempio nginx è fermo
   const [warning, setWarning] = useState<string | null>(null);
 
-  const run = async (action: string, payload: object) => {
+  const options = { phpVersions, lsphpVersions, nodeVersions, engines };
+
+  const finish = async (request: Promise<PostResult>) => {
     setBusy(true);
-    const result = await post(`/api/sites/${action}`, payload);
+    const result = await request;
     setFailure(result.error);
     setWarning(result.warning);
     await revalidator.revalidate();
     setBusy(false);
   };
+  const run = (action: string, payload: object) => finish(post(`/api/sites/${action}`, payload));
 
   const wanted = filter.trim().toLowerCase();
   const visible = sites.filter((site) =>
@@ -272,10 +278,10 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                     <TableCell>
                       <KindCell
                         site={site}
-                        phpVersions={phpVersions}
+                        choices={phpChoices(site.engine, options)}
                         disabled={!isAdmin || busy}
                         onPhpChange={(phpVersion) =>
-                          void run("update", { ...siteSettings(site), phpVersion })
+                          void finish(saveSite("update", { ...siteSettings(site), phpVersion }))
                         }
                       />
                     </TableCell>
@@ -373,7 +379,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
       {creating ? (
         <SiteCreateDialog
           sites={sites}
-          options={{ phpVersions, nodeVersions, engines }}
+          options={options}
           onClose={() => setCreating(false)}
           onCreated={() => void revalidator.revalidate()}
         />

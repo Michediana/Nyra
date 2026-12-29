@@ -11,6 +11,7 @@ import {
 import {
   SiteDatabase,
   SiteConfigName,
+  SiteCacheRules,
   SitePhpSettings,
   SiteDomain,
   SiteLetsencryptEmail,
@@ -935,6 +936,27 @@ const SiteWafWriteOperation = z.object({
   payload: z.object({ domain: SiteDomain, settings: SiteWafSettings }),
 });
 
+const SiteCacheReadOperation = z.object({
+  type: z.literal("site.cache.read"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SiteCacheWriteOperation = z.object({
+  type: z.literal("site.cache.write"),
+  payload: z.object({ domain: SiteDomain, enabled: z.boolean() }),
+});
+
+const SiteCacheRulesOperation = z.object({
+  type: z.literal("site.cache.rules"),
+  payload: z.object({ domain: SiteDomain, rules: SiteCacheRules }),
+});
+
+/** Ricarica anche OpenLiteSpeed, che così rilegge i file .htaccess. */
+const SiteCacheClearOperation = z.object({
+  type: z.literal("site.cache.clear"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
 const SiteSshGetOperation = z.object({
   type: z.literal("site.ssh.get"),
   payload: z.object({ domain: SiteDomain }),
@@ -1185,6 +1207,10 @@ export const Operation = z.discriminatedUnion("type", [
   SitePhpWriteOperation,
   SiteWafReadOperation,
   SiteWafWriteOperation,
+  SiteCacheReadOperation,
+  SiteCacheWriteOperation,
+  SiteCacheRulesOperation,
+  SiteCacheClearOperation,
   SiteSshGetOperation,
   SiteSshKeyAddOperation,
   SiteSshKeyRemoveOperation,

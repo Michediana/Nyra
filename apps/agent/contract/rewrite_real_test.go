@@ -136,6 +136,11 @@ func TestRewriteReal(t *testing.T) {
 	}
 
 	// OpenLiteSpeed non controlla la cartella radice: niente cartella pubblica
+	for _, item := range f.ok(t, "viewer", "stack.versions", object{"app": "lsphp"}).(object)["versions"].([]any) {
+		if version := item.(object); version["series"] == php {
+			f.succeed(t, "stack.install", object{"app": "lsphp", "version": version["version"]})
+		}
+	}
 	lite := object{"domain": "lite.test", "kind": "php", "phpVersion": php, "engine": "openlitespeed", "publicDir": "public"}
 	f.fails(t, "admin", "site.create", lite, "OpenLiteSpeed")
 	delete(lite, "publicDir")

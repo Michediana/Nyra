@@ -132,10 +132,10 @@ var phpDirectives = map[string]string{
 }
 
 // phpDefaults legge dal php.ini i valori che valgono dove il sito non ne indica.
-func phpDefaults(version string) (phpSettings, error) {
+func phpDefaults(app, version string) (phpSettings, error) {
 	processes := defaultProcesses
 	out := phpSettings{Processes: &processes}
-	instance, err := stack.Installed("php", version)
+	instance, err := stack.Installed(app, version)
 	if err != nil || instance == nil {
 		return out, err
 	}
@@ -205,7 +205,7 @@ func ReadPHP(request *protocol.Request) (any, error) {
 		return out, nil
 	}
 	var err error
-	if out.Defaults, err = phpDefaults(*r.PHPVersion); err != nil {
+	if out.Defaults, err = phpDefaults(r.phpApp(), *r.PHPVersion); err != nil {
 		return nil, err
 	}
 	custom, err := r.custom("php")

@@ -49,13 +49,14 @@ export const formatDate = (date: string) =>
 export function reachability(instance: StackInstance): string | null {
   if (instance.app === "nginx") return "Porte 80 e 443, riceve tutti i siti";
   if (instance.app === "node") return `Programmi in /nyra/server/node/${instance.series}/current/bin`;
+  if (instance.app === "lsphp") return "Per i siti con OpenLiteSpeed: parte quando arriva una richiesta";
   if (instance.port === 0) return null;
   return `Porta ${instance.port}, solo da questo server`;
 }
 
 const CATEGORY_ORDER: StackApp["category"][] = ["webserver", "php", "database", "runtime"];
 
-/** Le app installate che sono un servizio: Node.js è solo un programma. */
+/** Le app installate che sono un servizio: Node.js e LSPHP sono solo programmi. */
 export function stackServices(stack: Stack): { app: StackApp; instance: StackInstance }[] {
   return stack.instances
     .flatMap((instance) => {

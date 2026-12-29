@@ -183,6 +183,8 @@ export const SiteListResult = z.object({
   sites: z.array(Site),
   /** Versioni di PHP che un sito può usare, dalla più recente. */
   phpVersions: z.array(SitePhpVersion),
+  /** Quelle dei siti con OpenLiteSpeed, che usa il PHP di LiteSpeed (LSPHP). */
+  lsphpVersions: z.array(SitePhpVersion),
   /** Serie di Node.js che un sito può usare, dalla più recente. */
   nodeVersions: z.array(SiteNodeVersion),
   /** Server installati che si possono mettere dietro nginx. */
@@ -396,6 +398,42 @@ export const SiteWafResult = z.object({
   events: z.array(SiteWafEvent),
 });
 export type SiteWafResult = z.infer<typeof SiteWafResult>;
+
+/** Con * in fondo vale anche per ciò che inizia così. */
+const CachePath = z.string().regex(/^\/[^\x00-\x20\x7f"'\\;{}$|*?#%]{0,253}\*?$/, "invalid path");
+
+/** Pagine da salvare anche se l'applicazione non lo chiede. Valgono solo per le
+ * richieste GET senza cookie, a parte quelli innocui. */
+export const SiteCacheRules = z.object({
+  enabled: z.boolean(),
+  /** Vale il primo che corrisponde. query: anche con parametri nell'indirizzo. */
+  paths: z
+    .array(
+      z.object({ path: CachePath, seconds: z.number().int().min(1).max(2_592_000), query: z.boolean() }),
+    )
+    .max(50),
+  /** Vincono sempre su paths. */
+  exclude: z.array(CachePath).max(100),
+  /** Cookie che il sito non usa per decidere cosa mostrare. */
+  cookies: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,64}\*?$/, "invalid cookie name")).max(50),
+});
+export type SiteCacheRules = z.infer<typeof SiteCacheRules>;
+
+/** La cache delle pagine di OpenLiteSpeed: salva ciò che chiede l'applicazione o
+ * che ammettono le regole. */
+export const SiteCacheResult = z.object({
+  enabled: z.boolean(),
+  /** Perché il sito non può usarla, anche se è accesa; null se può. */
+  problem: z.string().nullable(),
+  bytes: z.number(),
+  /** Il modulo di PrestaShop con OpenLiteSpeed mescola i dati dei clienti. */
+  prestashop: z.boolean(),
+  wordpress: z.boolean(),
+  rules: SiteCacheRules,
+  /** Perché il sito non può usare le regole; null se può. */
+  rulesProblem: z.string().nullable(),
+});
+export type SiteCacheResult = z.infer<typeof SiteCacheResult>;
 
 export const SiteConfigResult = z.object({
   nginx: z.string(),

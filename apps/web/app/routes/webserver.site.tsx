@@ -25,8 +25,10 @@ import {
   ShieldIcon,
   TerminalIcon,
   Trash2Icon,
+  ZapIcon,
 } from "lucide-react";
 import { JobLogDialog } from "~/components/job-log-dialog";
+import { ScrollTabsList } from "~/components/scroll-tabs-list";
 import {
   BackendFields,
   ServingFields,
@@ -35,6 +37,7 @@ import {
   initialBackend,
 } from "~/components/site-backend-fields";
 import { SiteBackups } from "~/components/site-backups";
+import { SiteCache } from "~/components/site-cache";
 import { SiteConfig } from "~/components/site-config";
 import { SiteDatabases } from "~/components/site-databases";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
@@ -74,7 +77,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { Tabs, TabsContent, TabsTrigger } from "~/components/ui/tabs";
 import { Textarea } from "~/components/ui/textarea";
 import {
   certificateDays,
@@ -83,6 +86,7 @@ import {
   loadSites,
   parseDomains,
   post,
+  saveSite,
   siteFilesUrl,
   siteSettings,
   siteUrl,
@@ -97,11 +101,11 @@ import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/webserver.site";
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
-  const { sites, error, phpVersions, nodeVersions, engines } = await loadSites();
+  const { sites, error, phpVersions, lsphpVersions, nodeVersions, engines } = await loadSites();
   return {
     site: sites.find((site) => site.domain === params.domain) ?? null,
     sites,
-    options: { phpVersions, nodeVersions, engines },
+    options: { phpVersions, lsphpVersions, nodeVersions, engines },
     error,
   };
 }
@@ -456,13 +460,13 @@ function SitePage({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const tabs = ["general", ...(site.kind === "php" ? ["php"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", "logs"];
+  const tabs = ["general", ...(site.kind === "php" ? ["php"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
 
   const save: Save = async (change) => {
-    const saved = await post("/api/sites/update", { ...siteSettings(site), ...change });
+    const saved = await saveSite("update", { ...siteSettings(site), ...change });
     if (!saved.error) await revalidate();
     return saved;
   };
@@ -549,9 +553,9 @@ function SitePage({
       <Tabs
         value={tab}
         onValueChange={(value) => setSearchParams({ tab: value }, { replace: true })}
-        className="flex max-w-4xl flex-col gap-4"
+        className="flex min-w-0 flex-col gap-4 *:data-[slot=tabs-content]:max-w-4xl"
       >
-        <TabsList className="max-w-full justify-start overflow-x-auto">
+        <ScrollTabsList active={tab}>
           <TabsTrigger value="general">
             <SettingsIcon />
             Generale
@@ -560,6 +564,12 @@ function SitePage({
             <TabsTrigger value="php">
               <GaugeIcon />
               PHP
+            </TabsTrigger>
+          ) : null}
+          {site.kind === "php" && site.engine === "openlitespeed" ? (
+            <TabsTrigger value="cache">
+              <ZapIcon />
+              Cache
             </TabsTrigger>
           ) : null}
           <TabsTrigger value="git">
@@ -598,7 +608,7 @@ function SitePage({
             <ScrollTextIcon />
             Log
           </TabsTrigger>
-        </TabsList>
+        </ScrollTabsList>
         {/* forceMount: cambiando scheda non si perde ciò che non è ancora salvato */}
         <TabsContent value="general" forceMount className="data-[state=inactive]:hidden">
           <GeneralCard site={site} options={options} isAdmin={isAdmin} save={save} />
@@ -606,6 +616,11 @@ function SitePage({
         {site.kind === "php" ? (
           <TabsContent value="php" forceMount className="data-[state=inactive]:hidden">
             <SitePhp site={site} isAdmin={isAdmin} />
+          </TabsContent>
+        ) : null}
+        {site.kind === "php" && site.engine === "openlitespeed" ? (
+          <TabsContent value="cache">
+            <SiteCache site={site} isAdmin={isAdmin} canOperate={canOperate} />
           </TabsContent>
         ) : null}
         <TabsContent value="git">

@@ -16,7 +16,8 @@ import (
 
 // Dietro nginx un sito può essere servito da Apache o OpenLiteSpeed, e ogni
 // versione di PHP ha un pool per sito. Ognuno di questi programmi ha un solo
-// file con tutti i suoi siti abilitati, riscritto da capo ogni volta.
+// file con tutti i suoi siti abilitati, riscritto da capo ogni volta. I siti con
+// OpenLiteSpeed usano LSPHP (lsphp.go).
 
 type engine struct {
 	name string
@@ -47,7 +48,7 @@ func targets() ([]target, error) {
 	}
 	for _, version := range versions {
 		err := add("php", version, engine{"PHP " + version, phpConf}, func(r *record) bool {
-			return r.Kind == "php" && *r.PHPVersion == version
+			return r.Kind == "php" && !r.usesLSPHP() && *r.PHPVersion == version
 		})
 		if err != nil {
 			return nil, err
@@ -79,7 +80,7 @@ func usedBy(app, series string) []string {
 	}
 	out := []string{}
 	for _, r := range records() {
-		if app == "nginx" || app == r.Engine || app == "php" && r.Kind == "php" && *r.PHPVersion == series ||
+		if app == "nginx" || app == r.Engine || r.Kind == "php" && app == r.phpApp() && *r.PHPVersion == series ||
 			app == "node" && r.Kind == "node" && *r.NodeVersion == series {
 			out = append(out, r.Domain)
 		}
@@ -103,6 +104,14 @@ func (f frontend) phpVersions() ([]string, error) {
 	}
 	slices.Reverse(out)
 	return out, err
+}
+
+// lsphpVersions sono quelle che può usare un sito con OpenLiteSpeed.
+func (f frontend) lsphpVersions() ([]string, error) {
+	if !f.managed {
+		return []string{}, nil
+	}
+	return stack.Series("lsphp")
 }
 
 // engines sono i web server che si possono mettere dietro nginx.
@@ -147,12 +156,13 @@ func (r *record) checkRequirements(f frontend) error {
 		}
 	}
 	if r.Kind == "php" && f.managed {
-		instance, err := stack.Installed("php", *r.PHPVersion)
+		instance, err := stack.Installed(r.phpApp(), *r.PHPVersion)
 		if err != nil {
 			return err
 		}
 		if instance == nil {
-			return fmt.Errorf("PHP %s non è installato: installalo dall'App Store", *r.PHPVersion)
+			name := map[string]string{"php": "PHP", "lsphp": "LSPHP"}[r.phpApp()]
+			return fmt.Errorf("%s %s non è installato: installalo dall'App Store", name, *r.PHPVersion)
 		}
 	}
 	return nil
@@ -171,17 +181,24 @@ func syncEngines() (warning string, err error) {
 	if err != nil {
 		return "", err
 	}
-	for _, t := range programs {
-		server, served := t.server, []*record{}
+	// prima tutti i contenuti: un errore non deve lasciare il lavoro a metà
+	contents := make([]string, len(programs))
+	for i, t := range programs {
+		served := []*record{}
 		for _, r := range enabled {
 			if t.serves(r) {
 				served = append(served, r)
 			}
 		}
-		content, err := t.conf(server, served)
-		if err != nil {
+		if contents[i], err = t.conf(t.server, served); err != nil {
 			return "", err
 		}
+	}
+	if err := syncLSPHP(true); err != nil {
+		return "", err
+	}
+	for i, t := range programs {
+		server, content := t.server, contents[i]
 		file := server.Config("sites.conf")
 		previous, err := os.ReadFile(file)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -191,7 +208,7 @@ func syncEngines() (warning string, err error) {
 			continue
 		}
 		if server.App == "openlitespeed" {
-			if err := server.LitespeedTimeout(); err != nil {
+			if err := errors.Join(server.LitespeedTimeout(), prepareCaches(server, enabled)); err != nil {
 				return "", err
 			}
 		}
@@ -204,6 +221,16 @@ func syncEngines() (warning string, err error) {
 		}
 		if err := server.Reload(); err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s non ha riletto la configurazione (è in esecuzione?): %v", t.name, err))
+		}
+	}
+	if err := syncLSPHP(false); err != nil {
+		warnings = append(warnings, err.Error())
+	}
+	for _, t := range programs {
+		if t.server.App == "openlitespeed" {
+			if err := dropCaches(t.server, enabled); err != nil {
+				warnings = append(warnings, err.Error())
+			}
 		}
 	}
 	return strings.Join(warnings, "\n"), nil
@@ -314,34 +341,37 @@ func apacheConf(server stack.Instance, sites []*record) (string, error) {
 	return conf.String(), nil
 }
 
-// litespeedConf: ogni sito ha il suo PHP, con un nome diverso perché OpenLiteSpeed
-// li tiene in un unico elenco, e non segue i collegamenti verso file di altri
-// proprietari.
+// litespeedConf: ogni sito ha il suo LSPHP, con un nome diverso perché
+// OpenLiteSpeed li tiene in un unico elenco, e non segue i collegamenti verso file
+// di altri proprietari. Le connessioni a PHP non restano aperte (persistConn 0):
+// una inattiva occupa un processo di PHP, e maxConns vale per ognuno dei processi
+// di OpenLiteSpeed. Alcuni li terrebbero tutti e le richieste degli altri
+// aspetterebbero. NOTICE è il livello con cui annota gli errori di PHP.
 func litespeedConf(server stack.Instance, sites []*record) (string, error) {
 	var conf, maps strings.Builder
 	conf.WriteString(engineHeader)
 	for _, r := range sites {
 		index, handler := "index.html, index.htm", ""
 		if r.Kind == "php" {
-			socket, err := r.phpSocket()
+			options, err := r.lsphpOptions()
 			if err != nil {
 				return "", err
 			}
 			index = "index.php, index.html"
 			handler = fmt.Sprintf(`  extprocessor %[1]s {
-    type fcgi
+    type lsapi
     address uds:/%[2]s
     maxConns %[3]d
     initTimeout %[4]d
     retryTimeout 0
-    persistConn 1
+    persistConn 0
     respBuffer 0
     autoStart 0
   }
   scripthandler {
-    add fcgi:%[1]s php
+    add lsapi:%[1]s php
   }
-`, r.User, socket, r.phpProcesses(), r.webTimeout())
+`, r.User, r.lsphpSocket(), options.processes, r.webTimeout())
 		}
 		fmt.Fprintf(&conf, `
 virtualhost %[1]s {
@@ -357,16 +387,16 @@ virtualhost %[1]s {
   }
   errorlog %[4]s {
     useServer 0
-    logLevel WARN
+    logLevel NOTICE
     rollingSize 10M
     keepDays 14
   }
-%[5]s  rewrite {
+%[5]s%[6]s  rewrite {
     enable 1
     autoLoadHtaccess 1
-  }
+%[7]s  }
 }
-`, r.Domain, r.Root, index, server.Log(r.Domain+".log"), handler)
+`, r.Domain, r.Root, index, server.Log(r.Domain+".log"), handler, r.cacheConf(server), r.cacheRulesConf())
 		fmt.Fprintf(&maps, "  map %s %s\n", r.Domain, strings.Join(append([]string{r.Domain}, r.Aliases...), ", "))
 	}
 	conf.WriteString(server.LitespeedListener(maps.String()))

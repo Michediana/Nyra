@@ -69,8 +69,10 @@ import {
 } from "~/lib/git";
 import {
   domainsProblem,
+  needsLsphp,
   parseDomains,
   post,
+  saveSite,
   siteFilesUrl,
   sitePageUrl,
   siteUrl,
@@ -231,11 +233,14 @@ export function SiteCreateDialog({
 
   const create = async () => {
     setError(null);
-    setProgress("Creo il sito…");
-    const created = await post("/api/sites/create", {
+    const serving = backendSettings(backend);
+    const missing =
+      needsLsphp(serving) && !options.lsphpVersions.includes(serving.phpVersion ?? "");
+    setProgress(missing ? `Scarico LSPHP ${serving.phpVersion} e creo il sito…` : "Creo il sito…");
+    const created = await saveSite("create", {
       domain,
       aliases,
-      ...backendSettings(backend),
+      ...serving,
       ssl: {
         mode: manual ? "manual" : letsencrypt ? "letsencrypt" : "none",
         certPath: manual ? certPath.trim() : null,

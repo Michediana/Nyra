@@ -60,6 +60,17 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Un admin può aggiungere direttive sue al blocco nginx di un sito e al suo pool PHP (`site.config.write`). Stanno in `custom.conf` e `custom-php.conf`, nella cartella di configurazione del sito, e i salvataggi dal pannello non le toccano. Se la verifica non passa tornano quelle di prima. Nel pool non si possono cambiare utente e socket, da cui dipende l'isolamento.
 - I limiti di PHP di un sito (`site.php.write`: memoria, durata, caricamenti, campi, processi, errori a schermo) stanno in `site.json`; quelli non indicati li decide il php.ini. Da lì vengono anche i limiti dei web server davanti a PHP: aspettano almeno 5 minuti, o quanto `max_execution_time` se è di più. Le direttive scritte a mano vincono.
 - OpenLiteSpeed interrompe ogni richiesta dopo 30 secondi se `connTimeout` manca: Nyra lo aggiunge a `httpd_config.conf`, anche in quelli già creati, al primo salvataggio di un sito.
+- OpenLiteSpeed usa sempre il PHP di LiteSpeed (LSPHP, app `lsphp`), mai PHP-FPM. Il pannello lo scarica al salvataggio del sito, se manca quella versione. Un sito creato quando usava PHP-FPM va salvato di nuovo: finché LSPHP non c'è, i salvataggi degli altri siti danno errore.
+- Ogni sito ha il suo LSPHP (`sites/lsphp.go`), con l'utente del sito: systemd tiene aperto il socket `nyra-lsphp-<utente>.socket` e lo avvia alla prima richiesta. I processi inattivi escono dopo 30 secondi, il principale dopo un'ora.
+- Il php.ini di quel sito è in `/nyra/etc/lsphp/sites/<utente>`: quello comune, più i limiti e le direttive del pannello, tradotte dal formato di PHP-FPM. `php_admin_value` diventa un valore normale, che il sito può cambiare con `ini_set`. LSPHP non legge i file `.user.ini`. Gli errori di PHP finiscono nel log di OpenLiteSpeed del sito.
+- Quando cambia qualcosa, LSPHP riceve un socket nuovo, che prende il posto del vecchio in un colpo solo. I processi vecchi finiscono le richieste in corso (`KillMode=process`: OpenLiteSpeed rieseguirebbe da capo quelle interrotte), non ne ricevono altre ed escono. Con il solo riavvio del servizio continuerebbero a rispondere con le impostazioni di prima.
+- OpenLiteSpeed non tiene aperte le connessioni a PHP (`persistConn 0`): una inattiva occupa un processo di PHP, e `maxConns` vale per ognuno dei suoi processi. Alcuni li terrebbero tutti e le altre richieste resterebbero in attesa.
+- La cache delle pagine di OpenLiteSpeed (LSCache) si accende sito per sito (`site.cache.write`, `sites/cache.go`) e salva solo le risposte per cui lo chiede l'applicazione, di solito con un plugin. Ogni sito ha la sua cartella in `/nyra/data/openlitespeed/cachedata`, tolta quando non serve più.
+- Per le applicazioni senza plugin ci sono le regole (`site.cache.rules`, `sites/cacherules.go`): percorsi con una durata ed esclusioni. Valgono solo per le richieste GET senza cookie, a parte quelli innocui (statistiche e quelli indicati): chi ne ha uno sconosciuto passa sempre da PHP. Le risposte che impostano un cookie non si salvano.
+- Le regole vincono su `Cache-Control: no-store` dell'applicazione, non su `X-LiteSpeed-Cache-Control: no-cache`. Cambiandole cambia la cartella, così le pagine salvate con le vecchie spariscono.
+- Svuotarla (`site.cache.clear`) ricarica anche OpenLiteSpeed: i suoi processi tengono in memoria le pagine già lette e continuerebbero a servirle.
+- OpenLiteSpeed salva una copia sola per HTTP e HTTPS. Un sito che risponde in entrambi non può quindi usare la cache: serve il redirect a HTTPS.
+- Il modulo LiteSpeed Cache di PrestaShop (provato 1.6.2) conta su ESI, che OpenLiteSpeed non ha: un cliente riceve le pagine con il nome di un altro. Il pannello lo segnala.
 - Il vecchio nginx di sistema (apt) funziona ancora, ma solo con il PHP di sistema e senza Apache o OpenLiteSpeed. Se c'è quello di Nyra, viene usato quello.
 - Configurazione in `/nyra/panel/sites`, file in `/nyra/www`. Dove esiste già `/var/lib/nyra/sites` restano validi i percorsi di prima (`/var/lib/nyra/sites` e `/var/www`).
 
@@ -81,7 +92,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 
 ## App sotto `/nyra`
 
-Nginx, Apache, OpenLiteSpeed, PHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
+Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
 
 | Percorso | Contenuto |
 |---|---|

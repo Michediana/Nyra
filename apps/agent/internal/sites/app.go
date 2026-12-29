@@ -288,20 +288,25 @@ func AppLogs(request *protocol.Request) (any, error) {
 	return map[string]any{"logs": r.log(tail)}, nil
 }
 
-// upgraded riavvia le app che usano una serie di Node.js appena aggiornata:
-// altrimenti resterebbero sulla versione vecchia.
+// upgraded riavvia i siti che usano una serie di Node.js o LSPHP appena
+// aggiornata: altrimenti resterebbero sulla versione vecchia.
 func upgraded(app, series string, logLine func(string)) {
-	if app != "node" {
-		return
-	}
 	mu.Lock()
 	defer mu.Unlock()
 	for _, r := range records() {
-		if r.Kind != "node" || *r.NodeVersion != series || !isEnabled(r.Domain) {
+		if !isEnabled(r.Domain) {
+			continue
+		}
+		restart := func() error { return systemctl("restart", r.service()) }
+		switch {
+		case app == "node" && r.Kind == "node" && *r.NodeVersion == series:
+		case app == "lsphp" && r.usesLSPHP() && *r.PHPVersion == series:
+			restart = r.renewLSPHP
+		default:
 			continue
 		}
 		logLine(r.Domain)
-		if err := systemctl("restart", r.service()); err != nil {
+		if err := restart(); err != nil {
 			logLine(err.Error())
 		}
 	}

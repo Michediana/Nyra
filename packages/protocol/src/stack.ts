@@ -3,7 +3,7 @@ import { PkgJobId, PkgJobState, ServiceState } from "./catalog.js";
 
 /** App che Nyra installa da sé sotto /nyra, estraendo i pacchetti ufficiali
  * firmati: più serie della stessa app possono convivere, tranne per i web server. */
-export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "mariadb", "mysql", "mongodb", "redis", "node"]);
+export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "lsphp", "mariadb", "mysql", "mongodb", "redis", "node"]);
 export type StackAppId = z.infer<typeof StackAppId>;
 
 /** Serie di una versione ("11.4", "24" per Node.js): identifica l'istanza e la sua cartella. */
@@ -57,7 +57,7 @@ export const StackInstance = z.object({
   port: z.number().int(),
   /** false quando l'app è stata rimossa conservando i dati. */
   installed: z.boolean(),
-  /** null quando l'app non è installata o non è un servizio (Node.js). */
+  /** null quando l'app non è installata o non è un servizio (Node.js, LSPHP). */
   serviceState: ServiceState.nullable(),
   /** Cosa non va nel servizio, già spiegato; null se va tutto bene. */
   problem: z.string().nullable(),

@@ -52,6 +52,8 @@ export type Site = SiteSettings & {
 /** Ciò che un sito può usare su questo server. */
 export type SiteOptions = {
   phpVersions: string[];
+  /** quelle di LSPHP, il PHP dei siti con OpenLiteSpeed */
+  lsphpVersions: string[];
   nodeVersions: string[];
   engines: SiteEngine[];
 };
@@ -78,7 +80,7 @@ export const ENGINES: Array<{ value: SiteEngine; label: string; hint: string }> 
   {
     value: "openlitespeed",
     label: "nginx + OpenLiteSpeed",
-    hint: "Dei file .htaccess legge solo le regole di riscrittura, e solo all'avvio: dopo una modifica riavvialo dall'App Store.",
+    hint: "Usa il PHP di LiteSpeed (LSPHP). Dei file .htaccess legge solo le regole di riscrittura, e solo all'avvio: dopo una modifica riavvialo dall'App Store.",
   },
 ];
 
@@ -217,7 +219,7 @@ export function siteSettings(site: Site): SiteSettings {
 }
 
 export async function loadSites(): Promise<SiteList> {
-  const empty = { supported: false, message: null, sites: [], phpVersions: [], nodeVersions: [], engines: [] };
+  const empty = { supported: false, message: null, sites: [], phpVersions: [], lsphpVersions: [], nodeVersions: [], engines: [] };
   const response = await apiFetch("/api/sites");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -259,4 +261,72 @@ export async function post(path: string, payload: object): Promise<PostResult> {
   } catch {
     return failed("server non raggiungibile");
   }
+}
+
+const byVersion = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
+
+/** Le versioni di PHP che un sito può scegliere. Con OpenLiteSpeed anche quelle
+ * installate per gli altri web server e quelle pubblicate, se si conoscono: LSPHP
+ * si scarica al salvataggio. */
+export function phpChoices(
+  engine: SiteEngine,
+  options: SiteOptions,
+  published: string[] = [],
+): string[] {
+  if (engine !== "openlitespeed") return options.phpVersions;
+  return [...new Set([...options.lsphpVersions, ...options.phpVersions, ...published])].sort(byVersion);
+}
+
+export const needsLsphp = (site: Pick<SiteSettings, "kind" | "engine">) =>
+  site.kind === "php" && site.engine === "openlitespeed";
+
+async function read<T>(path: string): Promise<T> {
+  const response = await apiFetch(path);
+  const body = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!response.ok || !body) throw new Error(body?.error ?? `HTTP ${response.status}`);
+  return body;
+}
+
+/** Le versioni di LSPHP che si possono scaricare, tranne quelle fuori supporto. */
+export async function publishedLsphp(): Promise<string[]> {
+  const { versions } = await read<{ versions: { series: string; support: string | null }[] }>(
+    "/api/stack/versions?app=lsphp",
+  );
+  return versions.filter((item) => item.support !== "eol").map((item) => item.series);
+}
+
+/** Installa LSPHP se manca alla versione scelta; restituisce l'errore, o null. */
+async function installLsphp(series: string): Promise<string | null> {
+  try {
+    const { lsphpVersions } = await read<SiteOptions>("/api/sites");
+    if (lsphpVersions.includes(series)) return null;
+    const { versions } = await read<{ versions: { version: string; series: string }[] }>(
+      "/api/stack/versions?app=lsphp",
+    );
+    const latest = versions.find((item) => item.series === series);
+    if (!latest) {
+      return `LiteSpeed non pubblica LSPHP ${series} per questo sistema: scegli un'altra versione di PHP o un altro web server.`;
+    }
+    const started = await post("/api/stack/install", { app: "lsphp", version: latest.version });
+    if (started.error || !started.jobId) return `LSPHP ${series}: ${started.error ?? "installazione non avviata"}`;
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const job = await read<{ state: string; error: string | null }>(
+        `/api/stack/job/${encodeURIComponent(started.jobId)}`,
+      );
+      if (job.state === "error") return `LSPHP ${series} non è stato installato: ${job.error ?? "errore sconosciuto"}`;
+      if (job.state !== "running") return null;
+    }
+  } catch (error) {
+    return `LSPHP ${series}: ${error instanceof Error ? error.message : "server non raggiungibile"}`;
+  }
+}
+
+/** Crea o modifica un sito. Con OpenLiteSpeed prima scarica LSPHP, se manca. */
+export async function saveSite(action: "create" | "update", settings: SiteSettings): Promise<PostResult> {
+  if (needsLsphp(settings) && settings.phpVersion) {
+    const error = await installLsphp(settings.phpVersion);
+    if (error) return { error, warning: null, jobId: null, privateKey: null };
+  }
+  return post(`/api/sites/${action}`, settings);
 }

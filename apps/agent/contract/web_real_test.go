@@ -106,6 +106,7 @@ func TestWebReal(t *testing.T) {
 	f.fails(t, "admin", "site.create", object{"domain": "x.test", "kind": "static", "engine": "apache"}, "non è installato")
 	for _, series := range []string{phpA, phpB} {
 		f.succeed(t, "stack.install", object{"app": "php", "version": latest("php", series, "")})
+		f.succeed(t, "stack.install", object{"app": "lsphp", "version": latest("lsphp", series, "")})
 	}
 	for _, app := range []string{"apache", "openlitespeed"} {
 		f.succeed(t, "stack.install", object{"app": app, "version": latest(app, "", "")})
@@ -205,6 +206,54 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 		}
 	}
 
+	// ogni processo di OpenLiteSpeed ha le sue connessioni a PHP: se restassero
+	// aperte, alcuni terrebbero tutti i processi di PHP e gli altri aspetterebbero
+	// all'infinito
+	must(t, os.WriteFile("/nyra/www/o.test/slow.php", []byte("<?php usleep(50000);"), 0o644))
+	// un salvataggio non deve interrompere una richiesta: verrebbe rieseguita
+	must(t, os.WriteFile("/nyra/www/o.test/once.php", []byte(`<?php file_put_contents(__DIR__."/runs", "x", FILE_APPEND); sleep(3); echo "done";`), 0o644))
+	must(t, os.WriteFile("/nyra/www/o.test/limit.php", []byte(`<?php echo PHP_SAPI, ini_get("memory_limit");`), 0o644))
+	running := make(chan string)
+	go func() {
+		out, _ := exec.Command("curl", "-s", "-H", "Host: o.test", "http://127.0.0.1:8088/once.php").Output()
+		running <- string(out)
+	}()
+	time.Sleep(time.Second)
+	f.ok(t, "admin", "site.config.write", object{"domain": "o.test", "name": "php", "content": "php_value[memory_limit] = 77M"})
+	if _, body, _ := get("http://o.test/limit.php"); body != "litespeed77M" {
+		t.Errorf("the new limits are not active: %s", body)
+	}
+	if got := <-running + shell("cat /nyra/www/o.test/runs"); got != "donex" {
+		t.Errorf("the request in progress was interrupted or repeated: %s", got)
+	}
+
+	// con le visite che continuano, i processi vecchi non devono rispondere ancora
+	must(t, os.WriteFile("/nyra/www/o.test/busy.php", []byte(`<?php usleep(30000); echo ini_get("memory_limit");`), 0o644))
+	visits := make(chan string)
+	go func() {
+		out, _ := exec.Command("sh", "-c", `seq 600 | xargs -P8 -I{} sh -c 'echo "$(curl -s -m 10 -w " %{http_code}" -H "Host: o.test" http://127.0.0.1:8088/busy.php)"'`).Output()
+		visits <- string(out)
+	}()
+	time.Sleep(500 * time.Millisecond)
+	f.ok(t, "admin", "site.config.write", object{"domain": "o.test", "name": "php", "content": "php_value[memory_limit] = 78M"})
+	time.Sleep(200 * time.Millisecond)
+	for range 20 {
+		if _, body, _ := get("http://o.test/busy.php"); body != "78M" {
+			t.Errorf("an old PHP process still answers: %s", body)
+			break
+		}
+	}
+	answers := <-visits
+	if old, updated := strings.Count(answers, "77M 200\n"), strings.Count(answers, "78M 200\n"); old == 0 || updated == 0 || old+updated != 600 {
+		t.Errorf("visits during the change: %d old, %d new, of 600; the others: %q", old, updated,
+			strings.NewReplacer("77M 200\n", "", "78M 200\n", "").Replace(answers))
+	}
+
+	load := "seq 200 | xargs -P20 -I{} curl -s -o /dev/null -m 5 -w '%{http_code}\\n' -H 'Host: o.test' http://127.0.0.1:8088/slow.php | grep -vc '^200$' || true"
+	if got := shell(load); got != "0" {
+		t.Errorf("%s of 200 parallel PHP requests got stuck in OpenLiteSpeed", got)
+	}
+
 	// HTTPS: i server dietro nginx devono saperlo
 	certificate(t, "/etc/ssl/nyra-test")
 	for domain, site := range sites {
@@ -244,7 +293,7 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 
 	// i programmi usati dai siti non si tolgono; aggiornando nginx restano attivi
 	f.fails(t, "admin", "stack.remove", object{"app": "apache", "series": "2.4"}, "a.test")
-	f.fails(t, "admin", "stack.remove", object{"app": "php", "series": phpA}, "o.test")
+	f.fails(t, "admin", "stack.remove", object{"app": "lsphp", "series": phpA}, "o.test")
 	f.succeed(t, "stack.upgrade", object{"app": "nginx", "version": latest("nginx", "", "stable")})
 	if got := f.stack(t, "nginx"); got["version"] != latest("nginx", "", "stable") || got["serviceState"] != "active" {
 		t.Errorf("unexpected nginx after the upgrade: %v", got)
@@ -293,7 +342,9 @@ func isolation(t *testing.T, f filesystem, shell func(string) string, get func(s
 	for _, item := range f.ok(t, "viewer", "site.list", object{}).(object)["sites"].([]any) {
 		users[item.(object)["domain"].(string)] = item.(object)["user"].(string)
 	}
-	socketOf := func(user string) string { return shell("ls /run/nyra-php-*/" + user + ".sock") }
+	socketOf := func(user string) string {
+		return shell("ls /run/nyra-php-*/" + user + ".sock /run/nyra-lsphp/" + user + ".sock 2>/dev/null || true")
+	}
 	put := func(folder, name, content string) {
 		t.Helper()
 		f.ok(t, "operator", "fs.write", object{"path": folder, "name": name, "contentBase64": base64.StdEncoding.EncodeToString([]byte(content))})
@@ -338,9 +389,15 @@ echo json_encode(["file"=>$secret("/nyra/www/VICTIM/secret.txt"), "list"=>(bool)
 	// OpenLiteSpeed gira con un utente comune: un .htaccess non deve poter
 	// eseguire nulla a suo nome, né usare il PHP di un altro sito. La vittima
 	// esegue solo ciò che può leggere, quindi l'attaccante apre le sue cartelle.
+	if !strings.HasPrefix(socketOf(users["o2.test"]), "/run/nyra-lsphp/") {
+		t.Fatalf("unexpected socket: %q", socketOf(users["o2.test"]))
+	}
 	target := users["o2.test"]
 	rules := []string{
 		"", "SetHandler fcgi:" + target, "SetHandler " + target, "AddHandler fcgi:" + target + " .inc .php", "AddHandler " + target + " .inc .php",
+		"SetHandler lsapi:" + target, "AddHandler lsapi:" + target + " .inc .php", "RewriteEngine On\nRewriteRule x\\. - [H=lsapi:" + target + "]",
+		"scripthandler {\n add lsapi:" + target + " inc\n}", "context / {\n type lsapi\n handler " + target + "\n}",
+		"SetHandler \"proxy:unix:" + socketOf(target) + "|lsapi://localhost\"", "RewriteEngine On\nRewriteRule x\\. lsapi://" + target + "/steal/x.php [P]",
 		"AddType application/x-httpd-" + target + " .inc .php", "ForceType application/x-httpd-" + target,
 		"RewriteEngine On\nRewriteRule x\\. - [H=fcgi:" + target + "]", "RewriteEngine On\nRewriteRule x\\. - [H=" + target + "]",
 		"RewriteEngine On\nRewriteRule x\\. http://" + target + "/steal/x.php [P]", "RewriteEngine On\nRewriteRule x\\. fcgi://" + target + "/steal/x.php [P]",

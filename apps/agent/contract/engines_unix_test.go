@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// startEngines avvia un agent con nginx, Apache, OpenLiteSpeed, PHP 8.3 e Node.js 24 finti
+// startEngines avvia un agent con nginx, Apache, OpenLiteSpeed, PHP e LSPHP 8.3 e Node.js 24 finti
 // sotto NYRA_HOME. Un test di configurazione fallisce se esiste "broken-<app>",
 // il reload se esiste "stopped". Lo stato delle app è quello scritto in "state".
 func startEngines(t *testing.T) webserver {
@@ -36,6 +36,8 @@ func startEngines(t *testing.T) webserver {
 	installed("openlitespeed", `{"version":"1.9.6","port":8088}`)
 	must(t, os.WriteFile(filepath.Join(dir, "etc/openlitespeed/httpd_config.conf"), []byte("tuning {\n}\n"), 0o644))
 	installed("php/8.3", `{"version":"8.3.38","port":0}`)
+	installed("lsphp/8.3", `{"version":"8.3.38","port":0}`)
+	must(t, os.WriteFile(filepath.Join(dir, "etc/lsphp/8.3/php.ini"), []byte("memory_limit = 128M\n"), 0o644))
 	installed("node/24", `{"version":"24.23.0","port":0}`)
 	must(t, os.MkdirAll(filepath.Join(dir, "etc/nginx/sites"), 0o755))
 	must(t, os.MkdirAll("/etc/systemd/system", 0o755)) // manca nei container senza systemd
@@ -45,6 +47,7 @@ func startEngines(t *testing.T) webserver {
 	script("server/nginx/current/usr/sbin/nginx", check("nginx"))
 	script("server/apache/current/usr/sbin/apache2", check("apache"))
 	script("server/php/8.3/current/usr/sbin/php-fpm8.3", check("php"))
+	script("server/lsphp/8.3/current/usr/local/lsws/lsphp83/bin/php", check("lsphp"))
 	// OpenLiteSpeed viene verificato con systemd-run
 	script("bin/systemd-run", check("openlitespeed"))
 	script("bin/systemctl", `[ "$1" = is-active ] && { cat "$ROOT/state"; exit 0; }
@@ -108,22 +111,133 @@ func TestSiteEngines(t *testing.T) {
 		t.Errorf("unexpected Apache configuration:\n%s", conf)
 	}
 
-	// da un server all'altro: il primo non deve più conoscere il sito
+	// da un server all'altro: il primo non deve più conoscere il sito, e PHP-FPM
+	// nemmeno, perché con OpenLiteSpeed si usa LSPHP
+	w.fails(t, "admin", "site.update", php("openlitespeed", object{"phpVersion": "8.4"}), "LSPHP 8.4 non è installato")
 	w.warning(t, "site.update", php("openlitespeed", nil), "")
+	if conf := w.read(t, "etc/php/8.3/sites.conf"); strings.Contains(conf, user) {
+		t.Errorf("PHP-FPM still has the pool:\n%s", conf)
+	}
+	lsphp := map[string]string{}
+	units := "/etc/systemd/system/nyra-lsphp-" + user
+	t.Cleanup(func() { os.Remove(units + ".socket"); os.Remove(units + ".service") })
+	readLSPHP := func() {
+		t.Helper()
+		for name, file := range map[string]string{"socket": units + ".socket", "service": units + ".service",
+			"ini": w.root + "/etc/lsphp/sites/" + user + "/php.ini"} {
+			content, err := os.ReadFile(file)
+			must(t, err)
+			lsphp[name] = string(content)
+		}
+	}
+	readLSPHP()
+	for name, want := range map[string]string{"socket": "SocketUser=" + user + "\nSocketGroup=nyra-www\nSocketMode=0660\n",
+		"service": "User=" + user + "\nGroup=" + user + "\nExecStart=" + w.root + "/server/lsphp/8.3/current/usr/local/lsws/lsphp83/bin/lsphp\n",
+		"ini":     "memory_limit = 128M\n"} {
+		if !strings.Contains(lsphp[name], want) {
+			t.Errorf("%s lacks %q:\n%s", name, want, lsphp[name])
+		}
+	}
+	w.ok(t, "admin", "site.config.write", object{"domain": "a.test", "name": "php",
+		"content": "php_value[memory_limit] = 512M\nenv[KEY] = 50%\npm.max_children = 3"})
+	w.fails(t, "admin", "site.config.write", object{"domain": "a.test", "name": "php", "content": "slowlog = /x"}, "non si può usare con OpenLiteSpeed")
+	w.flag(t, "broken-lsphp", true)
+	w.fails(t, "admin", "site.config.write", object{"domain": "a.test", "name": "php", "content": "php_value[x] = ("}, "bad lsphp")
+	w.flag(t, "broken-lsphp", false)
+	readLSPHP()
+	if !strings.HasSuffix(lsphp["ini"], "memory_limit = 512M\n") || !strings.Contains(lsphp["service"], "Environment=\"KEY=50%%\"\n") ||
+		!strings.Contains(lsphp["service"], "PHP_LSAPI_CHILDREN=3 ") || !strings.Contains(w.read(t, "etc/openlitespeed/sites.conf"), "maxConns 3\n") {
+		t.Errorf("the custom directives are not applied:\n%v", lsphp)
+	}
+	w.ok(t, "admin", "site.config.write", object{"domain": "a.test", "name": "php", "content": ""})
 	if conf := w.read(t, "etc/apache/sites.conf"); strings.Contains(conf, "a.test") {
 		t.Errorf("Apache still serves the site:\n%s", conf)
 	}
 	served := w.read(t, "etc/openlitespeed/sites.conf")
-	for _, want := range []string{"address uds:/" + socket, "virtualhost a.test {", "add fcgi:" + user + " php",
+	for _, want := range []string{"address uds://run/nyra-lsphp/" + user + ".sock", "virtualhost a.test {", "add lsapi:" + user + " php", "persistConn 0",
 		"address 127.0.0.1:8088", "map a.test a.test, www.a.test"} {
 		if !strings.Contains(served, want) {
 			t.Errorf("OpenLiteSpeed lacks %q:\n%s", want, served)
 		}
 	}
-	if calls := w.read(t, "systemctl.calls"); calls !=
-		"reload nyra-php@8.3.service\nreload nyra-apache.service\nreload nyra-openlitespeed.service\nreload nyra-apache.service\nreload nyra-openlitespeed.service\n" {
+	if calls := w.read(t, "systemctl.calls"); !strings.HasPrefix(calls,
+		"reload nyra-php@8.3.service\nreload nyra-apache.service\nreload nyra-openlitespeed.service\nreload nyra-php@8.3.service\nreload nyra-apache.service\nreload nyra-openlitespeed.service\n") {
 		t.Errorf("unexpected reloads:\n%s", calls)
 	}
+
+	// la cache: una cartella per sito, tolta quando si spegne
+	cached := func(want bool) {
+		t.Helper()
+		dir := w.root + "/data/openlitespeed/cachedata/" + user
+		if got := strings.Contains(w.read(t, "etc/openlitespeed/sites.conf"), "  module cache {\n    ls_enabled 1\n    storagePath "+dir+"\n"); got != want {
+			t.Errorf("cache in the configuration: %v, want %v", got, want)
+		}
+		if _, err := os.Stat(dir); (err == nil) != want {
+			t.Errorf("cache folder: %v, want present %v", err, want)
+		}
+	}
+	domain := object{"domain": "a.test"}
+	w.fails(t, "operator", "site.cache.clear", domain, "non è attiva")
+	w.fails(t, "operator", "site.cache.write", object{"domain": "a.test", "enabled": true}, "requires the admin role")
+	w.warning(t, "site.cache.write", object{"domain": "a.test", "enabled": true}, "")
+	cached(true)
+	page := filepath.Join(w.root, "data/openlitespeed/cachedata", user, "a/b/page")
+	must(t, os.MkdirAll(filepath.Dir(page), 0o755))
+	must(t, os.WriteFile(page, []byte("12345"), 0o644))
+	must(t, os.WriteFile(filepath.Join(w.root, "data/openlitespeed/cachedata", user, ".cacheman.shm"), []byte("index"), 0o644))
+	if got := toJSON(w.ok(t, "viewer", "site.cache.read", domain)); got != `{"bytes":5,"enabled":true,"prestashop":false,"problem":null,"rules":{"cookies":[],"enabled":false,"exclude":[],"paths":[]},"rulesProblem":null,"wordpress":false}` {
+		t.Errorf("unexpected cache: %s", got)
+	}
+	shop := filepath.Join(w.root, "www/a.test/classes")
+	must(t, os.Mkdir(shop, 0o755))
+	must(t, os.WriteFile(filepath.Join(shop, "PrestaShopCollection.php"), nil, 0o644))
+	if got := w.ok(t, "viewer", "site.cache.read", domain).(object); got["prestashop"] != true {
+		t.Errorf("PrestaShop is not recognised: %v", got)
+	}
+	must(t, os.RemoveAll(shop))
+	w.ok(t, "operator", "site.cache.clear", domain)
+	if _, err := os.Stat(page); !os.IsNotExist(err) {
+		t.Errorf("the page is still cached: %v", err)
+	}
+	cached(true)
+	w.warning(t, "site.update", php("openlitespeed", nil), "") // un salvataggio la lascia accesa
+	cached(true)
+	manual := filepath.Join(w.root, "data/openlitespeed/cachedata/0")
+	must(t, os.Mkdir(manual, 0o755))
+	w.warning(t, "site.update", php("apache", nil), "")
+	cached(false)
+	if _, err := os.Stat(manual); err != nil {
+		t.Errorf("a folder of someone else was removed: %v", err)
+	}
+	w.fails(t, "admin", "site.cache.write", object{"domain": "a.test", "enabled": true}, "solo con i siti PHP")
+	w.warning(t, "site.update", php("openlitespeed", nil), "")
+	cached(true)
+	rules := func(extra object) object {
+		value := object{"enabled": true, "paths": []object{{"path": "/", "seconds": 60, "query": false}, {"path": "/blog/*", "seconds": 600, "query": true}},
+			"exclude": []string{"/blog/admin*"}, "cookies": []string{"tema"}}
+		for key, item := range extra {
+			value[key] = item
+		}
+		return object{"domain": "a.test", "rules": value}
+	}
+	w.fails(t, "operator", "site.cache.rules", rules(nil), "requires the admin role")
+	w.fails(t, "admin", "site.cache.rules", rules(object{"cookies": []string{"PHP*"}}), "identifica il visitatore")
+	w.fails(t, "admin", "site.cache.rules", rules(object{"paths": []object{}}), "almeno un percorso")
+	for _, path := range []string{"blog", "/a b", "/a\nEND_rules", "/a*b", "/a%2F", "/a?b"} {
+		w.fails(t, "admin", "site.cache.rules", rules(object{"exclude": []string{path}}), "invalid request")
+	}
+	w.fails(t, "admin", "site.cache.rules", rules(object{"cookies": []string{"a|b"}}), "invalid request")
+	w.warning(t, "site.cache.rules", rules(nil), "")
+	for _, want := range []string{"    respCookieCache 0\n", "/cachedata/" + user + "-", "E=Cache-Control:max-age=60,S=2]", "E=Cache-Control:max-age=600,S=1]",
+		`!^\S+\s(?:/blog/admin[^?\s]*)(?:\?\S*)?\s [NC]`, "E=Cache-Control:vary=nyra-php]\n    END_rules\n"} {
+		if conf := w.read(t, "etc/openlitespeed/sites.conf"); !strings.Contains(conf, want) {
+			t.Errorf("the rules lack %q:\n%s", want, conf)
+		}
+	}
+	w.warning(t, "site.cache.rules", rules(object{"enabled": false}), "")
+	cached(true)
+	w.warning(t, "site.cache.write", object{"domain": "a.test", "enabled": false}, "")
+	cached(false)
 
 	// configurazione rifiutata: tutto come prima
 	w.flag(t, "broken-openlitespeed", true)
@@ -141,6 +255,10 @@ func TestSiteEngines(t *testing.T) {
 	w.flag(t, "stopped", false)
 	if conf := w.read(t, "etc/openlitespeed/sites.conf"); strings.Contains(conf, "a.test") {
 		t.Errorf("a disabled site is still served:\n%s", conf)
+	}
+
+	if _, err := os.Stat(units + ".socket"); !os.IsNotExist(err) {
+		t.Errorf("the PHP of a disabled site survives: %v", err)
 	}
 
 	// solo nginx, con il PHP di Nyra

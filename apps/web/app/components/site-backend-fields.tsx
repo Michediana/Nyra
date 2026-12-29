@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { FileTextIcon, HexagonIcon, NetworkIcon, FileCode2Icon } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -15,8 +16,11 @@ import {
   ENGINES,
   REWRITES,
   cleanPublicDir,
+  needsLsphp,
+  phpChoices,
   publicDirAllowed,
   publicDirValid,
+  publishedLsphp,
   usesEngine,
   type Site,
   type SiteEngine,
@@ -124,6 +128,8 @@ function VersionSelect({
   product,
   value,
   installed,
+  choices = installed,
+  downloads = false,
   onChange,
 }: {
   id: string;
@@ -131,28 +137,37 @@ function VersionSelect({
   product: string;
   value: string;
   installed: string[];
+  /** quelle da proporre, se non sono solo quelle installate */
+  choices?: string[];
+  /** ciò che manca lo scarica Nyra al salvataggio */
+  downloads?: boolean;
   onChange: (value: string) => void;
 }) {
   // una versione tolta nel frattempo resta visibile
-  const versions = [...new Set([...installed, ...(value ? [value] : [])])];
+  const versions = [...new Set([...choices, ...(value ? [value] : [])])];
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
       <Select value={value} onValueChange={onChange} disabled={versions.length === 0}>
         <SelectTrigger id={id} className="w-full">
-          <SelectValue placeholder="Nessuna versione installata" />
+          <SelectValue placeholder={versions.length === 0 ? "Nessuna versione installata" : "Scegli una versione"} />
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
             {versions.map((version) => (
               <SelectItem key={version} value={version}>
                 {product} {version}
-                {installed.includes(version) ? "" : " (non installato)"}
+                {installed.includes(version) ? "" : downloads ? " (da scaricare)" : " (non installato)"}
               </SelectItem>
             ))}
           </SelectGroup>
         </SelectContent>
       </Select>
+      {downloads && value !== "" && !installed.includes(value) ? (
+        <p className="text-xs text-muted-foreground">
+          Salvando, Nyra scarica {product} {value}: può volerci qualche minuto.
+        </p>
+      ) : null}
       <StoreLink>
         {versions.length === 0 ? `Per usarlo installa ${product} dall'` : "Altre versioni nell'"}
       </StoreLink>
@@ -307,6 +322,17 @@ export function BackendFields({
   onChange: (value: Backend) => void;
 }) {
   const set = (change: Partial<Backend>) => onChange({ ...value, ...change });
+  const lsphp = needsLsphp(value);
+  const [published, setPublished] = useState<string[]>([]);
+  useEffect(() => {
+    if (!lsphp) return;
+    let current = true;
+    // senza l'elenco restano le versioni già installate
+    publishedLsphp().then((versions) => current && setPublished(versions), () => {});
+    return () => {
+      current = false;
+    };
+  }, [lsphp]);
   return (
     <>
       <fieldset className="flex flex-col gap-2">
@@ -341,9 +367,11 @@ export function BackendFields({
         <VersionSelect
           id="site-php"
           label="Versione PHP"
-          product="PHP"
+          product={lsphp ? "LSPHP" : "PHP"}
           value={value.phpVersion}
-          installed={options.phpVersions}
+          installed={lsphp ? options.lsphpVersions : options.phpVersions}
+          choices={phpChoices(value.engine, options, published)}
+          downloads={lsphp}
           onChange={(phpVersion) => set({ phpVersion })}
         />
       ) : null}

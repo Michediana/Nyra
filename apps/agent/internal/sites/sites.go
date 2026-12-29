@@ -45,9 +45,11 @@ type listResult struct {
 	Message   *string `json:"message"`
 	Sites     []site  `json:"sites"`
 	// ciò che un sito può usare: versioni di PHP e Node.js, web server dietro nginx
-	PHPVersions  []string `json:"phpVersions"`
-	NodeVersions []string `json:"nodeVersions"`
-	Engines      []string `json:"engines"`
+	PHPVersions []string `json:"phpVersions"`
+	// quelle dei siti con OpenLiteSpeed, che usa un PHP suo
+	LSPHPVersions []string `json:"lsphpVersions"`
+	NodeVersions  []string `json:"nodeVersions"`
+	Engines       []string `json:"engines"`
 }
 
 type mutateResult struct {
@@ -73,6 +75,9 @@ func List(*protocol.Request) (any, error) {
 	if out.PHPVersions, err = nginx.phpVersions(); err != nil {
 		return nil, err
 	}
+	if out.LSPHPVersions, err = nginx.lsphpVersions(); err != nil {
+		return nil, err
+	}
 	if out.NodeVersions, err = nginx.nodeVersions(); err != nil {
 		return nil, err
 	}
@@ -85,7 +90,8 @@ func List(*protocol.Request) (any, error) {
 	}
 	apps, owners := []*record{}, []int{}
 	for i, r := range records() {
-		r.SSHKeys, r.SFTP, r.PHP, r.WAF = nil, nil, nil, nil // li danno site.ssh.get, site.sftp.list, site.php.read e site.waf.read
+		// li danno site.ssh.get, site.sftp.list, site.php.read, site.waf.read e site.cache.read
+		r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules = nil, nil, nil, nil, false, nil
 		item := site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain), FilesPath: files.VirtualPath(r.Root)}
 		if item.CertificateReady {
 			if certificate, err := r.certificate(); err == nil {
@@ -236,7 +242,7 @@ func Update(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
-	r.Databases, r.SSHKeys, r.SFTP, r.PHP, r.WAF = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP, previous.WAF
+	r.Databases, r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP, previous.WAF, previous.Cache, previous.CacheRules
 	if err := r.checkPublicDir(); err != nil {
 		return nil, err
 	}

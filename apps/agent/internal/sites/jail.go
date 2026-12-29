@@ -88,7 +88,7 @@ func (r *record) syncCLI() error {
 		return nil
 	}
 	php, node, err := []string{}, []string{}, error(nil)
-	if php, err = stack.Series("php"); err != nil {
+	if php, err = stack.Series(r.phpApp()); err != nil {
 		return err
 	}
 	if node, err = stack.Series("node"); err != nil {
@@ -113,7 +113,7 @@ func (r *record) syncCLI() error {
 		}
 	}
 	for index, series := range php {
-		instance, err := stack.Installed("php", series)
+		instance, err := stack.Installed(r.phpApp(), series)
 		if err != nil {
 			return err
 		}
@@ -181,7 +181,7 @@ func phpCLI(instance *stack.Instance, series string) (script, ini []byte, err er
 	script = fmt.Appendf(nil, `#!/bin/sh
 export PHPRC=%s PHP_INI_SCAN_DIR=%s
 exec %s "$@"
-`, filepath.Join(system.Home(), "cli", "php", series), instance.PHPScanDir(), instance.Program("usr/bin/php"+series))
+`, filepath.Join(system.Home(), "cli", "php", series), instance.PHPScanDir(), instance.PHPProgram())
 	return script, ini, nil
 }
 

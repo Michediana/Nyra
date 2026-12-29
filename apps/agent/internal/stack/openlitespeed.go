@@ -21,7 +21,7 @@ const litespeedHome = "usr/local/lsws"
 
 var openlitespeed = &recipe{
 	ID: "openlitespeed", Name: "OpenLiteSpeed", Category: "webserver", Single: true,
-	Description: "Dietro nginx, legge le regole di riscrittura dei file .htaccess. Dai pacchetti ufficiali di LiteSpeed Technologies.",
+	Description: "Dietro nginx, con il PHP di LiteSpeed (LSPHP). Legge le regole di riscrittura dei file .htaccess. Dai pacchetti ufficiali di LiteSpeed Technologies.",
 	account:     WebUser,
 	port:        8088,
 	rotatesLogs: true,

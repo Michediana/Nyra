@@ -224,6 +224,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -259,6 +260,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -299,6 +301,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -343,6 +346,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -387,6 +391,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -462,6 +467,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -502,6 +508,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -556,6 +563,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -596,6 +604,7 @@
                     "apache",
                     "openlitespeed",
                     "php",
+                    "lsphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -2818,6 +2827,175 @@
               "required": [
                 "domain",
                 "settings"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.cache.read"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                }
+              },
+              "required": [
+                "domain"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.cache.write"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "domain",
+                "enabled"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.cache.rules"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                },
+                "rules": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "paths": {
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "pattern": "^\\/[^\\x00-\\x20\\x7f\"'\\\\;{}$|*?#%]{0,253}\\*?$"
+                          },
+                          "seconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2592000
+                          },
+                          "query": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "seconds",
+                          "query"
+                        ]
+                      }
+                    },
+                    "exclude": {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^\\/[^\\x00-\\x20\\x7f\"'\\\\;{}$|*?#%]{0,253}\\*?$"
+                      }
+                    },
+                    "cookies": {
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_.-]{1,64}\\*?$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "paths",
+                    "exclude",
+                    "cookies"
+                  ]
+                }
+              },
+              "required": [
+                "domain",
+                "rules"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.cache.clear"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                }
+              },
+              "required": [
+                "domain"
               ]
             }
           },

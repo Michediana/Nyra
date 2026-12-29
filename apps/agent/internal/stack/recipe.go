@@ -74,7 +74,7 @@ type source struct {
 
 type command []string
 
-var recipes = []*recipe{nginx, apache, openlitespeed, php, mariadb, mysql, mongodb, redis, node}
+var recipes = []*recipe{nginx, apache, openlitespeed, php, lsphp, mariadb, mysql, mongodb, redis, node}
 
 func recipeByID(id string) *recipe {
 	for _, app := range recipes {

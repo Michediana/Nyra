@@ -57,7 +57,7 @@ const FIELDS: Array<{
   },
   {
     name: "processes", label: "Richieste insieme", unit: "processi", min: 1, max: 500,
-    hint: "pm.max_children: le altre aspettano. Ognuna può arrivare a usare tutta la memoria indicata sopra.",
+    hint: "Le altre aspettano. Ognuna può arrivare a usare tutta la memoria indicata sopra.",
   },
 ];
 

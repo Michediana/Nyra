@@ -24,6 +24,11 @@ func init() {
 		if err := run(); err != nil {
 			return err
 		}
+		if currentFrontend().managed { // il php.ini di ogni LSPHP parte da quello comune
+			if err := syncLSPHP(true); err != nil {
+				log.Print(err)
+			}
+		}
 		for _, r := range records() { // la riga di comando usa lo stesso php.ini
 			if err := r.syncCLI(); err != nil {
 				log.Printf("ssh tools of %s: %v", r.Domain, err)

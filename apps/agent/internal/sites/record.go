@@ -42,6 +42,8 @@ type record struct {
 	SFTP         []sftpAccount `json:"sftp,omitempty"`
 	PHP          *phpSettings  `json:"php,omitempty"`
 	WAF          *wafSettings  `json:"waf,omitempty"`
+	Cache        bool          `json:"cache,omitempty"` // LSCache, solo con OpenLiteSpeed
+	CacheRules   *cacheRules   `json:"cacheRules,omitempty"`
 	CreatedAt    string        `json:"createdAt"`
 }
 
