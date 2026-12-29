@@ -225,6 +225,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -261,6 +262,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -270,7 +272,7 @@
                 },
                 "version": {
                   "type": "string",
-                  "pattern": "^\\d{1,4}(\\.\\d{1,4}){1,3}$"
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4}){1,3}(-\\d{1,4}(\\.\\d{1,4}){2})?$"
                 }
               },
               "required": [
@@ -302,6 +304,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -311,7 +314,7 @@
                 },
                 "version": {
                   "type": "string",
-                  "pattern": "^\\d{1,4}(\\.\\d{1,4}){1,3}$"
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4}){1,3}(-\\d{1,4}(\\.\\d{1,4}){2})?$"
                 },
                 "copyData": {
                   "default": true,
@@ -347,6 +350,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -392,6 +396,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -468,6 +473,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -509,6 +515,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -564,6 +571,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -605,6 +613,7 @@
                     "openlitespeed",
                     "php",
                     "lsphp",
+                    "frankenphp",
                     "mariadb",
                     "mysql",
                     "mongodb",
@@ -1926,7 +1935,8 @@
                   "enum": [
                     "nginx",
                     "apache",
-                    "openlitespeed"
+                    "openlitespeed",
+                    "frankenphp"
                   ]
                 },
                 "publicDir": {
@@ -1945,6 +1955,15 @@
                     "prestashop",
                     "spa",
                     "html"
+                  ]
+                },
+                "worker": {
+                  "default": "none",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "laravel",
+                    "symfony"
                   ]
                 },
                 "ssl": {
@@ -2113,7 +2132,8 @@
                   "enum": [
                     "nginx",
                     "apache",
-                    "openlitespeed"
+                    "openlitespeed",
+                    "frankenphp"
                   ]
                 },
                 "publicDir": {
@@ -2132,6 +2152,15 @@
                     "prestashop",
                     "spa",
                     "html"
+                  ]
+                },
+                "worker": {
+                  "default": "none",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "laravel",
+                    "symfony"
                   ]
                 },
                 "ssl": {

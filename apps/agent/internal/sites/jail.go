@@ -135,6 +135,12 @@ func (r *record) syncCLI() error {
 			if err := add("php", link("php"+series)); err != nil {
 				return err
 			}
+			// se lo trova, "octane:install" non ne scarica una copia nel sito
+			if r.usesFrankenPHP() {
+				if err := add("frankenphp", link(instance.FrankenPHPServer())); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	for index, series := range node {

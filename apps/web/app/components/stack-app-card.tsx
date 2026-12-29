@@ -292,7 +292,7 @@ export function StackAppCard({
                       Aggiorna
                     </Button>
                   ) : null}
-                  {instance.installed && app.category === "runtime" ? null : instance.installed ? (
+                  {instance.installed && instance.serviceState === null ? null : instance.installed ? (
                     <>
                       <Button
                         variant="outline"

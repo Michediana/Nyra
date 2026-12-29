@@ -564,11 +564,11 @@ func (t *gitTask) restartApp() {
 	mu.Lock()
 	defer mu.Unlock()
 	r := readRecord(t.domain)
-	if r == nil || r.Kind != "node" || !isEnabled(r.Domain) || stack.Simulated() {
+	if r == nil || r.Kind != "node" && r.workerScript() == "" || !isEnabled(r.Domain) || stack.Simulated() {
 		return
 	}
 	t.say("\n==> Riavvio l'app")
-	warning, err := r.startApp()
+	warning, err := r.restart()
 	if err != nil {
 		warning = err.Error()
 	}

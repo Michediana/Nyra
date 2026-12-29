@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// rewrites sono le regole di ogni tipo di sito, oltre a "default". Valgono con
-// il solo nginx: Apache e OpenLiteSpeed leggono i .htaccess del sito.
+// rewrites sono le regole di ogni tipo di sito, oltre a "default". Valgono
+// quando i file li serve nginx: Apache e OpenLiteSpeed leggono i .htaccess del sito.
 var rewrites = map[string][]string{
 	"php":    {"none", "wordpress", "prestashop"},
 	"static": {"spa", "html"},

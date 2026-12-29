@@ -3,16 +3,17 @@ import { PkgJobId, PkgJobState, ServiceState } from "./catalog.js";
 
 /** App che Nyra installa da sé sotto /nyra, estraendo i pacchetti ufficiali
  * firmati: più serie della stessa app possono convivere, tranne per i web server. */
-export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "lsphp", "mariadb", "mysql", "mongodb", "redis", "node"]);
+export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "lsphp", "frankenphp", "mariadb", "mysql", "mongodb", "redis", "node"]);
 export type StackAppId = z.infer<typeof StackAppId>;
 
 /** Serie di una versione ("11.4", "24" per Node.js): identifica l'istanza e la sua cartella. */
 export const StackSeries = z.string().regex(/^\d{1,4}(\.\d{1,4})?$/, "invalid series");
 export type StackSeries = z.infer<typeof StackSeries>;
 
-/** Versione completa ("11.4.14"). La forma è solo la prima barriera: l'agent
+/** Versione completa ("11.4.14"). Quella di FrankenPHP contiene prima la versione
+ * di PHP ("8.5.14-1.14.3"). La forma è solo la prima barriera: l'agent
  * accetta soltanto versioni presenti nell'indice ufficiale che ha letto lui. */
-export const StackVersionId = z.string().regex(/^\d{1,4}(\.\d{1,4}){1,3}$/, "invalid version");
+export const StackVersionId = z.string().regex(/^\d{1,4}(\.\d{1,4}){1,3}(-\d{1,4}(\.\d{1,4}){2})?$/, "invalid version");
 export type StackVersionId = z.infer<typeof StackVersionId>;
 
 /** stable: serie corrente senza una scadenza lunga dichiarata come le LTS. */
@@ -57,7 +58,7 @@ export const StackInstance = z.object({
   port: z.number().int(),
   /** false quando l'app è stata rimossa conservando i dati. */
   installed: z.boolean(),
-  /** null quando l'app non è installata o non è un servizio (Node.js, LSPHP). */
+  /** null quando l'app non è installata o non è un servizio (Node.js, LSPHP, FrankenPHP). */
   serviceState: ServiceState.nullable(),
   /** Cosa non va nel servizio, già spiegato; null se va tutto bene. */
   problem: z.string().nullable(),

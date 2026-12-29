@@ -17,7 +17,8 @@ import (
 // Dietro nginx un sito può essere servito da Apache o OpenLiteSpeed, e ogni
 // versione di PHP ha un pool per sito. Ognuno di questi programmi ha un solo
 // file con tutti i suoi siti abilitati, riscritto da capo ogni volta. I siti con
-// OpenLiteSpeed usano LSPHP (lsphp.go).
+// OpenLiteSpeed usano LSPHP (lsphp.go), quelli con FrankenPHP il loro server
+// (frankenphp.go).
 
 type engine struct {
 	name string
@@ -48,7 +49,7 @@ func targets() ([]target, error) {
 	}
 	for _, version := range versions {
 		err := add("php", version, engine{"PHP " + version, phpConf}, func(r *record) bool {
-			return r.Kind == "php" && !r.usesLSPHP() && *r.PHPVersion == version
+			return r.Kind == "php" && r.phpApp() == "php" && *r.PHPVersion == version
 		})
 		if err != nil {
 			return nil, err
@@ -65,8 +66,10 @@ func targets() ([]target, error) {
 var engines = map[string]engine{
 	"apache":        {"Apache", apacheConf},
 	"openlitespeed": {"OpenLiteSpeed", litespeedConf},
+	"frankenphp":    {name: "FrankenPHP"}, // non ha un server comune: vedi frankenphp.go
 }
 
+// engineIDs sono i web server comuni a più siti.
 var engineIDs = []string{"apache", "openlitespeed"}
 
 func init() { stack.InUse, stack.Upgraded = usedBy, upgraded }
@@ -80,7 +83,7 @@ func usedBy(app, series string) []string {
 	}
 	out := []string{}
 	for _, r := range records() {
-		if app == "nginx" || app == r.Engine || r.Kind == "php" && app == r.phpApp() && *r.PHPVersion == series ||
+		if app == "nginx" || slices.Contains(engineIDs, app) && app == r.Engine || r.Kind == "php" && app == r.phpApp() && *r.PHPVersion == series ||
 			app == "node" && r.Kind == "node" && *r.NodeVersion == series {
 			out = append(out, r.Domain)
 		}
@@ -106,15 +109,16 @@ func (f frontend) phpVersions() ([]string, error) {
 	return out, err
 }
 
-// lsphpVersions sono quelle che può usare un sito con OpenLiteSpeed.
-func (f frontend) lsphpVersions() ([]string, error) {
+// serviceVersions sono quelle dei siti che usano LSPHP o FrankenPHP.
+func (f frontend) serviceVersions(app string) ([]string, error) {
 	if !f.managed {
 		return []string{}, nil
 	}
-	return stack.Series("lsphp")
+	return stack.Series(app)
 }
 
-// engines sono i web server che si possono mettere dietro nginx.
+// engines sono i web server che si possono mettere dietro nginx. FrankenPHP c'è
+// sempre: il pannello lo scarica quando serve.
 func (f frontend) engines() ([]string, error) {
 	out := []string{}
 	if !f.managed {
@@ -129,7 +133,7 @@ func (f frontend) engines() ([]string, error) {
 			out = append(out, id)
 		}
 	}
-	return out, nil
+	return append(out, "frankenphp"), nil
 }
 
 // checkRequirements dice subito cosa manca, invece di attivare un sito che
@@ -150,7 +154,7 @@ func (r *record) checkRequirements(f frontend) error {
 		}
 		if !slices.Contains(available, r.Engine) {
 			if !f.managed {
-				return errors.New("Apache e OpenLiteSpeed si possono usare solo con l'nginx installato dall'App Store di Nyra")
+				return errors.New("gli altri web server si possono usare solo con l'nginx installato dall'App Store di Nyra")
 			}
 			return fmt.Errorf("%s non è installato: installalo dall'App Store", engines[r.Engine].name)
 		}
@@ -161,8 +165,7 @@ func (r *record) checkRequirements(f frontend) error {
 			return err
 		}
 		if instance == nil {
-			name := map[string]string{"php": "PHP", "lsphp": "LSPHP"}[r.phpApp()]
-			return fmt.Errorf("%s %s non è installato: installalo dall'App Store", name, *r.PHPVersion)
+			return fmt.Errorf("%s %s non è installato: installalo dall'App Store", phpNames[r.phpApp()], *r.PHPVersion)
 		}
 	}
 	return nil
@@ -194,8 +197,11 @@ func syncEngines() (warning string, err error) {
 			return "", err
 		}
 	}
-	if err := syncLSPHP(true); err != nil {
+	if warning, err = syncPHPServices(true); err != nil {
 		return "", err
+	}
+	if warning != "" {
+		warnings = append(warnings, warning)
 	}
 	for i, t := range programs {
 		server, content := t.server, contents[i]
@@ -223,7 +229,7 @@ func syncEngines() (warning string, err error) {
 			warnings = append(warnings, fmt.Sprintf("%s non ha riletto la configurazione (è in esecuzione?): %v", t.name, err))
 		}
 	}
-	if err := syncLSPHP(false); err != nil {
+	if _, err := syncPHPServices(false); err != nil {
 		warnings = append(warnings, err.Error())
 	}
 	for _, t := range programs {
@@ -353,7 +359,7 @@ func litespeedConf(server stack.Instance, sites []*record) (string, error) {
 	for _, r := range sites {
 		index, handler := "index.html, index.htm", ""
 		if r.Kind == "php" {
-			options, err := r.lsphpOptions()
+			options, err := r.phpOptions()
 			if err != nil {
 				return "", err
 			}
@@ -371,7 +377,7 @@ func litespeedConf(server stack.Instance, sites []*record) (string, error) {
   scripthandler {
     add lsapi:%[1]s php
   }
-`, r.User, r.lsphpSocket(), options.processes, r.webTimeout())
+`, r.User, phpService{r, "lsphp"}.socket(), options.processes, r.webTimeout())
 		}
 		fmt.Fprintf(&conf, `
 virtualhost %[1]s {

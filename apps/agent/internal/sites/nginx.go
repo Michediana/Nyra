@@ -129,9 +129,14 @@ func phpUpstream(version string) string {
 	return "127.0.0.1:9000"
 }
 
+// servesFiles: nginx serve i file e a un altro programma passa solo PHP.
+func (r *record) servesFiles() bool {
+	return !r.isProxy() && (r.Engine == "nginx" || r.Engine == "frankenphp")
+}
+
 // backendConf è la parte comune ai blocchi 80 e 443.
 func (r *record) backendConf(f frontend) (string, error) {
-	if r.Engine != "nginx" {
+	if !r.isProxy() && !r.servesFiles() {
 		server, err := stack.Installed(r.Engine, "")
 		if err != nil {
 			return "", err
@@ -166,12 +171,20 @@ func (r *record) backendConf(f frontend) (string, error) {
 `, *r.ProxyPort), nil
 	case "php":
 		upstream := phpUpstream(*r.PHPVersion)
-		if f.managed {
+		if f.managed && !r.usesFrankenPHP() {
 			socket, err := r.phpSocket()
 			if err != nil {
 				return "", err
 			}
 			upstream = "unix:" + socket
+		}
+		pass := fmt.Sprintf(`        include %s;
+        fastcgi_pass %s;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+`, f.fastcgi, upstream)
+		if r.usesFrankenPHP() {
+			pass = r.frankenphpProxy()
 		}
 		before, fallback, after := r.phpRewrite()
 		return fmt.Sprintf(`    root %s;
@@ -180,12 +193,8 @@ func (r *record) backendConf(f frontend) (string, error) {
         try_files $uri $uri/ %s;
     }
     location ~ \.php$ {
-        include %s;
-        fastcgi_pass %s;
-        fastcgi_index index.php;
-        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-    }
-%s`, r.docRoot(), before, fallback, f.fastcgi, upstream, after), nil
+%s    }
+%s`, r.docRoot(), before, fallback, pass, after), nil
 	}
 	return fmt.Sprintf(`    root %s;
     index index.html index.htm;
@@ -217,7 +226,7 @@ func (r *record) nginxConf() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if nginx.managed && r.Engine == "nginx" && !r.isProxy() {
+	if nginx.managed && r.servesFiles() {
 		// nginx legge i file di tutti i siti: un collegamento verso il file di
 		// un altro proprietario non va seguito. Si controlla da dopo la cartella
 		// del sito: quella pubblica è sua e può essere un collegamento

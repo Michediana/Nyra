@@ -26,9 +26,11 @@ type recipe struct {
 	port     int                                // prima porta da provare, 0 se l'app non ne usa
 	fixed    []int                              // porte obbligatorie, al posto di port
 	packages func(series string) *regexp.Regexp // pacchetti da estrarre, tra quelli del repository apt
-	skip     *regexp.Regexp                     // librerie richieste dai pacchetti ma inutili qui
-	system   []string                           // altri pacchetti di sistema necessari
-	binaries []string                           // di questi si verificano le librerie; percorsi relativi, anche con *
+	// follow: dello stesso repository si estraggono anche le dipendenze con questo nome
+	follow   *regexp.Regexp
+	skip     *regexp.Regexp // librerie richieste dai pacchetti ma inutili qui
+	system   []string       // altri pacchetti di sistema necessari
+	binaries []string       // di questi si verificano le librerie; percorsi relativi, anche con *
 	versions func(distro, codename string) ([]Version, error)
 	// extra sono pacchetti della distribuzione estratti insieme al programma
 	extra []string
@@ -74,7 +76,7 @@ type source struct {
 
 type command []string
 
-var recipes = []*recipe{nginx, apache, openlitespeed, php, lsphp, mariadb, mysql, mongodb, redis, node}
+var recipes = []*recipe{nginx, apache, openlitespeed, php, lsphp, frankenphp, mariadb, mysql, mongodb, redis, node}
 
 func recipeByID(id string) *recipe {
 	for _, app := range recipes {

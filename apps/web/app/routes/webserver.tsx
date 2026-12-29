@@ -50,6 +50,7 @@ import {
   post,
   siteFilesUrl,
   sitePageUrl,
+  restartable,
   siteSettings,
   siteUrl,
   phpChoices,
@@ -111,7 +112,7 @@ function KindCell({
 }
 
 export default function Webserver({ loaderData }: Route.ComponentProps) {
-  const { sites, supported, message, phpVersions, lsphpVersions, nodeVersions, engines, error } = loaderData;
+  const { sites, supported, message, phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines, error } = loaderData;
   const role = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard")?.user.role;
   const canOperate = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
@@ -125,7 +126,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
   // l'operazione è riuscita, ma ad esempio nginx è fermo
   const [warning, setWarning] = useState<string | null>(null);
 
-  const options = { phpVersions, lsphpVersions, nodeVersions, engines };
+  const options = { phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines };
 
   const finish = async (request: Promise<PostResult>) => {
     setBusy(true);
@@ -331,7 +332,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-auto">
-                            {site.kind === "node" ? (
+                            {restartable(site) ? (
                               <>
                                 <DropdownMenuItem
                                   disabled={!canOperate || busy || !site.enabled}

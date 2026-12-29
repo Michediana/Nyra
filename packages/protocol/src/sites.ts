@@ -40,9 +40,10 @@ export const SiteStartCommand = z
 export type SiteStartCommand = z.infer<typeof SiteStartCommand>;
 
 /** Chi serve i file e il PHP di un sito. nginx riceve sempre le richieste:
- * con apache e openlitespeed le passa a quel server, che legge i .htaccess.
+ * con apache e openlitespeed le passa a quel server, che legge i .htaccess; con
+ * frankenphp gli passa solo quelle PHP e serve da sé i file.
  * Non vale per i siti proxy e Node.js. */
-export const SiteEngine = z.enum(["nginx", "apache", "openlitespeed"]);
+export const SiteEngine = z.enum(["nginx", "apache", "openlitespeed", "frankenphp"]);
 export type SiteEngine = z.infer<typeof SiteEngine>;
 
 /** Sottocartella del sito esposta sul web ("public"); vuota se è il sito intero.
@@ -65,6 +66,13 @@ export type SitePublicDir = z.infer<typeof SitePublicDir>;
  * Una regola che non vale per il tipo di sito diventa default. */
 export const SiteRewrite = z.enum(["default", "none", "wordpress", "prestashop", "spa", "html"]);
 export type SiteRewrite = z.infer<typeof SiteRewrite>;
+
+/** Con FrankenPHP l'app può restare in memoria tra una richiesta e l'altra.
+ * - laravel: serve Octane, che crea public/frankenphp-worker.php
+ * - symfony: usa public/index.php, dalla 7.4 o con runtime/frankenphp-symfony
+ * Finché il file non c'è il sito funziona senza. Con gli altri motori diventa none. */
+export const SiteWorker = z.enum(["none", "laravel", "symfony"]);
+export type SiteWorker = z.infer<typeof SiteWorker>;
 
 export const SiteLetsencryptEmail = z
   .string()
@@ -109,6 +117,7 @@ export const SiteSettings = z
     engine: SiteEngine.default("nginx"),
     publicDir: SitePublicDir.default(""),
     rewrite: SiteRewrite.default("default"),
+    worker: SiteWorker.default("none"),
     ssl: SiteSsl.default(() => ({ ...SSL_NONE })),
   })
   .refine((site) => site.kind !== "php" || site.phpVersion !== null, {
@@ -153,6 +162,7 @@ export const Site = z.object({
   engine: SiteEngine,
   publicDir: SitePublicDir,
   rewrite: SiteRewrite,
+  worker: SiteWorker,
   ssl: SiteSsl,
   /** true quando i file del certificato esistono sul disco: solo allora il
    * vhost espone anche la porta 443. */
@@ -185,6 +195,8 @@ export const SiteListResult = z.object({
   phpVersions: z.array(SitePhpVersion),
   /** Quelle dei siti con OpenLiteSpeed, che usa il PHP di LiteSpeed (LSPHP). */
   lsphpVersions: z.array(SitePhpVersion),
+  /** Quelle dei siti con FrankenPHP, che contiene il suo PHP. */
+  frankenphpVersions: z.array(SitePhpVersion),
   /** Serie di Node.js che un sito può usare, dalla più recente. */
   nodeVersions: z.array(SiteNodeVersion),
   /** Server installati che si possono mettere dietro nginx. */
@@ -192,7 +204,7 @@ export const SiteListResult = z.object({
 });
 export type SiteListResult = z.infer<typeof SiteListResult>;
 
-/** access ed error sono di nginx; engine è il log di Apache o OpenLiteSpeed. */
+/** access ed error sono di nginx; engine è il log di Apache, OpenLiteSpeed o FrankenPHP. */
 export const SiteLogSource = z.enum(["access", "error", "engine"]);
 export type SiteLogSource = z.infer<typeof SiteLogSource>;
 

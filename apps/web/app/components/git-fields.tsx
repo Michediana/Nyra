@@ -362,10 +362,13 @@ export function GitDeployFields({
   value,
   onChange,
   kind,
+  worker,
 }: {
   value: GitDraft;
   onChange: Change;
   kind: SiteKind;
+  /** l'app resta in memoria, quindi va riavviata */
+  worker: boolean;
 }) {
   const examples = SCRIPT_EXAMPLES[kind] ?? [];
   return (
@@ -435,7 +438,7 @@ export function GitDeployFields({
         <p className="text-xs text-muted-foreground">
           Comandi di bash eseguiti dopo aver aggiornato i file, con l&apos;utente del sito e dalla
           cartella di destinazione. Al primo errore si ferma.
-          {kind === "node" ? " Alla fine Nyra riavvia l'app." : ""}
+          {kind === "node" || worker ? " Alla fine Nyra riavvia l'app." : ""}
         </p>
       </div>
       <div className="flex flex-col gap-2">

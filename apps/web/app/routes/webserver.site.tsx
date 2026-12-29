@@ -88,6 +88,7 @@ import {
   post,
   saveSite,
   siteFilesUrl,
+  restartable,
   siteSettings,
   siteUrl,
   usesEngine,
@@ -101,11 +102,11 @@ import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/webserver.site";
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
-  const { sites, error, phpVersions, lsphpVersions, nodeVersions, engines } = await loadSites();
+  const { sites, error, phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines } = await loadSites();
   return {
     site: sites.find((site) => site.domain === params.domain) ?? null,
     sites,
-    options: { phpVersions, lsphpVersions, nodeVersions, engines },
+    options: { phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines },
     error,
   };
 }
@@ -513,7 +514,7 @@ function SitePage({
               </Link>
             </Button>
           ) : null}
-          {site.kind === "node" ? (
+          {restartable(site) ? (
             <Button
               variant="outline"
               size="sm"

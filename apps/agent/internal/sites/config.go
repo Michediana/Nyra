@@ -24,9 +24,9 @@ func init() {
 		if err := run(); err != nil {
 			return err
 		}
-		if currentFrontend().managed { // il php.ini di ogni LSPHP parte da quello comune
-			if err := syncLSPHP(true); err != nil {
-				log.Print(err)
+		if currentFrontend().managed { // il php.ini di LSPHP e FrankenPHP parte da quello comune
+			if warning, err := syncPHPServices(true); err != nil || warning != "" {
+				log.Print(warning, err)
 			}
 		}
 		for _, r := range records() { // la riga di comando usa lo stesso php.ini

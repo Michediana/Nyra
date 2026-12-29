@@ -48,7 +48,8 @@ var simulatedVersions = map[string][][3]string{
 	"openlitespeed": {{"1.9.6", "stable"}},
 	"php": {{"8.5.14", "stable", "2029-12-31"}, {"8.4.29", "stable", "2028-12-31"}, {"8.3.38", "stable", "2027-12-31"},
 		{"7.4.33", "eol", "2022-11-28"}},
-	"lsphp": {{"8.5.14", "stable", "2029-12-31"}, {"8.4.29", "stable", "2028-12-31"}, {"8.3.38", "stable", "2027-12-31"}},
+	"frankenphp": {{"8.6.1-1.14.3", "stable", "2030-12-31"}, {"8.5.14-1.14.3", "stable", "2029-12-31"}, {"8.4.29-1.14.3", "stable", "2028-12-31"}},
+	"lsphp":      {{"8.5.14", "stable", "2029-12-31"}, {"8.4.29", "stable", "2028-12-31"}, {"8.3.38", "stable", "2027-12-31"}},
 }
 
 func (*simulated) versions(app *recipe) ([]Version, error) {

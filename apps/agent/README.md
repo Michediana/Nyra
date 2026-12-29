@@ -42,11 +42,11 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Un sito può essere collegato a più database (`site.database.link`). In `site.json` restano solo istanza e nome: gli utenti si leggono dall'istanza e la password non viene conservata. Eliminare il sito (`site.delete`), o scollegarlo, non tocca i database.
 - I file si eliminano solo con `deleteFiles`: la cartella viene spostata e cancellata in background, e se il server si riavvia si finisce alla partenza. I database li elimina il pannello, uno per volta e prima del sito: se uno fallisce il sito resta.
 - Ogni ora, e all'avvio, l'agent rinnova i certificati Let's Encrypt a cui resta meno di un terzo della durata e ricarica nginx se un certificato è cambiato, anche se l'ha rinnovato il timer di certbot o se uno manuale è stato sostituito. Dopo un errore riprova ogni 12 ore. I siti spenti non si rinnovano.
-- `site.logs` legge gli accessi e gli errori di nginx e il log di Apache o OpenLiteSpeed; `site.app.logs` quello dell'app Node.js.
+- `site.logs` legge gli accessi e gli errori di nginx e il log di Apache, OpenLiteSpeed o FrankenPHP; `site.app.logs` quello dell'app Node.js.
 - Un sito PHP o statico può esporre solo una sua sottocartella (`publicDir`, es. `public`), che può passare da un collegamento (`current/public`). Se manca viene creata solo insieme al sito. Il proprietario del sito può sempre cambiarla con un collegamento verso un altro: nginx segue solo quelli verso file dello stesso proprietario, contando dalla cartella del sito, e Apache gira con l'utente del sito. OpenLiteSpeed non controlla la cartella radice, quindi con lui non si può usare.
-- Le regole di riscrittura (`rewrite`, in `rewrite.go`) valgono con il solo nginx: gli altri leggono i `.htaccess`. Quelle di PrestaShop seguono la sua documentazione.
+- Le regole di riscrittura (`rewrite`, in `rewrite.go`) valgono con il solo nginx e con FrankenPHP: gli altri leggono i `.htaccess`. Quelle di PrestaShop seguono la sua documentazione.
 - I file e le cartelle che iniziano con un punto (`.env`, `.git`) non si aprono mai dal web, tranne `/.well-known`. I siti creati prima di questa regola la prendono al primo salvataggio o alla riattivazione.
-- Nginx riceve sempre le richieste. Ogni sito statico o PHP sceglie se farsi servire da nginx stesso, da Apache o da OpenLiteSpeed (`engine`), che ascoltano solo su `127.0.0.1`.
+- Nginx riceve sempre le richieste. Ogni sito statico o PHP sceglie se farsi servire da nginx stesso, da Apache o da OpenLiteSpeed (`engine`), che ascoltano solo su `127.0.0.1`. Un sito PHP può usare anche FrankenPHP.
 - Apache e OpenLiteSpeed hanno un solo file con tutti i loro siti abilitati, `/nyra/etc/<app>/sites.conf`, riscritto e verificato a ogni modifica. Se non è valido torna quello di prima.
 - OpenLiteSpeed legge i `.htaccess` solo all'avvio: dopo una modifica va riavviato.
 - OpenLiteSpeed si ricarica avviando un processo nuovo e nel frattempo ignora altri reload: l'agent aspetta che sia pronto, circa un secondo a modifica. I siti attivi continuano a rispondere.
@@ -65,6 +65,10 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Il php.ini di quel sito è in `/nyra/etc/lsphp/sites/<utente>`: quello comune, più i limiti e le direttive del pannello, tradotte dal formato di PHP-FPM. `php_admin_value` diventa un valore normale, che il sito può cambiare con `ini_set`. LSPHP non legge i file `.user.ini`. Gli errori di PHP finiscono nel log di OpenLiteSpeed del sito.
 - Quando cambia qualcosa, LSPHP riceve un socket nuovo, che prende il posto del vecchio in un colpo solo. I processi vecchi finiscono le richieste in corso (`KillMode=process`: OpenLiteSpeed rieseguirebbe da capo quelle interrotte), non ne ricevono altre ed escono. Con il solo riavvio del servizio continuerebbero a rispondere con le impostazioni di prima.
 - OpenLiteSpeed non tiene aperte le connessioni a PHP (`persistConn 0`): una inattiva occupa un processo di PHP, e `maxConns` vale per ognuno dei suoi processi. Alcuni li terrebbero tutti e le altre richieste resterebbero in attesa.
+- FrankenPHP (`sites/frankenphp.go`, app `frankenphp`) contiene il suo PHP e, come LSPHP, il pannello lo scarica al salvataggio. Ogni sito PHP che lo sceglie ha un suo server, `nyra-frankenphp-<utente>`, con l'utente del sito: systemd tiene aperto il socket e lo avvia alla prima richiesta. A differenza di LSPHP poi resta acceso.
+- I file li serve nginx, che sceglie anche lo script come con PHP-FPM: valgono le regole di riscrittura e la protezione dei file nascosti, non i `.htaccess`. Indirizzo richiesto, IP del visitatore e HTTPS arrivano a PHP in intestazioni `X-Nyra-*`, che nginx sostituisce sempre.
+- Con la modalità worker (`worker`: `laravel` o `symfony`) l'app resta in memoria. Finché manca il suo script il sito funziona in modalità classica e il pannello avvisa. Dopo aver cambiato i file va riavviata con `site.app.restart`; i deploy da Git lo fanno da sé.
+- Durante un riavvio di FrankenPHP le richieste in corso hanno 10 secondi per finire e le nuove aspettano. Il log è nel journal. Le direttive PHP si scrivono nel formato di PHP-FPM, come per LSPHP: `pm.max_children` è il numero massimo di thread.
 - La cache delle pagine di OpenLiteSpeed (LSCache) si accende sito per sito (`site.cache.write`, `sites/cache.go`) e salva solo le risposte per cui lo chiede l'applicazione, di solito con un plugin. Ogni sito ha la sua cartella in `/nyra/data/openlitespeed/cachedata`, tolta quando non serve più.
 - Per le applicazioni senza plugin ci sono le regole (`site.cache.rules`, `sites/cacherules.go`): percorsi con una durata ed esclusioni. Valgono solo per le richieste GET senza cookie, a parte quelli innocui (statistiche e quelli indicati): chi ne ha uno sconosciuto passa sempre da PHP. Le risposte che impostano un cookie non si salvano.
 - Le regole vincono su `Cache-Control: no-store` dell'applicazione, non su `X-LiteSpeed-Cache-Control: no-cache`. Cambiandole cambia la cartella, così le pagine salvate con le vecchie spariscono.
@@ -92,7 +96,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 
 ## App sotto `/nyra`
 
-Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
+Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
 
 | Percorso | Contenuto |
 |---|---|
@@ -111,6 +115,8 @@ Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, MariaDB, MySQL, MongoDB, Redis e Node.
 - Aggiungere o modificare un sito PHP ricarica la sua versione di PHP: le richieste in corso hanno 10 secondi per finire.
 - I log ruotano ogni giorno e restano 14 giorni, con `logrotate` (`/etc/logrotate.d/nyra-*`). OpenLiteSpeed ruota i suoi da sé.
 - Apache e PHP arrivano dai repository di Ondřej Surý, perché i due progetti non pubblicano binari propri. Di ogni serie c'è solo l'ultima versione.
+- FrankenPHP arriva dal repository indicato da frankenphp.dev (`pkg.henderkes.com`), uno per serie di PHP e ognuno con la sua chiave: una serie nuova va aggiunta in `stack/frankenphp.go`. La versione unisce quella di PHP e quella del server (`8.5.14-1.14.3`), così si vedono gli aggiornamenti di entrambi.
+- I suoi pacchetti contengono anche le librerie, cercate in `/usr/lib/php-zts/lib`: all'estrazione l'agent rende relativo quel percorso dentro i programmi (`relocate`).
 - Un'app che serve dei siti non si può rimuovere.
 - La cartella si cambia con `NYRA_HOME`. Fuori restano il servizio `nyra-<app>@<serie>`, il socket in `/run` e le librerie di sistema, installate con apt.
 - Si possono installare solo versioni che l'indice ufficiale pubblica per la distribuzione e la CPU in uso.
@@ -299,6 +305,8 @@ NYRA_TEST_SSH=1 go test -run TestSiteFTPSReal ./contract   # come sopra: FTPS, i
 NYRA_TEST_NGINX=/nyra/server/nginx/current/usr/sbin/nginx go test -run WAF ./internal/sites   # regole del WAF; NYRA_TEST_WAF_URLS=<file> prova anche indirizzi veri, che non devono essere bloccati
 NYRA_TEST_GIT=1 go test -run TestGitReal ./contract   # come sopra: deploy da Git, webhook, script e coda, con nginx, PHP e Node.js
 NYRA_TEST_GIT=1 go test -run TestGitAccessReal ./contract   # come sopra: deploy key, token, sottomoduli e git push
+NYRA_TEST_FRANKENPHP=8.5 go test -run TestFrankenPHPReal ./contract   # come root, dove l'nginx di Nyra c'è già: un sito con FrankenPHP, classico e worker
+NYRA_TEST_FRANKENPHP=8.5 NYRA_TEST_FRANKENPHP_APPS=1 go test -run TestFrankenPHPApps ./contract   # come sopra: Laravel con Octane e la demo di Symfony, da GitHub
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```
 

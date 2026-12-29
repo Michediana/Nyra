@@ -45,7 +45,7 @@ var lsphp = &recipe{
 func checkINI(p paths, file string) command {
 	return command{"env", "PHP_INI_SCAN_DIR=" + phpScanDir(p), "/bin/sh", "-c",
 		`out=$("$0" -c "$1" -v 2>&1) || { echo "$out"; exit 1; }; case $out in *"syntax error"*) echo "$out"; exit 1;; esac`,
-		lsphpBase(p) + "/bin/php", file}
+		phpProgram(p), file}
 }
 
 // CheckINI verifica un php.ini con questo PHP.
@@ -67,11 +67,16 @@ func lsphpBase(p paths) string {
 
 // PHPProgram è il PHP per la riga di comando dell'istanza, LSPHPServer quello
 // che risponde a OpenLiteSpeed.
-func (i Instance) PHPProgram() string {
-	if i.App == "lsphp" {
-		return lsphpBase(pathsOf(i)) + "/bin/php"
+func (i Instance) PHPProgram() string { return phpProgram(pathsOf(i)) }
+
+func phpProgram(p paths) string {
+	switch p.app {
+	case "lsphp":
+		return lsphpBase(p) + "/bin/php"
+	case "frankenphp":
+		return filepath.Join(p.current(), "usr/bin/php-zts")
 	}
-	return i.Program("usr/bin/php" + i.Series)
+	return filepath.Join(p.current(), "usr/bin/php"+p.series)
 }
 
 func (i Instance) LSPHPServer() string { return lsphpBase(pathsOf(i)) + "/bin/lsphp" }

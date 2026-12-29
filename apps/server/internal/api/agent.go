@@ -26,7 +26,7 @@ type agentRoute struct {
 	panel     bool // aggiunge le porte del pannello, che il firewall non deve chiudere
 }
 
-var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "nodeVersion", "startCommand", "engine", "publicDir", "rewrite", "ssl"}
+var siteFields = []string{"domain", "aliases", "kind", "phpVersion", "proxyPort", "nodeVersion", "startCommand", "engine", "publicDir", "rewrite", "worker", "ssl"}
 
 var agentRoutes = map[string]agentRoute{
 	"POST /api/system/service-restart": {role: "operator", operation: "service.restart", fields: []string{"service"}},

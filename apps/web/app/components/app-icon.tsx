@@ -8,6 +8,7 @@ const LOGOS: Record<string, string> = {
   openlitespeed: "/app-icons/openlitespeed.png",
   php: "/app-icons/php.svg",
   lsphp: "/app-icons/php.svg",
+  frankenphp: "/app-icons/frankenphp.svg",
   node: "/app-icons/node.svg",
   mariadb: "/app-icons/mariadb.svg",
   mysql: "/app-icons/mysql.svg",

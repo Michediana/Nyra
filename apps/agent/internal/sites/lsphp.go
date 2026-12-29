@@ -1,11 +1,8 @@
 package sites
 
 import (
-	"errors"
+	"cmp"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,36 +11,18 @@ import (
 	"nyra/agent/internal/system"
 )
 
-// OpenLiteSpeed usa sempre il PHP di LiteSpeed (LSPHP). Ogni sito ha il suo, con
-// l'utente del sito: systemd tiene aperto il socket e avvia il servizio alla
-// prima richiesta; dopo un'ora senza richieste il servizio esce da sé.
-
-const lsphpSockets = "/run/nyra-lsphp"
+// OpenLiteSpeed usa sempre il PHP di LiteSpeed (LSPHP), uno per sito (vedi
+// phpservice.go). Dopo un'ora senza richieste il servizio esce da sé.
 
 func (r *record) usesLSPHP() bool { return r.Kind == "php" && r.Engine == "openlitespeed" }
 
-// phpApp è l'app dello stack che esegue il PHP del sito.
-func (r *record) phpApp() string {
-	if r.usesLSPHP() {
-		return "lsphp"
-	}
-	return "php"
-}
-
-func (r *record) lsphpSocket() string { return lsphpSockets + "/" + r.User + ".sock" }
-func (r *record) lsphpUnit(kind string) string {
-	return "/etc/systemd/system/nyra-lsphp-" + r.User + "." + kind
-}
-func (r *record) lsphpDir() string {
-	return filepath.Join(system.Home(), "etc", "lsphp", "sites", r.User)
-}
-
-// poolOptions sono le direttive di un pool PHP-FPM, tradotte per LSPHP.
+// poolOptions sono le direttive di un pool PHP-FPM, tradotte per LSPHP e
+// FrankenPHP.
 type poolOptions struct {
 	ini         strings.Builder
 	environment strings.Builder
 	processes   int
-	requests    int
+	requests    int // 0 se non è indicato
 }
 
 var (
@@ -56,8 +35,8 @@ var (
 // translatePool legge le direttive nel formato di PHP-FPM, così quelle scritte
 // dal pannello valgono con ogni web server. Ciò che non si può tradurre è un
 // errore: ignorarlo in silenzio sarebbe peggio.
-func translatePool(text string, processes int) (*poolOptions, error) {
-	out := &poolOptions{processes: processes, requests: 500}
+func translatePool(text string, processes int, engine string) (*poolOptions, error) {
+	out := &poolOptions{processes: processes}
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
 		if line == "" || line[0] == ';' || line[0] == '#' {
@@ -87,9 +66,9 @@ func translatePool(text string, processes int) (*poolOptions, error) {
 		case kind == "pm.max_requests" && name == "":
 			err = number(&out.requests)
 		case (kind == "pm" || strings.HasPrefix(kind, "pm.")) && name == "":
-			// quando avviare e fermare i processi lo decide LSPHP
+			// quando avviare e fermare i processi lo decide il server
 		default:
-			err = fmt.Errorf("PHP: %q non si può usare con OpenLiteSpeed. Valgono php_value, php_flag, php_admin_value, php_admin_flag, env, pm.max_children e pm.max_requests", line)
+			err = fmt.Errorf("PHP: %q non si può usare con %s. Valgono php_value, php_flag, php_admin_value, php_admin_flag, env, pm.max_children e pm.max_requests", line, engine)
 		}
 		if err != nil {
 			return nil, err
@@ -98,42 +77,35 @@ func translatePool(text string, processes int) (*poolOptions, error) {
 	return out, nil
 }
 
-func (r *record) lsphpOptions() (*poolOptions, error) {
+// phpOptions sono i limiti del sito e le direttive aggiunte dal pannello.
+func (r *record) phpOptions() (*poolOptions, error) {
+	engine := "OpenLiteSpeed"
+	if r.usesFrankenPHP() {
+		engine = phpNames[r.phpApp()]
+	}
 	custom, err := r.custom("php")
 	if err != nil {
 		return nil, err
 	}
-	options, err := translatePool(r.php().poolConf(custom)+custom, r.phpProcesses())
+	options, err := translatePool(r.php().poolConf(custom)+custom, r.phpProcesses(), engine)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", r.Domain, err)
 	}
 	return options, nil
 }
 
-// lsphpFiles sono il php.ini del sito (quello comune più i suoi limiti) e i due
-// file di systemd.
-func (r *record) lsphpFiles(server *stack.Instance) (ini, socket, service string, err error) {
-	options, err := r.lsphpOptions()
+func (s phpService) lsphpFiles(server *stack.Instance) (files phpFiles, err error) {
+	options, err := s.phpOptions()
 	if err != nil {
-		return "", "", "", err
+		return files, err
 	}
-	base, err := os.ReadFile(server.Config("php.ini"))
-	if err != nil {
-		return "", "", "", err
+	if files.ini, err = s.siteINI(server, options); err != nil {
+		return files, err
 	}
-	data := siteData(r.User)
-	ini = fmt.Sprintf(`; Generato da Nyra: non modificare a mano, viene riscritto dal pannello.
-%s
-; --- %s
-[PHP]
-sys_temp_dir = %[3]s/tmp
-upload_tmp_dir = %[3]s/tmp
-session.save_path = %[3]s/sessions
-%[4]s`, base, r.Domain, data, options.ini.String())
 
 	// nasce con un altro nome e prende il posto di quello vecchio solo quando è
-	// pronto: renewLSPHP non lascia un momento senza
-	socket = fmt.Sprintf(`# Creato da Nyra: viene riscritto dal pannello.
+	// pronto: chi lo rinnova non lascia un momento senza
+	files.socket = fmt.Sprintf(`# Creato da Nyra: viene riscritto dal pannello.
 [Unit]
 Description=PHP di %[1]s (Nyra)
 
@@ -148,12 +120,15 @@ Backlog=511
 
 [Install]
 WantedBy=sockets.target
-`, r.Domain, r.lsphpSocket(), r.User, stack.WebUser)
+`, s.Domain, s.socket(), s.User, stack.WebUser)
 
 	// Per fermarlo si termina solo il processo principale: gli altri finiscono la
 	// richiesta in corso ed escono. OpenLiteSpeed rieseguirebbe da capo una
-	// richiesta interrotta, e un ordine verrebbe registrato due volte.
-	service = fmt.Sprintf(`# Creato da Nyra: viene riscritto dal pannello.
+	// richiesta interrotta, e un ordine verrebbe registrato due volte. Riavviare il
+	// servizio non basta a cambiarne le impostazioni: sullo stesso socket i processi
+	// vecchi continuerebbero a prendere richieste. Con uno nuovo restano senza ed
+	// escono (renewSocket).
+	files.service = fmt.Sprintf(`# Creato da Nyra: viene riscritto dal pannello.
 [Unit]
 Description=PHP %[1]s di %[2]s (Nyra)
 StartLimitIntervalSec=0
@@ -180,130 +155,7 @@ ProtectHome=read-only
 ProtectSystem=strict
 ProtectProc=invisible
 ReadWritePaths=%[11]s %[12]s
-`, server.Series, r.Domain, r.User, server.LSPHPServer(), options.environment.String(), r.lsphpDir(), server.PHPScanDir(),
-		data, options.processes, options.requests, system.SiteData(), system.WWWRoot())
-	return ini, socket, service, nil
-}
-
-// startLSPHP allinea il PHP del sito; se è in funzione lo riavvia solo quando
-// cambia qualcosa.
-func (r *record) startLSPHP() error {
-	server, err := stack.Installed("lsphp", *r.PHPVersion)
-	if err != nil {
-		return err
-	}
-	if server == nil {
-		return fmt.Errorf("%s: LSPHP %s non è installato: installalo dall'App Store", r.Domain, *r.PHPVersion)
-	}
-	ini, socket, service, err := r.lsphpFiles(server)
-	if err != nil {
-		return err
-	}
-	iniChanged, err := r.writeLSPHPIni(server, ini)
-	if err != nil {
-		return err
-	}
-	unitsChanged := false
-	for kind, content := range map[string]string{"socket": socket, "service": service} {
-		previous, err := os.ReadFile(r.lsphpUnit(kind))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if string(previous) == content {
-			continue
-		}
-		if err := system.WriteAtomic(r.lsphpUnit(kind), []byte(content), 0o644); err != nil {
-			return err
-		}
-		unitsChanged = true
-	}
-	name := "nyra-lsphp-" + r.User
-	if unitsChanged {
-		if err := errors.Join(systemctl("daemon-reload"), systemctl("enable", name+".socket")); err != nil {
-			return err
-		}
-	}
-	if systemctl("is-active", "--quiet", name+".socket") != nil {
-		// systemd non apre il socket di un servizio già in funzione
-		return errors.Join(systemctl("stop", name+".service"), systemctl("start", name+".socket"))
-	}
-	if iniChanged || unitsChanged {
-		return r.renewLSPHP()
-	}
-	return nil
-}
-
-// renewLSPHP passa a un PHP nuovo senza interrompere richieste. Riavviare il
-// servizio non basta: i processi vecchi finiscono la richiesta in corso, ma sullo
-// stesso socket continuerebbero a prenderne altre, con le impostazioni di prima.
-// Con uno nuovo restano senza ed escono. Il socket si chiude per primo: a servizio
-// fermo la prima richiesta lo farebbe ripartire, e non si potrebbe riaprire.
-func (r *record) renewLSPHP() error {
-	name := "nyra-lsphp-" + r.User
-	return errors.Join(systemctl("stop", name+".socket"), systemctl("stop", name+".service"), systemctl("start", name+".socket"))
-}
-
-// writeLSPHPIni verifica il file prima di metterlo al suo posto. Può contenere
-// password: lo leggono solo root e il sito.
-func (r *record) writeLSPHPIni(server *stack.Instance, content string) (changed bool, err error) {
-	path := filepath.Join(r.lsphpDir(), "php.ini")
-	previous, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, err
-	}
-	if err == nil && string(previous) == content {
-		return false, nil
-	}
-	_, gid, err := ids(r.User)
-	if err != nil {
-		return false, err
-	}
-	if err := os.MkdirAll(r.lsphpDir(), 0o755); err != nil {
-		return false, err
-	}
-	candidate := path + ".new"
-	defer os.Remove(candidate)
-	if err := system.WriteAtomic(candidate, []byte(content), 0o600); err != nil {
-		return false, err
-	}
-	if err := errors.Join(os.Chown(candidate, 0, gid), os.Chmod(candidate, 0o640)); err != nil {
-		return false, err
-	}
-	if err := server.CheckINI(candidate); err != nil {
-		return false, fmt.Errorf("la configurazione di PHP di %s non è valida:\n%w", r.Domain, err)
-	}
-	return true, os.Rename(candidate, path)
-}
-
-// stopLSPHP toglie il PHP di un sito che non lo usa più.
-func (r *record) stopLSPHP() error {
-	if !exists(r.lsphpUnit("socket")) && !exists(r.lsphpUnit("service")) {
-		return nil
-	}
-	name := "nyra-lsphp-" + r.User
-	return errors.Join(systemctl("disable", "--now", name+".socket"), systemctl("stop", name+".service"),
-		remove(r.lsphpUnit("socket")), remove(r.lsphpUnit("service")), systemctl("daemon-reload"),
-		remove(r.lsphpSocket()), os.RemoveAll(r.lsphpDir()))
-}
-
-// syncLSPHP avvia i PHP che servono (start) o toglie quelli che non servono più:
-// i primi devono esserci prima che OpenLiteSpeed li usi, gli altri restano
-// finché li usa.
-func syncLSPHP(start bool) error {
-	var failures []error
-	for _, r := range records() {
-		if r.User == "" {
-			continue
-		}
-		wanted := r.usesLSPHP() && isEnabled(r.Domain)
-		switch {
-		case start && wanted:
-			if err := r.startLSPHP(); err != nil {
-				return err
-			}
-		case !start && !wanted:
-			failures = append(failures, r.stopLSPHP())
-		}
-	}
-	return errors.Join(failures...)
+`, server.Series, s.Domain, s.User, server.LSPHPServer(), options.environment.String(), s.dir(), server.PHPScanDir(),
+		siteData(s.User), options.processes, cmp.Or(options.requests, 500), system.SiteData(), system.WWWRoot())
+	return files, nil
 }

@@ -20,6 +20,13 @@ import {
 import { apiFetch } from "~/lib/api";
 import { ENGINES, type Site } from "~/lib/sites";
 
+const ENGINE_NAMES = {
+  nginx: "nginx",
+  apache: "Apache",
+  openlitespeed: "OpenLiteSpeed",
+  frankenphp: "FrankenPHP",
+};
+
 export function SiteLogs({ site }: { site: Site }) {
   const { domain, kind, engine } = site;
   const sources = [
@@ -28,7 +35,7 @@ export function SiteLogs({ site }: { site: Site }) {
     { value: "access", label: "Accessi" },
     ...(engine === "nginx"
       ? []
-      : [{ value: "engine", label: engine === "apache" ? "Apache" : "OpenLiteSpeed" }]),
+      : [{ value: "engine", label: ENGINE_NAMES[engine] }]),
   ];
   const [chosen, setChosen] = useState("");
   // cambiando il server web del sito una voce può sparire

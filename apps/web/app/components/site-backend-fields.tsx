@@ -15,12 +15,15 @@ import {
 import {
   ENGINES,
   REWRITES,
+  WORKERS,
   cleanPublicDir,
-  needsLsphp,
+  engineAllowed,
+  nginxServesFiles,
+  ownPhp,
   phpChoices,
   publicDirAllowed,
   publicDirValid,
-  publishedLsphp,
+  publishedPhp,
   usesEngine,
   type Site,
   type SiteEngine,
@@ -28,6 +31,7 @@ import {
   type SiteOptions,
   type SiteRewrite,
   type SiteSettings,
+  type SiteWorker,
 } from "~/lib/sites";
 import { cn } from "~/lib/utils";
 
@@ -37,6 +41,7 @@ export type Backend = {
   engine: SiteEngine;
   publicDir: string;
   rewrite: SiteRewrite;
+  worker: SiteWorker;
   phpVersion: string;
   nodeVersion: string;
   startCommand: string;
@@ -49,6 +54,7 @@ export function initialBackend(options: SiteOptions, site?: Site): Backend {
     engine: site?.engine ?? "nginx",
     publicDir: site?.publicDir ?? "",
     rewrite: site?.rewrite ?? "default",
+    worker: site?.worker ?? "none",
     phpVersion: site?.phpVersion ?? options.phpVersions[0] ?? "",
     nodeVersion: site?.nodeVersion ?? options.nodeVersions[0] ?? "",
     startCommand: site?.startCommand ?? "node server.js",
@@ -56,6 +62,10 @@ export function initialBackend(options: SiteOptions, site?: Site): Backend {
     proxyPort: site?.kind === "proxy" ? String(site.proxyPort ?? "") : "",
   };
 }
+
+/** Il web server scelto, se vale per questo tipo di sito. */
+const engineOf = ({ kind, engine }: Backend): SiteEngine =>
+  usesEngine(kind) && engineAllowed(engine, kind) ? engine : "nginx";
 
 /** Cambiando tipo di sito la regola scelta prima può non valere più. */
 const rewriteOf = ({ kind, rewrite }: Backend): SiteRewrite =>
@@ -69,17 +79,20 @@ export function backendSettings(
   | "engine"
   | "publicDir"
   | "rewrite"
+  | "worker"
   | "phpVersion"
   | "nodeVersion"
   | "startCommand"
   | "proxyPort"
 > {
   const { kind } = backend;
+  const engine = engineOf(backend);
   return {
     kind,
-    engine: usesEngine(kind) ? backend.engine : "nginx",
+    engine,
     publicDir: usesEngine(kind) ? cleanPublicDir(backend.publicDir) : "",
     rewrite: rewriteOf(backend),
+    worker: engine === "frankenphp" ? backend.worker : "none",
     phpVersion: kind === "php" ? backend.phpVersion : null,
     nodeVersion: kind === "node" ? backend.nodeVersion : null,
     startCommand: kind === "node" ? backend.startCommand.trim() : null,
@@ -177,10 +190,12 @@ function VersionSelect({
 
 function EngineField({
   value,
+  kind,
   installed,
   onChange,
 }: {
   value: SiteEngine;
+  kind: SiteKind;
   installed: SiteEngine[];
   onChange: (value: SiteEngine) => void;
 }) {
@@ -194,7 +209,7 @@ function EngineField({
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
-            {ENGINES.map((item) => (
+            {ENGINES.filter((item) => engineAllowed(item.value, kind)).map((item) => (
               <SelectItem key={item.value} value={item.value} disabled={!available(item.value)}>
                 {item.label}
                 {available(item.value) ? "" : " (non installato)"}
@@ -206,7 +221,7 @@ function EngineField({
       <p className="text-xs text-muted-foreground">
         {ENGINES.find((item) => item.value === value)?.hint}
       </p>
-      {ENGINES.every((item) => available(item.value)) ? null : (
+      {ENGINES.every((item) => item.value === "frankenphp" || available(item.value)) ? null : (
         <StoreLink>Apache e OpenLiteSpeed si installano dall&apos;</StoreLink>
       )}
     </div>
@@ -226,6 +241,7 @@ export function ServingFields({
 }) {
   const rules = REWRITES[value.kind] ?? [];
   const rewrite = rewriteOf(value);
+  const engine = engineOf(value);
   const dir = cleanPublicDir(value.publicDir);
   return (
     <>
@@ -272,11 +288,43 @@ export function ServingFields({
         )}
       </div>
       <EngineField
-        value={value.engine}
+        value={engine}
+        kind={value.kind}
         installed={installed}
         onChange={(engine) => onChange({ ...value, engine })}
       />
-      {value.engine === "nginx" ? (
+      {engine === "frankenphp" ? (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="site-worker">Tieni l&apos;app in memoria (worker)</Label>
+          <Select
+            value={value.worker}
+            onValueChange={(next) => onChange({ ...value, worker: next as SiteWorker })}
+          >
+            <SelectTrigger id="site-worker" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {WORKERS.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {WORKERS.find((item) => item.value === value.worker)?.hint}
+          </p>
+          {value.worker !== "none" ? (
+            <p className="text-xs text-muted-foreground">
+              Dopo aver cambiato i file va riavviata: con Git lo fa Nyra, altrimenti usa Riavvia app.
+              La cartella pubblica deve essere quella del progetto, di solito public.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {nginxServesFiles(engine) ? (
         <div className="flex flex-col gap-2">
           <Label htmlFor="site-rewrite">Regole di riscrittura</Label>
           <Select
@@ -322,17 +370,19 @@ export function BackendFields({
   onChange: (value: Backend) => void;
 }) {
   const set = (change: Partial<Backend>) => onChange({ ...value, ...change });
-  const lsphp = needsLsphp(value);
+  const own = ownPhp(value);
+  const app = own?.app;
   const [published, setPublished] = useState<string[]>([]);
   useEffect(() => {
-    if (!lsphp) return;
+    if (!app) return;
     let current = true;
+    setPublished([]);
     // senza l'elenco restano le versioni già installate
-    publishedLsphp().then((versions) => current && setPublished(versions), () => {});
+    publishedPhp(app).then((versions) => current && setPublished(versions), () => {});
     return () => {
       current = false;
     };
-  }, [lsphp]);
+  }, [app]);
   return (
     <>
       <fieldset className="flex flex-col gap-2">
@@ -367,11 +417,11 @@ export function BackendFields({
         <VersionSelect
           id="site-php"
           label="Versione PHP"
-          product={lsphp ? "LSPHP" : "PHP"}
+          product={own?.name ?? "PHP"}
           value={value.phpVersion}
-          installed={lsphp ? options.lsphpVersions : options.phpVersions}
+          installed={options[own?.installed ?? "phpVersions"]}
           choices={phpChoices(value.engine, options, published)}
-          downloads={lsphp}
+          downloads={own !== null}
           onChange={(phpVersion) => set({ phpVersion })}
         />
       ) : null}

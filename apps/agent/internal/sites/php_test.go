@@ -44,18 +44,18 @@ php_flag[display_errors] = on
 }
 
 func TestTranslatePool(t *testing.T) {
-	got, err := translatePool("; nota\nphp_value[memory_limit] = 512M\nphp_admin_flag[display_errors] = on\nenv[A] = \"x\\y\"\npm = ondemand\npm.max_children = 4 ; pochi\n", 10)
+	got, err := translatePool("; nota\nphp_value[memory_limit] = 512M\nphp_admin_flag[display_errors] = on\nenv[A] = \"x\\y\"\npm = ondemand\npm.max_children = 4 ; pochi\n", 10, "FrankenPHP")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ini := got.ini.String(); ini != "memory_limit = 512M\ndisplay_errors = on\n" {
 		t.Errorf("unexpected php.ini: %s", ini)
 	}
-	if environment := got.environment.String(); environment != "Environment=\"A=x\\\\y\"\n" || got.processes != 4 || got.requests != 500 {
+	if environment := got.environment.String(); environment != "Environment=\"A=x\\\\y\"\n" || got.processes != 4 || got.requests != 0 {
 		t.Errorf("unexpected options: %s %d %d", environment, got.processes, got.requests)
 	}
 	for _, line := range []string{"slowlog = /x", "memory_limit = 1G", "env[A B] = 1", "env[A=B] = 1", "pm.max_children = 0", "boh", "php_value = 3"} {
-		if _, err := translatePool(line, 10); err == nil {
+		if _, err := translatePool(line, 10, "FrankenPHP"); err == nil {
 			t.Errorf("%s was accepted", line)
 		}
 	}

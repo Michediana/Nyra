@@ -167,7 +167,7 @@ function RepositoryDialog({
                 </div>
               </>
             )}
-            <GitDeployFields value={draft} onChange={change} kind={site.kind} />
+            <GitDeployFields value={draft} onChange={change} kind={site.kind} worker={site.worker !== "none"} />
           </fieldset>
           {error || problem ? (
             <p role="alert" className="text-sm whitespace-pre-wrap text-destructive">

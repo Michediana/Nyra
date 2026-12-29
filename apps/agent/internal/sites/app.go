@@ -238,8 +238,11 @@ func appStates(apps []*record) []string {
 	return out
 }
 
-func (r *record) log(lines int) string {
-	output, err := system.ExecTail(1<<20, "journalctl", "--no-pager", "-o", "short-iso", "-n", strconv.Itoa(lines), "-u", r.service())
+func (r *record) log(lines int) string { return journal(r.service(), lines) }
+
+// journal sono le ultime righe scritte da un servizio.
+func journal(service string, lines int) string {
+	output, err := system.ExecTail(1<<20, "journalctl", "--no-pager", "-o", "short-iso", "-n", strconv.Itoa(lines), "-u", service)
 	if err != nil {
 		return detail(output, err)
 	}
@@ -258,18 +261,30 @@ func readApp(domain string) (*record, error) {
 	return r, nil
 }
 
+// restart riavvia l'app Node.js o il FrankenPHP del sito.
+func (r *record) restart() (warning string, err error) {
+	if r.usesFrankenPHP() {
+		warning, err = phpService{r, "frankenphp"}.start(true)
+		return strings.TrimSpace(warning + "\n" + r.workerProblem()), err
+	}
+	return r.startApp()
+}
+
 // RestartApp serve dopo aver cambiato i file dell'app.
 func RestartApp(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
-	r, err := readApp(request.Operation.Payload.String("domain"))
-	if err != nil {
-		return nil, err
+	r := readRecord(request.Operation.Payload.String("domain"))
+	if r == nil {
+		return nil, errNotFound
+	}
+	if r.Kind != "node" && !r.usesFrankenPHP() {
+		return nil, errors.New("non è un sito Node.js né FrankenPHP")
 	}
 	if !isEnabled(r.Domain) {
 		return nil, errors.New("il sito è disabilitato: abilitalo per avviare l'app")
 	}
-	warning, err := r.startApp()
+	warning, err := r.restart()
 	if err != nil {
 		return nil, err
 	}
@@ -288,8 +303,8 @@ func AppLogs(request *protocol.Request) (any, error) {
 	return map[string]any{"logs": r.log(tail)}, nil
 }
 
-// upgraded riavvia i siti che usano una serie di Node.js o LSPHP appena
-// aggiornata: altrimenti resterebbero sulla versione vecchia.
+// upgraded riavvia i siti che usano una serie di Node.js, LSPHP o FrankenPHP
+// appena aggiornata: altrimenti resterebbero sulla versione vecchia.
 func upgraded(app, series string, logLine func(string)) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -300,8 +315,14 @@ func upgraded(app, series string, logLine func(string)) {
 		restart := func() error { return systemctl("restart", r.service()) }
 		switch {
 		case app == "node" && r.Kind == "node" && *r.NodeVersion == series:
-		case app == "lsphp" && r.usesLSPHP() && *r.PHPVersion == series:
-			restart = r.renewLSPHP
+		case slices.Contains(servicePHP, app) && r.Kind == "php" && r.phpApp() == app && *r.PHPVersion == series:
+			restart = func() error {
+				warning, err := phpService{r, app}.start(true)
+				if warning != "" {
+					logLine(warning)
+				}
+				return err
+			}
 		default:
 			continue
 		}

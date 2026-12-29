@@ -69,7 +69,7 @@ import {
 } from "~/lib/git";
 import {
   domainsProblem,
-  needsLsphp,
+  ownPhp,
   parseDomains,
   post,
   saveSite,
@@ -234,9 +234,9 @@ export function SiteCreateDialog({
   const create = async () => {
     setError(null);
     const serving = backendSettings(backend);
-    const missing =
-      needsLsphp(serving) && !options.lsphpVersions.includes(serving.phpVersion ?? "");
-    setProgress(missing ? `Scarico LSPHP ${serving.phpVersion} e creo il sito…` : "Creo il sito…");
+    const own = ownPhp(serving);
+    const missing = own !== null && !options[own.installed].includes(serving.phpVersion ?? "");
+    setProgress(missing ? `Scarico ${own.name} ${serving.phpVersion} e creo il sito…` : "Creo il sito…");
     const created = await saveSite("create", {
       domain,
       aliases,
@@ -523,7 +523,7 @@ export function SiteCreateDialog({
                         Script e opzioni di deploy
                       </CollapsibleTrigger>
                       <CollapsibleContent className="flex flex-col gap-4">
-                        <GitDeployFields value={git} onChange={changeGit} kind={backend.kind} />
+                        <GitDeployFields value={git} onChange={changeGit} kind={backend.kind} worker={backendSettings(backend).worker !== "none"} />
                       </CollapsibleContent>
                     </Collapsible>
                     {gitProblem ? <p className="text-xs text-destructive">{gitProblem}</p> : null}

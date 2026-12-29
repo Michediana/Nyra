@@ -384,10 +384,11 @@ func seriesOf(version string) string {
 // Older: la serie (o versione) a viene prima di b.
 func Older(a, b string) bool { return compare(a, b) < 0 }
 
-// compare ordina versioni numeriche ("11.4.9" < "11.4.14").
+// compare ordina versioni numeriche ("11.4.9" < "11.4.14"), anche doppie come
+// quelle di FrankenPHP ("8.5.14-1.14.3").
 func compare(a, b string) int {
 	numbers := func(version string) (out []int) {
-		for _, part := range strings.Split(version, ".") {
+		for _, part := range strings.FieldsFunc(version, func(r rune) bool { return r == '.' || r == '-' }) {
 			n, _ := strconv.Atoi(part)
 			out = append(out, n)
 		}

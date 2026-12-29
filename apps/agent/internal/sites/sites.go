@@ -47,9 +47,10 @@ type listResult struct {
 	// ciò che un sito può usare: versioni di PHP e Node.js, web server dietro nginx
 	PHPVersions []string `json:"phpVersions"`
 	// quelle dei siti con OpenLiteSpeed, che usa un PHP suo
-	LSPHPVersions []string `json:"lsphpVersions"`
-	NodeVersions  []string `json:"nodeVersions"`
-	Engines       []string `json:"engines"`
+	LSPHPVersions      []string `json:"lsphpVersions"`
+	FrankenPHPVersions []string `json:"frankenphpVersions"`
+	NodeVersions       []string `json:"nodeVersions"`
+	Engines            []string `json:"engines"`
 }
 
 type mutateResult struct {
@@ -75,7 +76,10 @@ func List(*protocol.Request) (any, error) {
 	if out.PHPVersions, err = nginx.phpVersions(); err != nil {
 		return nil, err
 	}
-	if out.LSPHPVersions, err = nginx.lsphpVersions(); err != nil {
+	if out.LSPHPVersions, err = nginx.serviceVersions("lsphp"); err != nil {
+		return nil, err
+	}
+	if out.FrankenPHPVersions, err = nginx.serviceVersions("frankenphp"); err != nil {
 		return nil, err
 	}
 	if out.NodeVersions, err = nginx.nodeVersions(); err != nil {
@@ -156,7 +160,7 @@ func Create(request *protocol.Request) (any, error) {
 		// resta, perché può contenere file dell'utente
 		return nil, rollback(err, remove(link), os.RemoveAll(siteDir(r.Domain)))
 	}
-	return result(warning), nil
+	return result(strings.TrimSpace(warning + "\n" + r.workerProblem())), nil
 }
 
 // prepareRoot crea la cartella del sito, con quella pubblica, e vi mette una pagina segnaposto se è
@@ -272,7 +276,7 @@ func Update(request *protocol.Request) (any, error) {
 	if err := r.syncCLI(); err != nil { // la versione di PHP o Node.js può essere cambiata
 		warning = strings.TrimSpace(warning + "\nAccesso SSH: " + err.Error())
 	}
-	return result(warning), nil
+	return result(strings.TrimSpace(warning + "\n" + r.workerProblem())), nil
 }
 
 func Toggle(request *protocol.Request) (any, error) {

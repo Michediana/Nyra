@@ -5,8 +5,10 @@ import { apiFetch } from "~/lib/api";
 export type SiteKind = "static" | "php" | "node" | "proxy";
 /** "failed": l'app si è fermata e Nyra la sta riavviando. */
 export type SiteAppState = "active" | "inactive" | "failed" | "unknown";
-export type SiteEngine = "nginx" | "apache" | "openlitespeed";
+export type SiteEngine = "nginx" | "apache" | "openlitespeed" | "frankenphp";
 export type SiteRewrite = "default" | "none" | "wordpress" | "prestashop" | "spa" | "html";
+/** Con FrankenPHP: l'app resta in memoria tra una richiesta e l'altra. */
+export type SiteWorker = "none" | "laravel" | "symfony";
 export type SiteSslMode = "none" | "letsencrypt" | "manual";
 
 export type SiteSsl = {
@@ -32,6 +34,7 @@ export type SiteSettings = {
   /** Sottocartella esposta sul web; vuota se è il sito intero. */
   publicDir: string;
   rewrite: SiteRewrite;
+  worker: SiteWorker;
   ssl: SiteSsl;
 };
 
@@ -54,6 +57,8 @@ export type SiteOptions = {
   phpVersions: string[];
   /** quelle di LSPHP, il PHP dei siti con OpenLiteSpeed */
   lsphpVersions: string[];
+  /** quelle di FrankenPHP, che contiene il suo PHP */
+  frankenphpVersions: string[];
   nodeVersions: string[];
   engines: SiteEngine[];
 };
@@ -81,6 +86,30 @@ export const ENGINES: Array<{ value: SiteEngine; label: string; hint: string }> 
     value: "openlitespeed",
     label: "nginx + OpenLiteSpeed",
     hint: "Usa il PHP di LiteSpeed (LSPHP). Dei file .htaccess legge solo le regole di riscrittura, e solo all'avvio: dopo una modifica riavvialo dall'App Store.",
+  },
+  {
+    value: "frankenphp",
+    label: "nginx + FrankenPHP",
+    hint: "Per Laravel e Symfony, che può tenere in memoria. Ha un PHP suo e per ogni sito resta acceso un server. I file .htaccess vengono ignorati.",
+  },
+];
+
+/** Tenere in memoria l'app, solo con FrankenPHP. */
+export const WORKERS: Array<{ value: SiteWorker; label: string; hint: string }> = [
+  {
+    value: "none",
+    label: "No, riparte a ogni richiesta",
+    hint: "Va bene per qualsiasi sito PHP.",
+  },
+  {
+    value: "laravel",
+    label: "Laravel (Octane)",
+    hint: "Serve il pacchetto laravel/octane: \"php artisan octane:install --server=frankenphp\" crea il file public/frankenphp-worker.php. Finché non c'è il sito funziona senza.",
+  },
+  {
+    value: "symfony",
+    label: "Symfony",
+    hint: "Usa public/index.php: serve Symfony 7.4 o successivo, oppure il pacchetto runtime/frankenphp-symfony.",
   },
 ];
 
@@ -165,6 +194,17 @@ export const publicDirValid = (text: string) => {
 /** OpenLiteSpeed non controlla dove porta la cartella pubblica: l'agent la rifiuta. */
 export const publicDirAllowed = (engine: SiteEngine) => engine !== "openlitespeed";
 
+/** FrankenPHP esegue solo PHP. */
+export const engineAllowed = (engine: SiteEngine, kind: SiteKind) =>
+  engine !== "frankenphp" || kind === "php";
+
+/** I file li serve nginx, quindi valgono le sue regole di riscrittura. */
+export const nginxServesFiles = (engine: SiteEngine) => engine === "nginx" || engine === "frankenphp";
+
+/** Un'app sempre accesa, da riavviare quando cambiano i suoi file. */
+export const restartable = (site: Pick<SiteSettings, "kind" | "engine">) =>
+  site.kind === "node" || (site.kind === "php" && site.engine === "frankenphp");
+
 /** Apache e OpenLiteSpeed servono file e PHP: le app hanno già il loro server. */
 export function usesEngine(kind: SiteKind): boolean {
   return kind === "static" || kind === "php";
@@ -214,12 +254,13 @@ export function siteSettings(site: Site): SiteSettings {
     engine: site.engine,
     publicDir: site.publicDir,
     rewrite: site.rewrite,
+    worker: site.worker,
     ssl: site.ssl,
   };
 }
 
 export async function loadSites(): Promise<SiteList> {
-  const empty = { supported: false, message: null, sites: [], phpVersions: [], lsphpVersions: [], nodeVersions: [], engines: [] };
+  const empty = { supported: false, message: null, sites: [], phpVersions: [], lsphpVersions: [], frankenphpVersions: [], nodeVersions: [], engines: [] };
   const response = await apiFetch("/api/sites");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -265,20 +306,28 @@ export async function post(path: string, payload: object): Promise<PostResult> {
 
 const byVersion = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
 
-/** Le versioni di PHP che un sito può scegliere. Con OpenLiteSpeed anche quelle
- * installate per gli altri web server e quelle pubblicate, se si conoscono: LSPHP
- * si scarica al salvataggio. */
+/** Il PHP dei web server che ne hanno uno proprio: si scarica al salvataggio. */
+type OwnPhp = { app: "lsphp" | "frankenphp"; name: string; installed: "lsphpVersions" | "frankenphpVersions" };
+
+const OWN_PHP: Partial<Record<SiteEngine, OwnPhp>> = {
+  openlitespeed: { app: "lsphp", name: "LSPHP", installed: "lsphpVersions" },
+  frankenphp: { app: "frankenphp", name: "FrankenPHP", installed: "frankenphpVersions" },
+};
+
+export const ownPhp = (site: Pick<SiteSettings, "kind" | "engine">): OwnPhp | null =>
+  (site.kind === "php" && OWN_PHP[site.engine]) || null;
+
+/** Le versioni di PHP che un sito può scegliere. Se il web server ha un PHP suo
+ * anche quelle installate per gli altri e quelle pubblicate, se si conoscono. */
 export function phpChoices(
   engine: SiteEngine,
   options: SiteOptions,
   published: string[] = [],
 ): string[] {
-  if (engine !== "openlitespeed") return options.phpVersions;
-  return [...new Set([...options.lsphpVersions, ...options.phpVersions, ...published])].sort(byVersion);
+  const own = OWN_PHP[engine];
+  if (!own) return options.phpVersions;
+  return [...new Set([...options[own.installed], ...options.phpVersions, ...published])].sort(byVersion);
 }
-
-export const needsLsphp = (site: Pick<SiteSettings, "kind" | "engine">) =>
-  site.kind === "php" && site.engine === "openlitespeed";
 
 async function read<T>(path: string): Promise<T> {
   const response = await apiFetch(path);
@@ -287,45 +336,47 @@ async function read<T>(path: string): Promise<T> {
   return body;
 }
 
-/** Le versioni di LSPHP che si possono scaricare, tranne quelle fuori supporto. */
-export async function publishedLsphp(): Promise<string[]> {
+/** Le versioni che si possono scaricare, tranne quelle fuori supporto. */
+export async function publishedPhp(app: OwnPhp["app"]): Promise<string[]> {
   const { versions } = await read<{ versions: { series: string; support: string | null }[] }>(
-    "/api/stack/versions?app=lsphp",
+    `/api/stack/versions?app=${app}`,
   );
   return versions.filter((item) => item.support !== "eol").map((item) => item.series);
 }
 
-/** Installa LSPHP se manca alla versione scelta; restituisce l'errore, o null. */
-async function installLsphp(series: string): Promise<string | null> {
+/** Installa il PHP del web server se manca alla versione scelta; restituisce
+ * l'errore, o null. */
+async function installPhp({ app, name, installed }: OwnPhp, series: string): Promise<string | null> {
   try {
-    const { lsphpVersions } = await read<SiteOptions>("/api/sites");
-    if (lsphpVersions.includes(series)) return null;
+    const options = await read<SiteOptions>("/api/sites");
+    if (options[installed].includes(series)) return null;
     const { versions } = await read<{ versions: { version: string; series: string }[] }>(
-      "/api/stack/versions?app=lsphp",
+      `/api/stack/versions?app=${app}`,
     );
     const latest = versions.find((item) => item.series === series);
     if (!latest) {
-      return `LiteSpeed non pubblica LSPHP ${series} per questo sistema: scegli un'altra versione di PHP o un altro web server.`;
+      return `Non c'è ${name} ${series} per questo sistema: scegli un'altra versione di PHP o un altro web server.`;
     }
-    const started = await post("/api/stack/install", { app: "lsphp", version: latest.version });
-    if (started.error || !started.jobId) return `LSPHP ${series}: ${started.error ?? "installazione non avviata"}`;
+    const started = await post("/api/stack/install", { app, version: latest.version });
+    if (started.error || !started.jobId) return `${name} ${series}: ${started.error ?? "installazione non avviata"}`;
     for (;;) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const job = await read<{ state: string; error: string | null }>(
         `/api/stack/job/${encodeURIComponent(started.jobId)}`,
       );
-      if (job.state === "error") return `LSPHP ${series} non è stato installato: ${job.error ?? "errore sconosciuto"}`;
+      if (job.state === "error") return `${name} ${series} non è stato installato: ${job.error ?? "errore sconosciuto"}`;
       if (job.state !== "running") return null;
     }
   } catch (error) {
-    return `LSPHP ${series}: ${error instanceof Error ? error.message : "server non raggiungibile"}`;
+    return `${name} ${series}: ${error instanceof Error ? error.message : "server non raggiungibile"}`;
   }
 }
 
-/** Crea o modifica un sito. Con OpenLiteSpeed prima scarica LSPHP, se manca. */
+/** Crea o modifica un sito. Prima scarica il PHP del web server, se manca. */
 export async function saveSite(action: "create" | "update", settings: SiteSettings): Promise<PostResult> {
-  if (needsLsphp(settings) && settings.phpVersion) {
-    const error = await installLsphp(settings.phpVersion);
+  const own = ownPhp(settings);
+  if (own && settings.phpVersion) {
+    const error = await installPhp(own, settings.phpVersion);
     if (error) return { error, warning: null, jobId: null, privateKey: null };
   }
   return post(`/api/sites/${action}`, settings);

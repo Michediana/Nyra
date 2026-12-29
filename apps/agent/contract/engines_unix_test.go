@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// startEngines avvia un agent con nginx, Apache, OpenLiteSpeed, PHP e LSPHP 8.3 e Node.js 24 finti
+// startEngines avvia un agent con nginx, Apache, OpenLiteSpeed, PHP, LSPHP e FrankenPHP 8.3 e Node.js 24 finti
 // sotto NYRA_HOME. Un test di configurazione fallisce se esiste "broken-<app>",
 // il reload se esiste "stopped". Lo stato delle app è quello scritto in "state".
 func startEngines(t *testing.T) webserver {
@@ -38,6 +38,8 @@ func startEngines(t *testing.T) webserver {
 	installed("php/8.3", `{"version":"8.3.38","port":0}`)
 	installed("lsphp/8.3", `{"version":"8.3.38","port":0}`)
 	must(t, os.WriteFile(filepath.Join(dir, "etc/lsphp/8.3/php.ini"), []byte("memory_limit = 128M\n"), 0o644))
+	installed("frankenphp/8.3", `{"version":"8.3.38-1.14.3","port":0}`)
+	must(t, os.WriteFile(filepath.Join(dir, "etc/frankenphp/8.3/php.ini"), []byte("memory_limit = 128M\n"), 0o644))
 	installed("node/24", `{"version":"24.23.0","port":0}`)
 	must(t, os.MkdirAll(filepath.Join(dir, "etc/nginx/sites"), 0o755))
 	must(t, os.MkdirAll("/etc/systemd/system", 0o755)) // manca nei container senza systemd
@@ -48,10 +50,13 @@ func startEngines(t *testing.T) webserver {
 	script("server/apache/current/usr/sbin/apache2", check("apache"))
 	script("server/php/8.3/current/usr/sbin/php-fpm8.3", check("php"))
 	script("server/lsphp/8.3/current/usr/local/lsws/lsphp83/bin/php", check("lsphp"))
+	script("server/frankenphp/8.3/current/usr/bin/php-zts", check("frankenphp"))
+	script("server/frankenphp/8.3/current/usr/bin/frankenphp", check("caddy"))
 	// OpenLiteSpeed viene verificato con systemd-run
 	script("bin/systemd-run", check("openlitespeed"))
 	script("bin/systemctl", `[ "$1" = is-active ] && { cat "$ROOT/state"; exit 0; }
 [[ "$*" = *nyra-site-* ]] && echo "$*" >> "$ROOT/apps.calls"
+[[ "$*" = *restart\ nyra-frankenphp-* ]] && echo "$1" >> "$ROOT/frankenphp.calls"
 [ "$1" = reload ] && echo "$*" >> "$ROOT/systemctl.calls"; [ -e "$ROOT/stopped" ] && { echo "not active" >&2; exit 1; }; exit 0`+"\n")
 	return webserver{filesystem{start(t, "NYRA_HOME="+dir, "NYRA_FS_ROOT="+dir, "NYRA_WWW_ROOT="+dir+"/www",
 		"NYRA_SITES_ROOT="+dir+"/sites", "NYRA_NGINX_BIN=", "NYRA_NGINX_SITES_DIR=",
@@ -69,7 +74,7 @@ func TestSiteEngines(t *testing.T) {
 	t.Parallel()
 	w := startEngines(t)
 	list := w.ok(t, "viewer", "site.list", object{}).(object)
-	if got := toJSON([]any{list["phpVersions"], list["engines"]}); got != toJSON([]any{[]string{"8.3"}, []string{"apache", "openlitespeed"}}) {
+	if got := toJSON([]any{list["phpVersions"], list["engines"]}); got != toJSON([]any{[]string{"8.3"}, []string{"apache", "openlitespeed", "frankenphp"}}) {
 		t.Errorf("unexpected choices: %s", got)
 	}
 
@@ -276,6 +281,105 @@ func TestSiteEngines(t *testing.T) {
 
 	must(t, os.RemoveAll(filepath.Join(w.root, "server/apache")))
 	w.fails(t, "admin", "site.update", php("apache", nil), "Apache non è installato")
+}
+
+func TestFrankenPHPSite(t *testing.T) {
+	t.Parallel()
+	w := startEngines(t)
+	if got := toJSON(w.ok(t, "viewer", "site.list", object{}).(object)["frankenphpVersions"]); got != `["8.3"]` {
+		t.Errorf("unexpected FrankenPHP versions: %s", got)
+	}
+	site := func(extra object) object {
+		payload := object{"domain": "f.test", "kind": "php", "phpVersion": "8.3", "engine": "frankenphp", "publicDir": "public", "rewrite": "wordpress"}
+		for key, value := range extra {
+			payload[key] = value
+		}
+		return payload
+	}
+	w.fails(t, "admin", "site.create", site(object{"phpVersion": "8.4"}), "FrankenPHP 8.4 non è installato")
+	w.fails(t, "admin", "site.create", site(object{"worker": "../x"}), "invalid request")
+	w.warning(t, "site.create", site(nil), "")
+	user := w.site(t, "f.test")["user"].(string)
+	unit := "/etc/systemd/system/nyra-frankenphp-" + user
+	t.Cleanup(func() { os.Remove(unit + ".socket"); os.Remove(unit + ".service") })
+	read := func(path string) string {
+		content, err := os.ReadFile(path)
+		must(t, err)
+		return string(content)
+	}
+	has := func(text string, parts ...string) {
+		t.Helper()
+		for _, part := range parts {
+			if !strings.Contains(text, part) {
+				t.Errorf("%q is missing:\n%s", part, text)
+			}
+		}
+	}
+	calls := func(want string) {
+		t.Helper()
+		got, _ := os.ReadFile(filepath.Join(w.root, "frankenphp.calls"))
+		os.Remove(filepath.Join(w.root, "frankenphp.calls"))
+		if string(got) != want {
+			t.Errorf("unexpected calls: %q, want %q", got, want)
+		}
+	}
+	has(read(unit+".socket"), "ListenStream=/run/nyra-frankenphp/"+user+".sock\nSocketUser="+user+"\nSocketGroup=nyra-www\nSocketMode=0660\n")
+	has(read(unit+".service"), "User="+user+"\n", "NoNewPrivileges=true")
+	folder := "etc/frankenphp/sites/" + user
+	has(w.read(t, folder+"/Caddyfile"), "admin off", `root "`+w.root+`/www/f.test/public"`)
+	has(w.read(t, "sites/f.test/nginx.conf"), "proxy_pass http://unix:/run/nyra-frankenphp/"+user+".sock;", "X-Nyra-Addr $remote_addr;",
+		"disable_symlinks if_not_owner", "wp-content/uploads", "deny all;")
+	if conf := w.read(t, "etc/php/8.3/sites.conf"); strings.Contains(conf, user) {
+		t.Errorf("PHP-FPM has a pool too:\n%s", conf)
+	}
+	os.Remove(filepath.Join(w.root, "frankenphp.calls"))
+
+	// le direttive di PHP-FPM valgono anche qui; una sbagliata non cambia niente
+	w.ok(t, "admin", "site.config.write", object{"domain": "f.test", "name": "php", "content": "php_value[memory_limit] = 512M\npm.max_children = 3"})
+	has(w.read(t, folder+"/php.ini"), "memory_limit = 512M\n")
+	has(w.read(t, folder+"/Caddyfile"), "max_threads 3\n")
+	calls("try-restart\n")
+	w.fails(t, "admin", "site.config.write", object{"domain": "f.test", "name": "php", "content": "slowlog = /x"}, "non si può usare con FrankenPHP")
+	before := w.read(t, folder+"/Caddyfile")
+	w.flag(t, "broken-caddy", true)
+	w.fails(t, "admin", "site.config.write", object{"domain": "f.test", "name": "php", "content": "pm.max_children = 4"}, "bad caddy")
+	w.flag(t, "broken-caddy", false)
+	if got := w.read(t, folder+"/Caddyfile"); got != before {
+		t.Errorf("not restored:\n%s", got)
+	}
+
+	// il worker parte solo quando c'è il suo script
+	w.warning(t, "site.update", site(object{"worker": "laravel"}), "octane:install")
+	if conf := w.read(t, folder+"/Caddyfile"); strings.Contains(conf, "worker") {
+		t.Errorf("the worker has no script:\n%s", conf)
+	}
+	must(t, os.WriteFile(filepath.Join(w.root, "www/f.test/public/frankenphp-worker.php"), nil, 0o644))
+	os.Remove(filepath.Join(w.root, "frankenphp.calls"))
+	if got := w.ok(t, "operator", "site.app.restart", object{"domain": "f.test"}).(object); got["warning"] != nil {
+		t.Errorf("unexpected warning: %v", got)
+	}
+	calls("restart\n")
+	has(w.read(t, folder+"/Caddyfile"), `file "`+w.root+`/www/f.test/public/frankenphp-worker.php"`)
+	w.warning(t, "site.update", site(object{"worker": "laravel"}), "")
+	calls("") // niente di cambiato
+	w.ok(t, "operator", "site.app.restart", object{"domain": "f.test"})
+	calls("restart\n")
+
+	// con un altro web server non resta niente
+	w.warning(t, "site.update", site(object{"engine": "nginx", "worker": "laravel"}), "")
+	if got := w.site(t, "f.test"); got["worker"] != "none" {
+		t.Errorf("unexpected worker: %v", got)
+	}
+	for _, path := range []string{unit + ".socket", unit + ".service", filepath.Join(w.root, folder)} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s survives: %v", path, err)
+		}
+	}
+	w.fails(t, "operator", "site.app.restart", object{"domain": "f.test"}, "né FrankenPHP")
+	w.warning(t, "site.update", object{"domain": "f.test", "kind": "static", "engine": "frankenphp"}, "")
+	if got := w.site(t, "f.test"); got["engine"] != "nginx" {
+		t.Errorf("a static site uses FrankenPHP: %v", got)
+	}
 }
 
 func TestNodeSite(t *testing.T) {

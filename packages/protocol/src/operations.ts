@@ -879,7 +879,7 @@ const SiteDatabaseUnlinkOperation = z.object({
   payload: SiteDatabase.extend({ domain: SiteDomain }),
 });
 
-/** Riavvia l'app di un sito Node.js, ad esempio dopo averne cambiato i file. */
+/** Riavvia l'app di un sito Node.js o il FrankenPHP di un sito PHP, ad esempio dopo averne cambiato i file. */
 const SiteAppRestartOperation = z.object({
   type: z.literal("site.app.restart"),
   payload: z.object({

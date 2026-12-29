@@ -11,6 +11,14 @@ import (
 	"nyra/agent/internal/system"
 )
 
+// payloadLines è quante righe di log sono state chieste.
+func payloadLines(payload protocol.Object) int {
+	if value := payload.OptionalInt("tail"); value != nil {
+		return *value
+	}
+	return 200
+}
+
 // Logs restituisce le ultime righe dei log web del sito.
 func Logs(request *protocol.Request) (any, error) {
 	payload := request.Operation.Payload
@@ -24,6 +32,9 @@ func Logs(request *protocol.Request) (any, error) {
 		if r.Engine == "nginx" {
 			return nil, errors.New("il sito è servito solo da nginx")
 		}
+		if r.usesFrankenPHP() {
+			return map[string]any{"logs": r.frankenphpLog(payloadLines(payload))}, nil
+		}
 		server, err := stack.Installed(r.Engine, "")
 		if err != nil {
 			return nil, err
@@ -33,10 +44,6 @@ func Logs(request *protocol.Request) (any, error) {
 		}
 		path = server.Log(r.Domain + ".log")
 	}
-	lines := 200
-	if value := payload.OptionalInt("tail"); value != nil {
-		lines = *value
-	}
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[string]any{"logs": ""}, nil
@@ -45,7 +52,7 @@ func Logs(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	defer file.Close()
-	logs, err := system.LastLines(file, lines)
+	logs, err := system.LastLines(file, payloadLines(payload))
 	if err != nil {
 		return nil, err
 	}

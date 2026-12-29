@@ -34,6 +34,7 @@ type record struct {
 	Engine       string        `json:"engine"`
 	PublicDir    string        `json:"publicDir"` // sottocartella di Root esposta sul web
 	Rewrite      string        `json:"rewrite"`
+	Worker       string        `json:"worker"` // vedi workers, solo con FrankenPHP
 	SSL          *sslSettings  `json:"ssl"`
 	Root         string        `json:"root"`
 	User         string        `json:"user,omitempty"` // vuoto con l'nginx di sistema
@@ -91,6 +92,12 @@ func (r *record) applyDefaults() {
 	if r.isProxy() {
 		r.PublicDir = ""
 	}
+	if r.Engine == "frankenphp" && r.Kind != "php" { // esegue solo PHP
+		r.Engine = "nginx"
+	}
+	if workers[r.Worker] == "" || !r.usesFrankenPHP() {
+		r.Worker = "none"
+	}
 	if !slices.Contains(rewrites[r.Kind], r.Rewrite) {
 		r.Rewrite = "default"
 	}
@@ -119,6 +126,9 @@ func parseSettings(payload protocol.Object) (*record, error) {
 	}
 	if rewrite := payload.OptionalString("rewrite"); rewrite != nil {
 		r.Rewrite = *rewrite
+	}
+	if worker := payload.OptionalString("worker"); worker != nil {
+		r.Worker = *worker
 	}
 	if ssl, ok := payload.Object("ssl"); ok {
 		r.SSL = &sslSettings{

@@ -484,6 +484,11 @@ func aptPackages(app *recipe, wanted Version, codename, dir, debs string) ([]job
 			if len(names) == 0 {
 				return errors.New("il repository non contiene i pacchetti attesi")
 			}
+			if app.follow != nil {
+				if names, err = withDependencies(options, names, app.follow); err != nil {
+					return err
+				}
+			}
 			slices.Sort(names)
 			if from.pin != "" {
 				stdout, stderr, err := system.Exec(nil, "apt-cache", slices.Concat(options, []string{"madison"}, names)...)
@@ -497,6 +502,23 @@ func aptPackages(app *recipe, wanted Version, codename, dir, debs string) ([]job
 			return execute(logLine, debs, apt(append([]string{"download"}, names...)...)...)
 		}),
 	}, nil
+}
+
+// withDependencies aggiunge le dipendenze, anche indirette, con quel nome.
+func withDependencies(options, names []string, wanted *regexp.Regexp) ([]string, error) {
+	args := slices.Concat(options, []string{"depends", "--recurse", "--no-recommends", "--no-suggests",
+		"--no-conflicts", "--no-breaks", "--no-replaces", "--no-enhances"}, names)
+	stdout, stderr, err := system.Exec(nil, "apt-cache", args...)
+	if err != nil {
+		return nil, errors.New(strings.TrimSpace(stderr))
+	}
+	// i pacchetti sono a inizio riga; quelli virtuali tra < e >
+	for line := range strings.Lines(stdout) {
+		if name := strings.TrimRight(line, "\r\n"); wanted.MatchString(name) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 // pinned chiede a apt la versione scelta per i pacchetti che la pubblicano
