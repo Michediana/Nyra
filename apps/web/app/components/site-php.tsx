@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PhpExtensionsDialog } from "~/components/php-extensions-dialog";
 import { Button } from "~/components/ui/button";
 import {
   Card,
@@ -19,7 +20,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { apiFetch } from "~/lib/api";
-import { post, type PostResult, type Site } from "~/lib/sites";
+import { ownPhp, post, type PostResult, type Site } from "~/lib/sites";
 
 /** SitePhpSettings e SitePhpResult in @nyra/protocol. */
 type NumberField = "memoryMb" | "executionSeconds" | "uploadMb" | "inputVars" | "processes";
@@ -249,5 +250,42 @@ export function SitePhp({ site, isAdmin }: { site: Site; isAdmin: boolean }) {
       </p>
     );
   }
-  return <PhpForm site={site} data={data} isAdmin={isAdmin} onSaved={load} />;
+  return (
+    <div className="flex flex-col gap-4">
+      <PhpForm site={site} data={data} isAdmin={isAdmin} onSaved={load} />
+      <PhpExtensions site={site} isAdmin={isAdmin} />
+    </div>
+  );
+}
+
+/** Le estensioni sono della versione di PHP, non del singolo sito. */
+function PhpExtensions({ site, isAdmin }: { site: Site; isAdmin: boolean }) {
+  const [open, setOpen] = useState(false);
+  const own = ownPhp(site);
+  const name = `${own?.name ?? "PHP"} ${site.phpVersion}`;
+  if (!site.phpVersion) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Estensioni</CardTitle>
+        <CardDescription>
+          Come imagick o memcached. Valgono per tutti i siti che usano {name}, non solo per questo.
+        </CardDescription>
+      </CardHeader>
+      <CardFooter>
+        <Button variant="outline" onClick={() => setOpen(true)}>
+          Estensioni di {name}
+        </Button>
+      </CardFooter>
+      {open ? (
+        <PhpExtensionsDialog
+          app={own?.app ?? "php"}
+          series={site.phpVersion}
+          name={name}
+          isAdmin={isAdmin}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </Card>
+  );
 }

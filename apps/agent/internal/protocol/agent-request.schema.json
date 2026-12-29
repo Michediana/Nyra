@@ -657,6 +657,99 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "stack.extensions"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "lsphp",
+                    "frankenphp",
+                    "mariadb",
+                    "mysql",
+                    "mongodb",
+                    "redis",
+                    "node"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                }
+              },
+              "required": [
+                "app",
+                "series"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.extensions.write"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "lsphp",
+                    "frankenphp",
+                    "mariadb",
+                    "mysql",
+                    "mongodb",
+                    "redis",
+                    "node"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                },
+                "extensions": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+                  }
+                }
+              },
+              "required": [
+                "app",
+                "series",
+                "extensions"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "stack.check"
             },
             "payload": {

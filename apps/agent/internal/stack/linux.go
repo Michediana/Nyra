@@ -39,6 +39,8 @@ func (linux) versions(app *recipe) ([]Version, error) {
 type record struct {
 	Version string `json:"version"`
 	Port    int    `json:"port"`
+	// Extensions sono quelle aggiunte a PHP
+	Extensions []string `json:"extensions,omitempty"`
 }
 
 func (linux) instances() ([]Instance, error) {
@@ -97,7 +99,13 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 		return plan{}, err
 	}
 	p := place(app, version.Series, port)
-	download, clean, err := prepare(app, p, version)
+	extensions := []string{} // di un'installazione precedente, se ci sono ancora
+	for _, instance := range all {
+		if instance.App == app.ID && instance.Series == version.Series {
+			extensions = slices.DeleteFunc(instance.Extensions, func(name string) bool { return !slices.Contains(version.extensions, name) })
+		}
+	}
+	download, clean, err := prepare(app, p, version, extensions)
 	if err != nil {
 		return plan{}, err
 	}
@@ -177,7 +185,7 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 			return execute(logLine, "", app.migrate(p)...)
 		}))
 	}
-	steps = append(steps, step("registro l'installazione", func(func(string)) error { return save(p, version.Version) }))
+	steps = append(steps, step("registro l'installazione", func(func(string)) error { return save(p, version.Version, extensions) }))
 	return plan{steps, clean, func(err error) {
 		clean()
 		if err == nil || !started {
@@ -192,7 +200,15 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 	}}, nil
 }
 
-func (linux) upgrade(app *recipe, from Instance, to Version, copyData bool) (plan, error) {
+func (linux) modules(instance Instance) ([]string, error) {
+	modules, problems, err := phpModules(pathsOf(instance))
+	if err != nil {
+		return nil, errors.New(strings.Join(problems, "\n"))
+	}
+	return modules, nil
+}
+
+func (linux) upgrade(app *recipe, from Instance, to Version, copyData bool, extensions []string) (plan, error) {
 	p := pathsOf(from)
 	copyData = copyData && app.Category == "database"
 	if copyData {
@@ -200,16 +216,34 @@ func (linux) upgrade(app *recipe, from Instance, to Version, copyData bool) (pla
 			return plan{}, err
 		}
 	}
-	download, clean, err := prepare(app, p, to)
+	download, clean, err := prepare(app, p, to, extensions)
 	if err != nil {
 		return plan{}, err
 	}
 	switched, copied := false, false
+	// activateNew passa al programma nuovo; un PHP deve anche caricare le estensioni
+	activateNew := func(before []string) error {
+		if err := activate(p, to.Version); err != nil || app.extensions == nil {
+			return err
+		}
+		return loads(p, before)
+	}
+	label := "passo alla versione " + to.Version
+	if from.Version == to.Version {
+		label = "attivo le estensioni"
+	}
+	var before []string // i problemi che PHP aveva già
+	if app.extensions != nil {
+		download = append([]jobs.Step{step("controllo "+from.Name, func(func(string)) error {
+			_, before, _ = phpModules(p)
+			return nil
+		})}, download...)
+	}
 	steps := append(download,
-		step("passo alla versione "+to.Version, func(logLine func(string)) error {
+		step(label, func(logLine func(string)) error {
 			switched = true
 			if app.unit == nil {
-				return activate(p, to.Version)
+				return activateNew(before)
 			}
 			if err := execute(logLine, "", "systemctl", "stop", p.service()); err != nil {
 				return err
@@ -221,7 +255,7 @@ func (linux) upgrade(app *recipe, from Instance, to Version, copyData bool) (pla
 				}
 				copied = true
 			}
-			if err := activate(p, to.Version); err != nil {
+			if err := activateNew(before); err != nil {
 				return err
 			}
 			if err := run(p, logLine); err != nil {
@@ -232,7 +266,7 @@ func (linux) upgrade(app *recipe, from Instance, to Version, copyData bool) (pla
 			}
 			return execute(logLine, "", app.migrate(p)...)
 		}),
-		step("registro l'aggiornamento", func(func(string)) error { return save(p, to.Version) }),
+		step("registro l'aggiornamento", func(func(string)) error { return save(p, to.Version, extensions) }),
 	)
 	if app.unit == nil {
 		steps = append(steps, step("riavvio i siti che lo usano", func(logLine func(string)) error {
@@ -241,9 +275,11 @@ func (linux) upgrade(app *recipe, from Instance, to Version, copyData bool) (pla
 		}))
 	}
 	return plan{steps, clean, func(err error) {
-		clean()
+		defer func() { clean() }()
 		if err == nil {
-			os.RemoveAll(p.release(from.Version))
+			if from.Version != to.Version {
+				os.RemoveAll(p.release(from.Version))
+			}
 			if copied {
 				os.RemoveAll(p.dataCopy())
 			}
@@ -258,12 +294,29 @@ func (linux) upgrade(app *recipe, from Instance, to Version, copyData bool) (pla
 					log.Printf("cannot restore the data of %s, the copy is in %s: %v", from.Name, p.dataCopy(), err)
 				}
 			}
-			if activate(p, from.Version) == nil && app.unit != nil {
-				system.Exec(nil, "systemctl", "start", p.service())
-			}
 		}
-		os.RemoveAll(p.release(to.Version))
+		if from.Version != to.Version {
+			if switched {
+				activate(p, from.Version)
+			}
+			os.RemoveAll(p.release(to.Version))
+		} else if err := restorePrevious(p, from.Version); err != nil {
+			log.Printf("cannot restore %s, the program is in %s: %v", from.Name, p.previous(), err)
+			clean = func() {} // l'unica copia buona
+		}
+		if switched && app.unit != nil {
+			system.Exec(nil, "systemctl", "start", p.service())
+		}
 	}}, nil
+}
+
+// restorePrevious rimette il programma sostituito da uno della stessa versione,
+// se si era arrivati a sostituirlo.
+func restorePrevious(p paths, version string) error {
+	if _, err := os.Lstat(p.previous()); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return errors.Join(os.RemoveAll(p.release(version)), os.Rename(p.previous(), p.release(version)))
 }
 
 // roomForCopy controlla prima di fermare il servizio che i dati si possano copiare.
@@ -372,7 +425,8 @@ func uninstall(p paths) error {
 }
 
 // prepare restituisce i passi che portano il programma in p.release(version).
-func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean func(), err error) {
+// Un programma già presente con quella versione resta in p.previous() fino a clean.
+func prepare(app *recipe, p paths, wanted Version, extensions []string) (steps []jobs.Step, clean func(), err error) {
 	version, from := wanted.Version, wanted.source
 	_, codename := packages.Distro()
 	dir, err := os.MkdirTemp("", "nyra-stack-")
@@ -383,6 +437,7 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 	clean = func() {
 		os.RemoveAll(dir)
 		os.RemoveAll(partial)
+		os.RemoveAll(p.previous())
 	}
 	debs := filepath.Join(dir, "debs")
 	if err := os.Mkdir(debs, 0o700); err != nil {
@@ -391,7 +446,7 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 	}
 	if len(from.files) > 0 {
 		steps = []jobs.Step{signedFiles(app, version, from, dir, debs)}
-	} else if steps, err = aptPackages(app, wanted, codename, dir, debs); err != nil {
+	} else if steps, err = aptPackages(app, wanted, extensions, codename, dir, debs); err != nil {
 		clean()
 		return nil, nil, err
 	}
@@ -430,7 +485,10 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 			if err := dropSetuid(partial); err != nil {
 				return err
 			}
-			if err := os.RemoveAll(p.release(version)); err != nil {
+			if err := os.RemoveAll(p.previous()); err != nil {
+				return err
+			}
+			if err := os.Rename(p.release(version), p.previous()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 			return os.Rename(partial, p.release(version))
@@ -441,7 +499,7 @@ func prepare(app *recipe, p paths, wanted Version) (steps []jobs.Step, clean fun
 // aptPackages scarica in debs i pacchetti da un repository: apt verifica firma e
 // hash usando solo la chiave dell'app e una configurazione propria, in dir,
 // senza toccare i repository del sistema.
-func aptPackages(app *recipe, wanted Version, codename, dir, debs string) ([]jobs.Step, error) {
+func aptPackages(app *recipe, wanted Version, extensions []string, codename, dir, debs string) ([]jobs.Step, error) {
 	version, from := wanted.Version, wanted.source
 	key, list := filepath.Join(dir, "key.asc"), filepath.Join(dir, "sources.list")
 	line := fmt.Sprintf("deb [arch=%s signed-by=%s] %s %s %s\n", runtime.GOARCH, key, from.url, cmp.Or(from.suite, codename), from.component)
@@ -475,14 +533,26 @@ func aptPackages(app *recipe, wanted Version, codename, dir, debs string) ([]job
 			if err != nil {
 				return errors.New(strings.TrimSpace(stderr))
 			}
-			names, wantedNames := []string{}, app.packages(wanted.Series)
-			for _, name := range strings.Fields(stdout) {
+			names, wantedNames, all := []string{}, app.packages(wanted.Series), strings.Fields(stdout)
+			for _, name := range all {
 				if wantedNames.MatchString(name) {
 					names = append(names, name)
 				}
 			}
 			if len(names) == 0 {
 				return errors.New("il repository non contiene i pacchetti attesi")
+			}
+			if len(extensions) > 0 {
+				prefix := app.extensions(wanted.Series)
+				for _, extension := range extensions {
+					if !slices.Contains(all, prefix+extension) {
+						return fmt.Errorf("il repository non pubblica più l'estensione %s: toglila da quelle di %s e riprova", extension, app.Name)
+					}
+					names = append(names, prefix+extension)
+				}
+				if names, err = withExtensions(options, names, prefix); err != nil {
+					return err
+				}
 			}
 			if app.follow != nil {
 				if names, err = withDependencies(options, names, app.follow); err != nil {
@@ -502,6 +572,33 @@ func aptPackages(app *recipe, wanted Version, codename, dir, debs string) ([]job
 			return execute(logLine, debs, apt(append([]string{"download"}, names...)...)...)
 		}),
 	}, nil
+}
+
+// withExtensions aggiunge le estensioni richieste da altre: memcached vuole
+// igbinary. Non segue i pacchetti virtuali, che indicano ogni tipo di PHP.
+func withExtensions(options, names []string, prefix string) ([]string, error) {
+	for missing := names; len(missing) > 0; {
+		stdout, stderr, err := system.Exec(nil, "apt-cache", slices.Concat(options, []string{"depends", "--important"}, missing)...)
+		if err != nil {
+			return nil, errors.New(strings.TrimSpace(stderr))
+		}
+		missing = requiredExtensions(stdout, prefix, names)
+		names = append(names, missing...)
+	}
+	return names, nil
+}
+
+// requiredExtensions legge le righe "  Depends: php8.5-igbinary".
+func requiredExtensions(depends, prefix string, known []string) (out []string) {
+	for line := range strings.Lines(depends) {
+		kind, name, _ := strings.Cut(strings.TrimSpace(line), ": ")
+		extension, ok := strings.CutPrefix(name, prefix)
+		if ok && strings.HasSuffix(kind, "Depends") && !notExtensions.MatchString(extension) &&
+			!slices.Contains(known, name) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // withDependencies aggiunge le dipendenze, anche indirette, con quel nome.
@@ -564,7 +661,7 @@ func dropSetuid(root string) error {
 }
 
 // dependency estrae il nome dalla prima alternativa: "libaio1t64 (>= 0.3) | libaio1".
-var dependency = regexp.MustCompile(`^\s*(lib[a-z0-9.+-]+)`)
+var dependency = regexp.MustCompile(`^\s*((?:ps|z)?lib[a-z0-9.+-]+)`)
 
 // libraries installa con apt le librerie richieste dai pacchetti estratti: a
 // differenza del programma, restano aggiornate insieme al sistema.
@@ -667,16 +764,22 @@ func linked(app *recipe, root string) error {
 	return nil
 }
 
+var unknownPackage = regexp.MustCompile(`Unable to locate package (\S+)`)
+
 // aptInstall installa i pacchetti che mancano. mode decide cosa fare di quelli
 // già presenti: --no-upgrade o --upgrade. Se un'installazione precedente è stata
 // interrotta, per esempio da un riavvio, prima la completa.
 func aptInstall(logLine func(string), mode string, names ...string) error {
 	args := append(command{"apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y", "--no-install-recommends", mode}, names...)
-	interrupted := false
+	interrupted, missing := false, []string(nil)
 	err := execute(func(text string) {
 		interrupted = interrupted || strings.Contains(text, "dpkg --configure -a")
+		missing = append(missing, unknownPackage.FindStringSubmatch(text)...)
 		logLine(text)
 	}, "", args...)
+	if err != nil && len(missing) > 0 {
+		return fmt.Errorf("questa distribuzione non ha la libreria %s, quindi il programma non può funzionare", missing[1])
+	}
 	if err == nil || !interrupted {
 		return err
 	}
@@ -740,8 +843,8 @@ func writeConfig(app *recipe, p paths, name, content string) error {
 	return errors.Join(os.Chown(path, 0, gid), os.Chmod(path, 0o640))
 }
 
-func save(p paths, version string) error {
-	content, err := json.Marshal(record{version, p.port})
+func save(p paths, version string, extensions []string) error {
+	content, err := json.Marshal(record{version, p.port, extensions})
 	if err != nil {
 		return err
 	}

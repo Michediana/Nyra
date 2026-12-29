@@ -179,18 +179,20 @@ var handlers = map[string]handler{
 	"system.updates.install": {"admin", updates.Install},
 	"system.reboot":          {"admin", updates.Reboot},
 
-	"stack.list":         {"viewer", stack.List},
-	"stack.versions":     {"viewer", stack.Versions},
-	"stack.job":          {"viewer", stack.Job},
-	"stack.check":        {"operator", stack.Check},
-	"stack.service":      {"operator", stack.Service},
-	"stack.status":       {"viewer", stack.Status},
-	"stack.logs":         {"operator", stack.Logs},    // possono contenere pezzi di query
-	"stack.config.read":  {"admin", stack.ReadConfig}, // redis.conf contiene la password
-	"stack.config.write": {"admin", stack.WriteConfig},
-	"stack.install":      {"admin", stack.Install},
-	"stack.upgrade":      {"admin", stack.Upgrade},
-	"stack.remove":       {"admin", stack.Remove},
+	"stack.list":             {"viewer", stack.List},
+	"stack.versions":         {"viewer", stack.Versions},
+	"stack.job":              {"viewer", stack.Job},
+	"stack.check":            {"operator", stack.Check},
+	"stack.service":          {"operator", stack.Service},
+	"stack.status":           {"viewer", stack.Status},
+	"stack.logs":             {"operator", stack.Logs},    // possono contenere pezzi di query
+	"stack.config.read":      {"admin", stack.ReadConfig}, // redis.conf contiene la password
+	"stack.config.write":     {"admin", stack.WriteConfig},
+	"stack.extensions":       {"viewer", stack.Extensions},
+	"stack.extensions.write": {"admin", stack.SetExtensions},
+	"stack.install":          {"admin", stack.Install},
+	"stack.upgrade":          {"admin", stack.Upgrade},
+	"stack.remove":           {"admin", stack.Remove},
 }
 
 func run(request *protocol.Request) (any, error) {

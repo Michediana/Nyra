@@ -41,7 +41,7 @@ func firstPublished(sources []source, codename string) (from source, list []publ
 	return from, list, err
 }
 
-// Niente apcu: la sua memoria è condivisa tra tutti i siti della stessa versione.
+// phpPackages ci sono sempre; le altre estensioni si aggiungono (extensions.go).
 const phpPackages = "common|cli|fpm|opcache|readline|json|mysql|pgsql|sqlite3|curl|gd|intl|mbstring|xml|zip|" +
 	"bcmath|soap|bz2|gmp|ldap|redis|igbinary"
 
@@ -52,12 +52,13 @@ var php = &recipe{
 	packages: func(series string) *regexp.Regexp {
 		return regexp.MustCompile("^php" + regexp.QuoteMeta(series) + "-(" + phpPackages + ")$")
 	},
-	rootLogs: true,
-	system:   []string{"tzdata"}, // questi pacchetti leggono i fusi orari di sistema
-	binaries: []string{"usr/sbin/php-fpm*", "usr/bin/php*", "usr/lib/php/20*/*.so"},
-	versions: phpVersions,
-	arrange:  phpExtensions,
-	editable: []string{"php.ini", "php-fpm.conf"},
+	extensions: func(series string) string { return "php" + series + "-" },
+	rootLogs:   true,
+	system:     []string{"tzdata"}, // questi pacchetti leggono i fusi orari di sistema
+	binaries:   []string{"usr/sbin/php-fpm*", "usr/bin/php*", "usr/lib/php/20*/*.so"},
+	versions:   phpVersions,
+	arrange:    phpExtensions,
+	editable:   []string{"php.ini", "php-fpm.conf"},
 	config: func(p paths) (map[string]string, error) {
 		base, err := os.ReadFile(p.current() + "/usr/lib/php/" + p.series + "/php.ini-production")
 		if err != nil {
@@ -165,7 +166,11 @@ func enableExtensions(root string, p paths, modules string, settings ...string) 
 		if match := phpPriority.FindSubmatch(content); match != nil {
 			priority = string(match[1])
 		}
-		if err := os.WriteFile(dir+"/"+priority+"-"+filepath.Base(file), content, 0o644); err != nil {
+		name := priority + "-" + filepath.Base(file)
+		if strings.HasPrefix(filepath.Base(file), "0") { // "01-ioncube.ini" va prima di tutte
+			name = filepath.Base(file)
+		}
+		if err := os.WriteFile(dir+"/"+name, content, 0o644); err != nil {
 			return err
 		}
 	}
@@ -184,7 +189,10 @@ func phpVersions(distro, codename string) ([]Version, error) {
 		if !ok || !strings.Contains(series, ".") {
 			continue
 		}
-		out = append(out, releases([]published{item}, from, item.name)...)
+		for _, version := range releases([]published{item}, from, item.name) {
+			version.extensions = publishedExtensions(list, "php"+series+"-")
+			out = append(out, version)
+		}
 	}
 	return out, phpSupport(out)
 }

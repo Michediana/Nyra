@@ -20,6 +20,7 @@ var lsphp = &recipe{
 	packages: func(series string) *regexp.Regexp {
 		return regexp.MustCompile("^" + lsphpName(series) + "(-(common|opcache|mysql|pgsql|sqlite3|curl|intl|ldap|redis|igbinary))?$")
 	},
+	extensions:  func(series string) string { return lsphpName(series) + "-" },
 	system:      []string{"tzdata"},
 	rotatesLogs: true, // gli errori li scrive OpenLiteSpeed nel log del sito
 	binaries: []string{litespeedHome + "/lsphp*/bin/lsphp", litespeedHome + "/lsphp*/bin/php",
@@ -103,6 +104,7 @@ func lsphpVersions(_, codename string) ([]Version, error) {
 	}
 	out := []Version{}
 	for _, version := range latest {
+		version.extensions = publishedExtensions(list, lsphpName(version.Series)+"-")
 		out = append(out, version)
 	}
 	return out, phpSupport(out)

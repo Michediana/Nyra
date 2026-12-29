@@ -102,7 +102,7 @@ Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, MongoDB, R
 |---|---|
 | `/nyra/server/<app>/<serie>/<versione>` | programma; il link `current` indica la versione attiva |
 | `/nyra/data/<app>/<serie>` | dati |
-| `/nyra/etc/<app>/<serie>` | configurazione e `instance.json` (versione e porta) |
+| `/nyra/etc/<app>/<serie>` | configurazione e `instance.json` (versione, porta ed estensioni di PHP) |
 | `/nyra/logs/<app>/<serie>` | log |
 
 - I web server hanno una sola versione installata e nei percorsi non c'è la serie: `/nyra/server/nginx/<versione>`, `/nyra/etc/nginx`, servizio `nyra-nginx`.
@@ -111,7 +111,9 @@ Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, MongoDB, R
 - La protezione tra i siti è la cartella del sito, `0750`: chi la apre a tutti (`chmod 755` o `777`) rende i suoi file leggibili agli altri.
 - Alla creazione del sito tutto ciò che è già nella sua cartella passa al suo utente. Poi il file manager assegna al sito ogni file che vi carica o crea.
 - Sessioni e file temporanei di PHP stanno in `/nyra/data/sites/<utente>`; le verifiche di Let's Encrypt in `/nyra/panel/acme`.
-- PHP non include `apcu`: la sua memoria sarebbe condivisa tra i siti.
+- Le estensioni di PHP, LSPHP e FrankenPHP oltre a quelle incluse si scelgono dal pannello (`stack.extensions`, `stack/extensions.go`) tra quelle già compilate nel repository da cui arriva PHP. Valgono per una serie, quindi per tutti i siti che la usano; la scelta è in `instance.json` e resta con gli aggiornamenti.
+- Cambiarle ricrea il programma come un aggiornamento, compreso il passaggio all'ultima versione della serie, l'unica pubblicata. Se PHP segnala un problema nuovo all'avvio torna il programma di prima.
+- `apcu` e `yac` non si possono aggiungere a PHP-FPM: la loro memoria sarebbe condivisa tra i siti. Con LSPHP e FrankenPHP ogni sito ha la sua.
 - Aggiungere o modificare un sito PHP ricarica la sua versione di PHP: le richieste in corso hanno 10 secondi per finire.
 - I log ruotano ogni giorno e restano 14 giorni, con `logrotate` (`/etc/logrotate.d/nyra-*`). OpenLiteSpeed ruota i suoi da sé.
 - Apache e PHP arrivano dai repository di Ondřej Surý, perché i due progetti non pubblicano binari propri. Di ogni serie c'è solo l'ultima versione.
@@ -306,6 +308,7 @@ NYRA_TEST_NGINX=/nyra/server/nginx/current/usr/sbin/nginx go test -run WAF ./int
 NYRA_TEST_GIT=1 go test -run TestGitReal ./contract   # come sopra: deploy da Git, webhook, script e coda, con nginx, PHP e Node.js
 NYRA_TEST_GIT=1 go test -run TestGitAccessReal ./contract   # come sopra: deploy key, token, sottomoduli e git push
 NYRA_TEST_FRANKENPHP=8.5 go test -run TestFrankenPHPReal ./contract   # come root, dove l'nginx di Nyra c'è già: un sito con FrankenPHP, classico e worker
+NYRA_TEST_EXTENSIONS=8.4 go test -run TestExtensionsReal ./contract   # come root, con nginx e OpenLiteSpeed di Nyra e una serie di PHP non installata: estensioni di PHP-FPM, LSPHP e FrankenPHP
 NYRA_TEST_FRANKENPHP=8.5 NYRA_TEST_FRANKENPHP_APPS=1 go test -run TestFrankenPHPApps ./contract   # come sopra: Laravel con Octane e la demo di Symfony, da GitHub
 NYRA_TEST_WEB=1.28.3,8.3,8.4 go test -run TestWebReal ./contract   # come sopra: nginx (poi aggiornato), due PHP, Apache, OpenLiteSpeed
 ```

@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -167,5 +168,34 @@ func TestStackSimulated(t *testing.T) {
 	}
 	if a, b := f.stack(t, "php@8.4"), f.stack(t, "php@8.3"); a["serviceState"] != "active" || b["serviceState"] != "active" {
 		t.Errorf("both PHP versions should run: %v %v", a, b)
+	}
+
+	// le estensioni di una versione di PHP
+	extensions := func(extra object) object {
+		extra["app"], extra["series"] = "php", "8.4"
+		return extra
+	}
+	offered := f.ok(t, "viewer", "stack.extensions", extensions(object{}))
+	if got := find(offered, "extensions", "name", "imagick"); got["enabled"] != false || got["unavailable"] != nil || got["description"] == "" {
+		t.Errorf("imagick should be offered: %v", got)
+	}
+	if got := find(offered, "extensions", "name", "apcu"); got["unavailable"] == nil {
+		t.Errorf("apcu shares its memory between sites: %v", got)
+	}
+	if got := find(offered, "extensions", "name", "curl"); got != nil {
+		t.Errorf("curl is always included: %v", got)
+	}
+	f.fails(t, "operator", "stack.extensions.write", extensions(object{"extensions": []string{"imagick"}}), "requires the admin role")
+	f.fails(t, "admin", "stack.extensions.write", extensions(object{"extensions": []string{"apcu"}}), "condivisa")
+	f.fails(t, "admin", "stack.extensions.write", extensions(object{"extensions": []string{"curl"}}), "non è pubblicata")
+	f.fails(t, "admin", "stack.extensions.write", extensions(object{"extensions": []string{"../x"}}), "invalid request")
+	f.fails(t, "admin", "stack.extensions.write", extensions(object{"extensions": []string{}}), "sono già queste")
+	f.fails(t, "viewer", "stack.extensions", mariadb(object{"series": "10.11"}), "non ha estensioni")
+	f.succeed(t, "stack.extensions.write", extensions(object{"extensions": []string{"xdebug", "imagick", "imagick"}}))
+	if got := f.stack(t, "php@8.4"); fmt.Sprint(got["extensions"]) != "[imagick xdebug]" || got["version"] != "8.4.29" {
+		t.Errorf("unexpected extensions: %v", got)
+	}
+	if got := f.stack(t, "php@8.3"); len(got["extensions"].([]any)) != 0 {
+		t.Errorf("other versions should not change: %v", got)
 	}
 }

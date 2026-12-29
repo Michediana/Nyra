@@ -27,11 +27,13 @@ type recipe struct {
 	fixed    []int                              // porte obbligatorie, al posto di port
 	packages func(series string) *regexp.Regexp // pacchetti da estrarre, tra quelli del repository apt
 	// follow: dello stesso repository si estraggono anche le dipendenze con questo nome
-	follow   *regexp.Regexp
-	skip     *regexp.Regexp // librerie richieste dai pacchetti ma inutili qui
-	system   []string       // altri pacchetti di sistema necessari
-	binaries []string       // di questi si verificano le librerie; percorsi relativi, anche con *
-	versions func(distro, codename string) ([]Version, error)
+	follow *regexp.Regexp
+	// extensions è il prefisso dei pacchetti che si possono aggiungere, solo per PHP
+	extensions func(series string) string
+	skip       *regexp.Regexp // librerie richieste dai pacchetti ma inutili qui
+	system     []string       // altri pacchetti di sistema necessari
+	binaries   []string       // di questi si verificano le librerie; percorsi relativi, anche con *
+	versions   func(distro, codename string) ([]Version, error)
 	// extra sono pacchetti della distribuzione estratti insieme al programma
 	extra []string
 	// rootLogs: il programma parte da root e apre da root i propri log

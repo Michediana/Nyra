@@ -62,6 +62,9 @@ func (*simulated) versions(app *recipe) ([]Version, error) {
 		if item[2] != "" {
 			version.SupportEndsAt = &item[2]
 		}
+		if app.extensions != nil {
+			version.extensions = []string{"apcu", "curl", "imagick", "memcached", "xdebug"}
+		}
 		out = append(out, version)
 	}
 	return out, nil
@@ -116,12 +119,16 @@ func (s *simulated) install(app *recipe, version Version) (plan, error) {
 	}), nil
 }
 
-func (s *simulated) upgrade(app *recipe, from Instance, to Version, _ bool) (plan, error) {
+func (s *simulated) upgrade(app *recipe, from Instance, to Version, _ bool, extensions []string) (plan, error) {
 	return s.change(from.ID, func(old *Instance) *Instance {
 		next := newInstance(app, to.Version, old.Port)
-		next.Installed, next.ServiceState = true, old.ServiceState
+		next.Installed, next.ServiceState, next.Extensions = true, old.ServiceState, append(next.Extensions, extensions...)
 		return &next
 	}), nil
+}
+
+func (*simulated) modules(instance Instance) ([]string, error) {
+	return append([]string{"Core", "curl", "mbstring"}, instance.Extensions...), nil
 }
 
 func (s *simulated) remove(_ *recipe, instance Instance, deleteData bool) (plan, error) {

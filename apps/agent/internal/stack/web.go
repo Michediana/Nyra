@@ -70,6 +70,7 @@ func load(app *recipe, series string) (*Instance, error) {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	instance := newInstance(app, saved.Version, saved.Port)
+	instance.Extensions = append(instance.Extensions, saved.Extensions...)
 	_, err = os.Stat(pathsOf(instance).current())
 	instance.Installed = err == nil
 	return &instance, nil

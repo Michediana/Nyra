@@ -3,6 +3,7 @@ import { useRevalidator } from "react-router";
 import {
   DownloadIcon,
   PlayIcon,
+  PuzzleIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SettingsIcon,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import { AppIcon } from "~/components/app-icon";
 import { JobLogDialog } from "~/components/job-log-dialog";
+import { PhpExtensionsDialog } from "~/components/php-extensions-dialog";
 import { StackConfigDialog } from "~/components/stack-config-dialog";
 import {
   AlertDialog,
@@ -140,6 +142,7 @@ export function StackAppCard({
   const [showAll, setShowAll] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [configTarget, setConfigTarget] = useState<StackInstance | null>(null);
+  const [extensionsTarget, setExtensionsTarget] = useState<StackInstance | null>(null);
   const [removeTarget, setRemoveTarget] = useState<StackInstance | null>(null);
   const [upgradeTarget, setUpgradeTarget] = useState<StackInstance | null>(null);
   const [copyData, setCopyData] = useState(true);
@@ -262,6 +265,11 @@ export function StackAppCard({
                       .join(" · ")}
                   </p>
                 ) : null}
+                {instance.extensions.length > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Estensioni aggiunte: {instance.extensions.join(", ")}
+                  </p>
+                ) : null}
                 {notice ? (
                   <p
                     className={cn(
@@ -335,6 +343,17 @@ export function StackAppCard({
                       Reinstalla
                     </Button>
                   )}
+                  {instance.installed && app.category === "php" ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setExtensionsTarget(instance)}
+                    >
+                      <PuzzleIcon data-icon="inline-start" />
+                      Estensioni
+                    </Button>
+                  ) : null}
                   {instance.installed && app.category !== "runtime" ? (
                     <Button
                       variant="outline"
@@ -398,6 +417,17 @@ export function StackAppCard({
             setConfigTarget(null);
             refresh();
           }}
+        />
+      ) : null}
+
+      {extensionsTarget ? (
+        <PhpExtensionsDialog
+          app={app.id}
+          series={extensionsTarget.series}
+          name={extensionsTarget.name}
+          isAdmin={isAdmin}
+          onChanged={refresh}
+          onClose={() => setExtensionsTarget(null)}
         />
       ) : null}
 

@@ -39,6 +39,7 @@ var frankenphp = &recipe{
 		"Nyra lo scarica da sé quando un sito ne ha bisogno.",
 	packages: always("^(frankenphp|php-zts-(cli|embed|bcmath|bz2|curl|fileinfo|gd|gmp|igbinary|intl|ldap|mysqli|" +
 		"pdo-mysql|pdo-pgsql|pdo-sqlite|pgsql|redis|soap|sqlite3|xsl|zip))$"),
+	extensions:  func(string) string { return "php-zts-" },
 	follow:      regexp.MustCompile("^php-zts-"),
 	skip:        regexp.MustCompile("^libphp-zts-"), // è tra i pacchetti estratti
 	system:      []string{"ca-certificates"},
@@ -198,6 +199,7 @@ func frankenphpVersions(_, _ string) ([]Version, error) {
 			return nil, err
 		}
 		if version := latestFrankenPHP(list, from); version != nil {
+			version.extensions = publishedExtensions(list, "php-zts-")
 			out = append(out, *version)
 		}
 	}

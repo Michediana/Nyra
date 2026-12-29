@@ -29,6 +29,8 @@ export type StackInstance = {
   update: string | null;
   support: StackSupport | null;
   supportEndsAt: string | null;
+  /** estensioni di PHP aggiunte dal pannello */
+  extensions: string[];
 };
 
 export type Stack = {

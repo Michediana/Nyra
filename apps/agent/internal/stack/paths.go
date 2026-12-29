@@ -22,7 +22,10 @@ func (p paths) folder(area string) string {
 func (p paths) server() string                { return p.folder("server") }
 func (p paths) release(version string) string { return filepath.Join(p.server(), version) }
 func (p paths) current() string               { return filepath.Join(p.server(), "current") }
-func (p paths) data() string                  { return p.folder("data") }
+
+// previous è il programma appena sostituito da uno della stessa versione.
+func (p paths) previous() string { return p.release(".previous") }
+func (p paths) data() string     { return p.folder("data") }
 
 // dataCopy contiene i dati com'erano prima di un aggiornamento, finché non riesce.
 func (p paths) dataCopy() string { return p.data() + ".before-upgrade" }

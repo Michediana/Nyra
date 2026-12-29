@@ -46,7 +46,7 @@ import {
   FirewallSource,
   PanelPorts,
 } from "./firewall.js";
-import { ConfigContent, StackAppId, StackLogSource, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
+import { ConfigContent, PhpExtensionName, StackAppId, StackLogSource, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
 
 /** Byte (decodificati) che entrano in un singolo frame: il framing ha un massimo
  * di 8 MiB e base64 gonfia di 4/3. È il limite di fs.write, usata dall'editor;
@@ -559,6 +559,23 @@ const StackConfigWriteOperation = z.object({
     name: z.string().regex(/^[a-z][a-z_-]{0,30}\.(conf|cnf|ini)$/, "invalid file name"),
     content: ConfigContent,
     version: z.string().max(128),
+  }),
+});
+
+/** Le estensioni di una versione di PHP. */
+const StackExtensionsOperation = z.object({
+  type: z.literal("stack.extensions"),
+  payload: z.object({ app: StackAppId, series: StackSeries }),
+});
+
+/** Sostituisce le estensioni aggiunte a una versione di PHP, per tutti i siti che
+ * la usano. Se PHP non le carica torna com'era. Job (stack.job). */
+const StackExtensionsWriteOperation = z.object({
+  type: z.literal("stack.extensions.write"),
+  payload: z.object({
+    app: StackAppId,
+    series: StackSeries,
+    extensions: z.array(PhpExtensionName).max(100),
   }),
 });
 
@@ -1152,6 +1169,8 @@ export const Operation = z.discriminatedUnion("type", [
   StackLogsOperation,
   StackConfigReadOperation,
   StackConfigWriteOperation,
+  StackExtensionsOperation,
+  StackExtensionsWriteOperation,
   StackCheckOperation,
   DbInstancesOperation,
   DbDatabaseCreateOperation,

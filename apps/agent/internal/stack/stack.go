@@ -38,6 +38,8 @@ type Version struct {
 	Prerelease    bool    `json:"prerelease"`
 
 	source source
+	// extensions sono quelle pubblicate per questa serie, solo per PHP
+	extensions []string
 }
 
 type Instance struct {
@@ -49,6 +51,8 @@ type Instance struct {
 	Port         int     `json:"port"`
 	Installed    bool    `json:"installed"`
 	ServiceState *string `json:"serviceState"`
+	// Extensions sono le estensioni di PHP aggiunte dal pannello, in ordine
+	Extensions []string `json:"extensions"`
 	Health
 }
 
@@ -78,8 +82,11 @@ type backend interface {
 	versions(app *recipe) ([]Version, error)
 	instances() ([]Instance, error)
 	install(app *recipe, version Version) (plan, error)
-	// copyData: se l'aggiornamento di un database fallisce tornano i dati di prima
-	upgrade(app *recipe, from Instance, to Version, copyData bool) (plan, error)
+	// copyData: se l'aggiornamento di un database fallisce tornano i dati di prima.
+	// to può essere la versione già installata, per cambiare le estensioni
+	upgrade(app *recipe, from Instance, to Version, copyData bool, extensions []string) (plan, error)
+	// modules sono quelli che un PHP carica
+	modules(instance Instance) ([]string, error)
 	remove(app *recipe, instance Instance, deleteData bool) (plan, error)
 	service(instance Instance, action string) error
 }
@@ -263,7 +270,7 @@ func Upgrade(request *protocol.Request) (any, error) {
 	if compare(version.Version, existing.Version) <= 0 {
 		return nil, fmt.Errorf("%s è già alla versione %s", existing.Name, existing.Version)
 	}
-	p, err := b.upgrade(app, *existing, version, request.Operation.Payload.Bool("copyData", true))
+	p, err := b.upgrade(app, *existing, version, request.Operation.Payload.Bool("copyData", true), existing.Extensions)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +367,7 @@ func newInstance(app *recipe, version string, port int) Instance {
 	series := app.seriesOf(version)
 	instance := Instance{
 		ID: app.ID + "@" + series, App: app.ID, Name: app.Name + " " + series,
-		Series: series, Version: version, Port: port,
+		Series: series, Version: version, Port: port, Extensions: []string{},
 	}
 	if app.Single {
 		instance.ID, instance.Name = app.ID, app.Name

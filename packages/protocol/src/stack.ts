@@ -70,6 +70,8 @@ export const StackInstance = z.object({
   /** Supporto della serie e sua fine (YYYY-MM-DD), null se ignoti. */
   support: StackSupport.nullable(),
   supportEndsAt: z.string().nullable(),
+  /** Estensioni di PHP aggiunte dal pannello, vuoto per le altre app. */
+  extensions: z.array(z.string()),
 });
 export type StackInstance = z.infer<typeof StackInstance>;
 
@@ -129,7 +131,30 @@ export const StackConfigResult = z.object({
 });
 export type StackConfigResult = z.infer<typeof StackConfigResult>;
 
-export const StackAction = z.enum(["install", "upgrade", "remove", "backup", "restore", "drop", "config"]);
+/** Nome di un'estensione di PHP, com'è in quello del pacchetto ("pdo-odbc"). */
+export const PhpExtensionName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "invalid extension");
+
+export const PhpExtension = z.object({
+  name: PhpExtensionName,
+  /** Vuota se Nyra non la descrive. */
+  description: z.string(),
+  enabled: z.boolean(),
+  /** Perché non si può aggiungere, null se si può. */
+  unavailable: z.string().nullable(),
+});
+export type PhpExtension = z.infer<typeof PhpExtension>;
+
+export const StackExtensionsResult = z.object({
+  /** I moduli che PHP carica adesso, compresi quelli inclusi. */
+  modules: z.array(z.string()),
+  /** Quelle aggiunte e quelle che si possono aggiungere. */
+  extensions: z.array(PhpExtension),
+  /** Versione a cui passa anche PHP cambiando le estensioni, null se resta la stessa. */
+  update: StackVersionId.nullable(),
+});
+export type StackExtensionsResult = z.infer<typeof StackExtensionsResult>;
+
+export const StackAction = z.enum(["install", "upgrade", "remove", "backup", "restore", "drop", "config", "extensions"]);
 export type StackAction = z.infer<typeof StackAction>;
 
 export const StackServiceAction = z.enum(["start", "stop", "restart"]);
