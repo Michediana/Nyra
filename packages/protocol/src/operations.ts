@@ -986,6 +986,16 @@ const SiteLogsOperation = z.object({
   }),
 });
 
+/**
+ * Una shell nella cartella del sito, con il suo utente. Dopo la risposta la
+ * connessione è dedicata: verso l'agent frame JSON (input, resize), indietro
+ * l'output così com'è, senza frame.
+ */
+const SiteTerminalOperation = z.object({
+  type: z.literal("site.terminal"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
 /** Le direttive aggiunte a mano e la configurazione che Nyra genera. */
 const SiteConfigReadOperation = z.object({
   type: z.literal("site.config.read"),
@@ -1293,6 +1303,7 @@ export const Operation = z.discriminatedUnion("type", [
   SiteAppWriteOperation,
   SiteAppPrepareOperation,
   SiteLogsOperation,
+  SiteTerminalOperation,
   SiteConfigReadOperation,
   SiteConfigWriteOperation,
   SitePhpReadOperation,
@@ -1408,6 +1419,7 @@ export type SiteAppReadOperation = z.infer<typeof SiteAppReadOperation>;
 export type SiteAppWriteOperation = z.infer<typeof SiteAppWriteOperation>;
 export type SiteAppPrepareOperation = z.infer<typeof SiteAppPrepareOperation>;
 export type SiteLogsOperation = z.infer<typeof SiteLogsOperation>;
+export type SiteTerminalOperation = z.infer<typeof SiteTerminalOperation>;
 export type SiteSshGetOperation = z.infer<typeof SiteSshGetOperation>;
 export type SiteSshKeyAddOperation = z.infer<typeof SiteSshKeyAddOperation>;
 export type SiteSshKeyRemoveOperation = z.infer<typeof SiteSshKeyRemoveOperation>;

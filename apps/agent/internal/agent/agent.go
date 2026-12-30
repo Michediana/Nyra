@@ -117,6 +117,8 @@ var handlers = map[string]handler{
 	"site.git.webhook.reset": {"admin", sites.ResetGitWebhook},
 	"site.git.webhook":       {"viewer", sites.GitWebhook}, // la manda il server: conta il codice segreto
 
+	"site.terminal": {"admin", sites.OpenTerminal},
+
 	"site.database.link":   {"admin", sites.LinkDatabase},
 	"site.database.unlink": {"admin", sites.UnlinkDatabase},
 
@@ -283,6 +285,19 @@ func (a *Agent) serveConn(conn net.Conn) {
 		if err != nil {
 			respond(protocol.Response{ID: "unknown", Error: fmt.Sprintf("invalid request: %v", err)})
 			continue
+		}
+		if request.IsSession() {
+			pending.Wait() // le altre risposte non devono finire in mezzo
+			response := a.handle(request)
+			session, ok := response.Result.(*sites.Terminal)
+			if ok {
+				response.Result = json.RawMessage("null")
+			}
+			respond(response)
+			if ok {
+				session.Serve(reader, conn)
+			}
+			return
 		}
 		pending.Add(1)
 		go func() {

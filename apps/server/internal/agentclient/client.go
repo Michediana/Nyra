@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"time"
 )
 
@@ -58,15 +59,42 @@ func SendContent(ctx context.Context, identity Identity, opType string, payload 
 }
 
 func send(ctx context.Context, identity Identity, opType string, payload map[string]any, contents ...[]byte) (json.RawMessage, error) {
+	conn, result, err := open(ctx, identity, opType, payload, contents...)
+	if err != nil {
+		return nil, err
+	}
+	conn.Close()
+	return result, nil
+}
+
+// OpenSession lascia aperta la connessione, che dopo la risposta è di chi chiama:
+// in uscita vuole frame (WriteFrame), in ingresso arrivano byte senza frame.
+func OpenSession(ctx context.Context, identity Identity, opType string, payload map[string]any) (net.Conn, error) {
+	conn, _, err := open(ctx, identity, opType, payload)
+	return conn, err
+}
+
+// WriteFrame scrive un frame [4 byte big-endian][contenuto].
+func WriteFrame(conn net.Conn, content []byte) error {
+	header := binary.BigEndian.AppendUint32(nil, uint32(len(content)))
+	if _, err := conn.Write(header); err != nil {
+		return err
+	}
+	_, err := conn.Write(content)
+	return err
+}
+
+// open restituisce la connessione solo se l'operazione è riuscita.
+func open(ctx context.Context, identity Identity, opType string, payload map[string]any, contents ...[]byte) (_ net.Conn, _ json.RawMessage, err error) {
 	id := rand.Text()
 	body, err := json.Marshal(request{id, identity, operation{opType, payload}})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	frames := append([][]byte{body}, contents...)
 	for _, frame := range frames {
 		if len(frame) > maxFrameLength {
-			return nil, ErrTooLarge
+			return nil, nil, ErrTooLarge
 		}
 	}
 
@@ -74,32 +102,32 @@ func send(ctx context.Context, identity Identity, opType string, payload map[str
 	defer cancel()
 	conn, err := dial(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer conn.Close()
+	defer func() {
+		if err != nil {
+			conn.Close()
+		}
+	}()
 	// chiudere la connessione sblocca letture e scritture se il browser se ne va
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
-	var header [4]byte
 	for _, frame := range frames {
-		binary.BigEndian.PutUint32(header[:], uint32(len(frame)))
-		if _, err := conn.Write(header[:]); err != nil {
-			return nil, err
-		}
-		if _, err := conn.Write(frame); err != nil {
-			return nil, err
+		if err := WriteFrame(conn, frame); err != nil {
+			return nil, nil, err
 		}
 	}
+	var header [4]byte
 	if _, err := io.ReadFull(conn, header[:]); err != nil {
-		return nil, fmt.Errorf("risposta dell'agent: %w", err)
+		return nil, nil, fmt.Errorf("risposta dell'agent: %w", err)
 	}
 	length := binary.BigEndian.Uint32(header[:])
 	if length > maxFrameLength {
-		return nil, fmt.Errorf("risposta dell'agent di %d byte, oltre il massimo", length)
+		return nil, nil, fmt.Errorf("risposta dell'agent di %d byte, oltre il massimo", length)
 	}
 	reply := make([]byte, length)
 	if _, err := io.ReadFull(conn, reply); err != nil {
-		return nil, fmt.Errorf("risposta dell'agent: %w", err)
+		return nil, nil, fmt.Errorf("risposta dell'agent: %w", err)
 	}
 
 	var response struct {
@@ -109,11 +137,11 @@ func send(ctx context.Context, identity Identity, opType string, payload map[str
 		Error  string          `json:"error"`
 	}
 	if err := json.Unmarshal(reply, &response); err != nil {
-		return nil, fmt.Errorf("risposta dell'agent: %w", err)
+		return nil, nil, fmt.Errorf("risposta dell'agent: %w", err)
 	}
 	if !response.OK {
 		// a una richiesta non valida l'agent risponde senza ripeterne l'id
-		return nil, &OperationError{Message: response.Error, Invalid: response.ID != id}
+		return nil, nil, &OperationError{Message: response.Error, Invalid: response.ID != id}
 	}
-	return response.Result, nil
+	return conn, response.Result, nil
 }

@@ -24,6 +24,7 @@ import {
   ScrollTextIcon,
   SettingsIcon,
   ShieldIcon,
+  SquareTerminalIcon,
   TerminalIcon,
   Trash2Icon,
   ZapIcon,
@@ -81,6 +82,7 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { Tabs, TabsContent, TabsTrigger } from "~/components/ui/tabs";
 import { Textarea } from "~/components/ui/textarea";
+import { WebTerminal } from "~/components/web-terminal";
 import {
   certificateDays,
   domainsProblem,
@@ -463,10 +465,15 @@ function SitePage({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const tabs = ["general", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", "logs"];
+  // una shell può tutto sul sito: solo per gli admin, come il terminale del server
+  const hasTerminal = isAdmin && site.kind !== "proxy";
+  const tabs = ["general", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
+  // la shell parte alla prima visita e poi resta aperta cambiando scheda
+  const [terminalOpened, setTerminalOpened] = useState(false);
+  if (tab === "terminal" && !terminalOpened) setTerminalOpened(true);
 
   const save: Save = async (change) => {
     const saved = await saveSite("update", { ...siteSettings(site), ...change });
@@ -613,6 +620,12 @@ function SitePage({
             <TerminalIcon />
             SSH
           </TabsTrigger>
+          {hasTerminal ? (
+            <TabsTrigger value="terminal">
+              <SquareTerminalIcon />
+              Terminale
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="logs">
             <ScrollTextIcon />
             Log
@@ -672,6 +685,13 @@ function SitePage({
         <TabsContent value="ssh">
           <SiteSsh site={site} isAdmin={isAdmin} />
         </TabsContent>
+        {hasTerminal && terminalOpened ? (
+          <TabsContent value="terminal" forceMount className="max-w-none! data-[state=inactive]:hidden">
+            <div className="flex h-[calc(100svh-15rem)] min-h-96 flex-col">
+              <WebTerminal domain={site.domain} />
+            </div>
+          </TabsContent>
+        ) : null}
         <TabsContent value="logs">
           <SiteLogs site={site} />
         </TabsContent>

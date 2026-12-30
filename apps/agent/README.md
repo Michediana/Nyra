@@ -192,6 +192,14 @@ Ogni sito può avere il suo accesso SSH, SFTP e rsync, chiuso nella sua cartella
 - Togliere una chiave chiude tutte le sessioni del sito. PHP e l'app Node.js, che girano con lo stesso utente fuori dalla gabbia, restano accesi.
 - Il test vero (`TestSiteSSHReal`) si lancia con `NYRA_TEST_SSH=1`, come root, solo in una macchina usa e getta con systemd: installa le app e modifica sshd.
 
+## Terminale dei siti
+
+La scheda Terminale di un sito (`site.terminal`, solo admin) apre una shell nella sua cartella (`internal/sites/terminal.go`). Richiede Linux e l'nginx di Nyra; non serve l'accesso SSH.
+
+- Gira con l'utente del sito in un servizio systemd temporaneo, con le stesse protezioni degli script di deploy: scrive solo nella cartella del sito e nella sua home. Ha gli stessi comandi `php`, `node` e `mysql` dell'accesso SSH.
+- Chiudendo la pagina si chiude tutto ciò che la shell ha avviato. Cambiando scheda resta aperta.
+- Dopo la risposta la connessione con l'agent è dedicata alla shell: in ingresso frame JSON (`input`, `resize`), in uscita byte senza frame.
+
 ## Account SFTP dei siti
 
 Come gli account FTP, ma solo in SFTP: più account per sito, con password o chiave, che vedono soltanto i file (`internal/sites/sftp.go`, `sftp.sh`). Stessi requisiti dell'accesso SSH, da cui sono separati.

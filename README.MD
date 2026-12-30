@@ -42,7 +42,7 @@ Responsabilità:
 - Gestisce autenticazione, 2FA, sessioni e ruoli, su SQLite
 - Legge metriche e processi della macchina
 - Inoltra all'agent le operazioni che richiedono privilegi: le route stanno in `agentRoutes` (`internal/api/agent.go`), ognuna con il ruolo minimo e i campi ammessi. I valori li valida l'agent
-- **Non esegue mai comandi privilegiati** — ogni azione di questo tipo passa dall'agent. Il terminale, riservato agli admin, apre una shell con l'utenza del server
+- **Non esegue mai comandi privilegiati** — ogni azione di questo tipo passa dall'agent. Il terminale, riservato agli admin, apre una shell con l'utenza del server; quello nella pagina di un sito lo apre l'agent, con l'utente del sito
 
 | Variabile | Predefinito | |
 |---|---|---|

@@ -17,7 +17,8 @@ const statusColors: Record<TerminalStatus, string> = {
   error: "bg-red-500",
 };
 
-export function WebTerminal() {
+/** Con un dominio la shell si apre nella cartella del sito, con il suo utente. */
+export function WebTerminal({ domain }: { domain?: string }) {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [status, setStatus] = React.useState<TerminalStatus>("connecting");
   /* Incrementato per riaprire una nuova sessione dopo la chiusura. */
@@ -53,7 +54,9 @@ export function WebTerminal() {
       fit.fit();
 
       const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-      const socket = new WebSocket(`${protocol}://${window.location.host}/api/terminal/ws`);
+      const socket = new WebSocket(
+        `${protocol}://${window.location.host}/api/terminal/ws${domain ? `?domain=${encodeURIComponent(domain)}` : ""}`,
+      );
       socket.binaryType = "arraybuffer";
 
       const sendResize = () => {
@@ -87,6 +90,7 @@ export function WebTerminal() {
       });
 
       const observer = new ResizeObserver(() => {
+        if (container.clientWidth === 0) return; // in una scheda nascosta
         fit.fit();
         sendResize();
       });
@@ -104,7 +108,7 @@ export function WebTerminal() {
       disposed = true;
       cleanup();
     };
-  }, [sessionKey]);
+  }, [sessionKey, domain]);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border bg-[#080e24]">

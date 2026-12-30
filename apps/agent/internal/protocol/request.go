@@ -36,6 +36,9 @@ type Request struct {
 // HasContent: il frame dopo la richiesta è un contenuto binario, non un'altra richiesta.
 func (r *Request) HasContent() bool { return r != nil && r.Operation.Type == "fs.upload" }
 
+// IsSession: dopo la risposta la connessione resta dedicata a questa richiesta.
+func (r *Request) IsSession() bool { return r.Operation.Type == "site.terminal" }
+
 type Response struct {
 	ID     string `json:"id"`
 	OK     bool   `json:"ok"`

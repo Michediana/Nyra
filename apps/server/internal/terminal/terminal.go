@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"runtime"
 
 	"github.com/aymanbagabas/go-pty"
 	"github.com/coder/websocket"
+
+	"nyra/server/internal/agentclient"
 )
 
 type clientMessage struct {
@@ -30,6 +33,37 @@ func shell() (string, []string) {
 		return path, []string{"-l"}
 	}
 	return "/bin/bash", []string{"-l"}
+}
+
+// Relay collega il browser a una shell aperta dall'agent, a cui passa i messaggi
+// così come sono. Ritorna quando una delle due parti si scollega.
+func Relay(ctx context.Context, socket *websocket.Conn, session net.Conn) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer session.Close()
+	socket.SetReadLimit(1 << 20) // testo incollato
+
+	go func() {
+		defer cancel()
+		buffer := make([]byte, 8*1024)
+		for {
+			n, err := session.Read(buffer)
+			if n > 0 && socket.Write(ctx, websocket.MessageBinary, buffer[:n]) != nil {
+				return
+			}
+			if err != nil {
+				socket.Close(websocket.StatusNormalClosure, "")
+				return
+			}
+		}
+	}()
+
+	for {
+		_, message, err := socket.Read(ctx)
+		if err != nil || agentclient.WriteFrame(session, message) != nil {
+			return
+		}
+	}
 }
 
 // Serve avvia la shell con l'utenza (non privilegiata) del server e ritorna

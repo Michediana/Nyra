@@ -21,33 +21,41 @@ import (
 // Lo script arriva dallo stdin: negli argomenti lo leggerebbe ogni utente del
 // server, e può contenere credenziali.
 type gitUnit struct {
-	name     string
-	account  string
-	writable []string // cartelle in cui può scrivere, la prima è la HOME
-	folder   string   // da dove parte; vuoto per /
-	tools    string   // comandi php, node e mysql del sito
-	env      []string
-	timeout  time.Duration
-	script   string
+	name        string
+	description string // facoltativa
+	account     string
+	writable    []string // cartelle in cui può scrivere, la prima è la HOME
+	folder      string   // da dove parte; vuoto per /
+	tools       string   // comandi php, node e mysql del sito
+	env         []string
+	timeout     time.Duration // 0 per nessun limite
+	script      string
 }
 
 func gitUnitName() string { return "nyra-git-" + strings.ToLower(rand.Text()) + ".service" }
 
 var errGitTimeout = errors.New("ci ha messo troppo ed è stato interrotto")
 
-func (u gitUnit) command() *exec.Cmd {
-	args := []string{"--quiet", "--pipe", "--wait", "--collect", "--unit=" + u.name,
+// arguments sono quelli di systemd-run, tranne il comando.
+func (u gitUnit) arguments() []string {
+	args := []string{"--quiet", "--wait", "--collect", "--unit=" + u.name,
 		"--uid=" + u.account, "--gid=" + u.account}
 	property := func(values ...string) {
 		for _, value := range values {
 			args = append(args, "--property="+value)
 		}
 	}
-	property("Description=Git (Nyra)", "NoNewPrivileges=true", "CapabilityBoundingSet=", "PrivateTmp=true",
+	description := u.description
+	if description == "" {
+		description = "Git (Nyra)"
+	}
+	property("Description="+description, "NoNewPrivileges=true", "CapabilityBoundingSet=", "PrivateTmp=true",
 		"PrivateDevices=true", "ProtectHome=true", "ProtectSystem=strict", "TimeoutStopSec=5",
 		// una build pesante non deve rallentare i siti; se manca la memoria è la prima a chiudersi
-		"Nice=10", "OOMScoreAdjust=800",
-		fmt.Sprintf("RuntimeMaxSec=%d", int(u.timeout.Seconds())))
+		"Nice=10", "OOMScoreAdjust=800")
+	if u.timeout > 0 {
+		property(fmt.Sprintf("RuntimeMaxSec=%d", int(u.timeout.Seconds())))
+	}
 	home, path := "/tmp", "/usr/local/bin:/usr/bin:/bin"
 	if len(u.writable) > 0 {
 		home = u.writable[0]
@@ -62,10 +70,14 @@ func (u gitUnit) command() *exec.Cmd {
 		path = home + "/bin:" + home + "/.local/bin:" + cli + "/bin:" + path
 	}
 	for _, value := range append([]string{"HOME=" + home, "PATH=" + path, "LANG=C.UTF-8", "LC_ALL=C.UTF-8",
-		"NPM_CONFIG_PREFIX=" + home + "/.local", "CI=true"}, u.env...) {
+		"NPM_CONFIG_PREFIX=" + home + "/.local"}, u.env...) {
 		args = append(args, "--setenv="+value)
 	}
-	cmd := exec.Command("systemd-run", append(args, "/bin/bash", "-s")...)
+	return args
+}
+
+func (u gitUnit) command() *exec.Cmd {
+	cmd := exec.Command("systemd-run", append(u.arguments(), "--pipe", "--setenv=CI=true", "/bin/bash", "-s")...)
 	// tra graffe bash lo legge tutto prima di cominciare: i comandi non ne consumano il resto
 	cmd.Stdin = strings.NewReader("{\n" + u.script + "\nexit\n} </dev/null\n")
 	return cmd
