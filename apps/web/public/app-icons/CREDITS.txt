@@ -6,7 +6,7 @@ node.svg           nodejs.org/static/logos/nodejsHex.svg
 openlitespeed.png  openlitespeed.org
 frankenphp.svg     frankenphp.dev/icon.svg
 nginx.svg          Simple Icons 16.41.0 (CC0), nel verde ufficiale
-mariadb.svg, mongodb.svg, mysql.svg, redis.svg
+mariadb.svg, mongodb.svg, mysql.svg, postgresql.svg, redis.svg
                    Devicon v2.17.0, con questa licenza:
 
 The MIT License (MIT)

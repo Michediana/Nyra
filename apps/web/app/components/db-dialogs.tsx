@@ -202,7 +202,9 @@ export function NewDatabaseDialog({
             <DialogDescription>
               {instance.engine === "mongodb"
                 ? "MongoDB mostra un database solo quando contiene qualcosa: Nyra ci mette una collezione vuota, «nyra», che potrai eliminare."
-                : "Usa il set di caratteri utf8mb4."}
+                : instance.engine === "postgresql"
+                  ? "Usa la codifica UTF-8. Gli utenti a cui dai l'accesso condividono tutte le tabelle."
+                  : "Usa il set di caratteri utf8mb4."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
@@ -450,6 +452,13 @@ export function CopyRow({
 export function CredentialsList({ credentials }: { credentials: Credentials }) {
   const { instance, username, password, database } = credentials;
   const mongo = instance.engine === "mongodb";
+  const postgres = instance.engine === "postgresql";
+  const login = `${encodeURIComponent(username)}:${encodeURIComponent(password)}@127.0.0.1:${instance.port}`;
+  const address = mongo
+    ? `mongodb://${login}/${encodeURIComponent(database ?? "")}?authSource=admin`
+    : postgres && database
+      ? `postgresql://${login}/${encodeURIComponent(database)}`
+      : null;
   return (
     <>
       <dl className="rounded-lg border px-3 py-1 text-sm">
@@ -458,17 +467,14 @@ export function CredentialsList({ credentials }: { credentials: Credentials }) {
         {database ? <CopyRow label="Database" value={database} /> : null}
         <CopyRow label="Utente" value={username} />
         <CopyRow label="Password" value={password} />
-        {mongo ? (
-          <CopyRow
-            label="Indirizzo"
-            value={`mongodb://${encodeURIComponent(username)}:${encodeURIComponent(password)}@127.0.0.1:${instance.port}/${encodeURIComponent(database ?? "")}?authSource=admin`}
-          />
-        ) : null}
+        {address ? <CopyRow label="Indirizzo" value={address} /> : null}
       </dl>
       <p className="text-xs text-muted-foreground">
         {mongo
           ? "L'utente è definito nel database admin: se i dati si inseriscono uno per uno, authSource è admin."
-          : `Scrivi 127.0.0.1 e non localhost, che cercherebbe un altro database. Per WordPress il server è 127.0.0.1:${instance.port}.`}
+          : postgres
+            ? "WordPress e PrestaShop non funzionano con PostgreSQL: per loro serve MariaDB o MySQL."
+            : `Scrivi 127.0.0.1 e non localhost, che cercherebbe un altro database. Per WordPress il server è 127.0.0.1:${instance.port}.`}
       </p>
     </>
   );

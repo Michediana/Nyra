@@ -79,7 +79,7 @@ func (r *record) stopJail() error {
 	return errors.Join(systemctl("disable", "--now", r.jailService()), remove(r.jailUnit()), systemctl("daemon-reload"))
 }
 
-// syncCLI prepara i comandi php, node e mysql per la riga di comando, con le
+// syncCLI prepara i comandi php, node, mysql e psql per la riga di comando, con le
 // versioni del sito o, se non ne usa, le più recenti: servono all'accesso SSH e
 // agli script di deploy. La cartella è montata
 // nella gabbia: le modifiche valgono subito, anche per le sessioni aperte.
@@ -220,7 +220,25 @@ func addDatabaseClients(add func(string, func(string) error) error) error {
 				}
 			}
 		}
-		return nil
+		break
+	}
+	installed, err := stack.Series("postgresql")
+	if err != nil || len(installed) == 0 {
+		return err
+	}
+	instance, err := stack.Installed("postgresql", installed[0])
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{"psql", "pg_dump", "pg_restore"} {
+		// copiati e non collegati: sono script che indicano il programma per intero
+		script, err := os.ReadFile(instance.Client(name))
+		if err != nil {
+			return err
+		}
+		if err := add(name, func(path string) error { return system.WriteAtomic(path, script, 0o755) }); err != nil {
+			return err
+		}
 	}
 	return nil
 }

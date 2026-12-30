@@ -160,6 +160,8 @@ func extract(i stack.Instance, database, partial string, out io.Writer) error {
 	case "mysql":
 		args := append(sqlAccess(i), append(sqlDump, "--set-gtid-purged=OFF", "--databases", "--", database)...)
 		return program{binary: i.Client("mysqldump"), args: args}.run(nil, out)
+	case "postgresql":
+		return dumpPostgres(i, database, out)
 	case "mongodb":
 		return withMongo(i, func(access []string) error {
 			return program{binary: i.Client("mongodump"), args: append(access, "--quiet", "--db="+database, "--archive")}.run(nil, out)
@@ -294,6 +296,9 @@ func verify(b *backup) error {
 func load(i stack.Instance, b *backup, logLine func(string)) error {
 	if stack.Simulated() && i.App != siteFiles {
 		return nil
+	}
+	if i.App == "postgresql" {
+		return loadPostgres(i, b, logLine)
 	}
 	reader, closeFile, err := open(b.path)
 	if err != nil {

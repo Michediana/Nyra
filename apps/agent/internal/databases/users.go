@@ -39,14 +39,15 @@ type grant struct {
 }
 
 // ownScope è lo scope degli utenti gestiti da Nyra.
-var ownScope = map[string]string{"mariadb": "localhost", "mysql": "localhost", "mongodb": "admin"}
+var ownScope = map[string]string{"mariadb": "localhost", "mysql": "localhost", "postgresql": "localhost", "mongodb": "admin"}
 
 // reserved sono gli utenti del programma e l'amministratore usato da Nyra.
 // nyra-mariadb è l'utente di sistema, a cui MariaDB dà accesso quando nasce.
 var reserved = map[string][]string{
-	"mariadb": {"root", "mysql", "mariadb.sys", "public", "nyra-mariadb"},
-	"mysql":   {"root", "mysql", "mysql.session", "mysql.sys", "mysql.infoschema"},
-	"mongodb": {"admin"},
+	"mariadb":    {"root", "mysql", "mariadb.sys", "public", "nyra-mariadb"},
+	"mysql":      {"root", "mysql", "mysql.session", "mysql.sys", "mysql.infoschema"},
+	"postgresql": {"postgres", "public", "none"},
+	"mongodb":    {"admin"},
 }
 
 func isReserved(app, name string) bool { return slices.Contains(reserved[app], strings.ToLower(name)) }
@@ -268,7 +269,7 @@ func checkDatabases(i stack.Instance, wanted, current []string) error {
 }
 
 // ------------------------------------------------------------- differenze
-// tra MariaDB/MySQL e MongoDB
+// tra MariaDB/MySQL, PostgreSQL e MongoDB
 
 func createDatabase(i stack.Instance, name string) error {
 	switch {
@@ -277,6 +278,10 @@ func createDatabase(i stack.Instance, name string) error {
 	case i.App == "mongodb":
 		// un database vuoto non esiste: lo fa nascere una collezione
 		return mongoRun(i, "db.getSiblingDB("+js(name)+").createCollection('nyra')")
+	}
+	if i.App == "postgresql" {
+		_, err := pgCreate(i, name, name)
+		return err
 	}
 	return sqlRun(i, "CREATE DATABASE "+identifier(name)+" CHARACTER SET utf8mb4")
 }
@@ -287,6 +292,8 @@ func dropDatabase(i stack.Instance, name string) error {
 		return fake.dropDatabase(i.ID, name)
 	case i.App == "mongodb":
 		return mongoRun(i, "db.getSiblingDB("+js(name)+").dropDatabase()")
+	case i.App == "postgresql":
+		return pgDrop(i, name)
 	}
 	return sqlRun(i, "DROP DATABASE "+identifier(name))
 }
@@ -298,7 +305,13 @@ func createUser(i stack.Instance, name, password string, access []string) error 
 	case i.App == "mongodb":
 		return mongoRun(i, "db.createUser("+js(map[string]any{"user": name, "pwd": password, "roles": mongoRoles(access)})+")")
 	}
-	if err := sqlRun(i, "CREATE USER "+account(name)+" IDENTIFIED BY "+literal(password)); err != nil {
+	var err error
+	if i.App == "postgresql" {
+		err = pgRun(i, "postgres", "CREATE ROLE "+pgIdentifier(name)+" LOGIN PASSWORD "+pgLiteral(password))
+	} else {
+		err = sqlRun(i, "CREATE USER "+account(name)+" IDENTIFIED BY "+literal(password))
+	}
+	if err != nil {
 		return err
 	}
 	if err := setAccess(i, &user{Name: name}, access); err != nil {
@@ -313,6 +326,8 @@ func setPassword(i stack.Instance, name, password string) error {
 		return nil
 	case i.App == "mongodb":
 		return mongoRun(i, "db.updateUser("+js(name)+", "+js(map[string]any{"pwd": password})+")")
+	case i.App == "postgresql":
+		return pgRun(i, "postgres", "ALTER ROLE "+pgIdentifier(name)+" PASSWORD "+pgLiteral(password))
 	}
 	return sqlRun(i, "ALTER USER "+account(name)+" IDENTIFIED BY "+literal(password))
 }
@@ -323,6 +338,8 @@ func dropUser(i stack.Instance, name string) error {
 		return fake.dropUser(i.ID, name)
 	case i.App == "mongodb":
 		return mongoRun(i, "db.dropUser("+js(name)+")")
+	case i.App == "postgresql":
+		return pgDropUser(i, name)
 	}
 	return sqlRun(i, "DROP USER "+account(name))
 }
@@ -350,6 +367,9 @@ func setAccess(i stack.Instance, u *user, wanted []string) error {
 	const roles = db.getUser(name).roles.filter(r => !removed.includes(r.db));
 	db.updateUser(name, { roles: roles.concat(%s) });
 }`, js(u.Name), js(removed), js(mongoRoles(added))))
+	}
+	if i.App == "postgresql" {
+		return pgSetAccess(i, u.Name, added, removed)
 	}
 	statements := []string{}
 	for _, g := range u.grants {
@@ -379,6 +399,8 @@ func managedUsers(i stack.Instance) ([]user, error) {
 	switch i.App {
 	case "mongodb":
 		out, err = mongoUsers(i)
+	case "postgresql":
+		out, err = pgUsers(i)
 	case "mariadb", "mysql":
 		out, err = sqlUsers(i)
 	}

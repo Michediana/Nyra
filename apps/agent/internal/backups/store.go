@@ -39,7 +39,7 @@ const (
 // della serie hanno il dominio: /nyra/backups/files/example.com/….tar.gz
 const siteFiles = "files"
 
-var extensions = map[string]string{"mariadb": "sql", "mysql": "sql", "mongodb": "archive", "redis": "rdb", siteFiles: "tar"}
+var extensions = map[string]string{"mariadb": "sql", "mysql": "sql", "postgresql": "dump", "mongodb": "archive", "redis": "rdb", siteFiles: "tar"}
 
 type backup struct {
 	ID         string  `json:"id"`
@@ -58,7 +58,7 @@ type backup struct {
 
 func root() string { return filepath.Join(system.Home(), "backups") }
 
-var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore|delete)(?:_(.+))?\.(?:sql|archive|rdb|tar)\.gz$`)
+var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore|delete)(?:_(.+))?\.(?:sql|dump|archive|rdb|tar)\.gz$`)
 
 // parse ricava un backup dal nome del file, nil se non è uno dei nostri.
 func parse(engine, series, name string, size int64) *backup {

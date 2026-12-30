@@ -96,7 +96,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 
 ## App sotto `/nyra`
 
-Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, MongoDB, Redis e Node.js (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
+Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, PostgreSQL, MongoDB, Redis e Node.js (`internal/stack`). Nyra scarica i `.deb` ufficiali e li **estrae** senza installarli, così più serie convivono:
 
 | Percorso | Contenuto |
 |---|---|
@@ -133,6 +133,11 @@ Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, MongoDB, R
 - Per MySQL vale lo stesso. Le versioni sono quelle firmate con la chiave attuale di Oracle (da dicembre 2023), solo per CPU x86-64: per ARM Oracle non pubblica `.deb`.
 - In MySQL sono spenti `performance_schema`, che occupa circa 250 MB, e il registro binario, che cresce sul disco per 30 giorni: si riattivano in `/nyra/etc/mysql/<serie>/my.cnf`.
 - MySQL converte i dati al primo avvio della versione nuova. Senza la copia fatta prima dell'aggiornamento, dopo un errore la versione precedente potrebbe rifiutarli.
+- PostgreSQL ha una serie per numero principale (`18`). Le versioni vengono dal repository ufficiale e dal suo archivio, che ha anche quelle vecchie. Ascolta solo su `127.0.0.1`; come `postgres` entra solo root di sistema, dal socket: `/nyra/server/postgresql/<serie>/current/usr/bin/psql -h /run/nyra-postgresql-<serie> -p <porta> -U postgres`.
+- Con PostgreSQL si estrae anche `libpq`, perché quella della distribuzione può essere più vecchia. LLVM non si installa: serve solo a velocizzare query molto lunghe e occupa oltre 100 MB.
+- I database di PostgreSQL usano la lingua `C.UTF-8`: con le altre, un aggiornamento del sistema può cambiare l'ordine delle parole e rovinare gli indici. Per ordinare secondo l'italiano si usa `COLLATE "it-x-icu"`.
+- In `pg_hba.conf` la riga con `map=nyra` serve al pannello: senza, database e backup smettono di funzionare.
+- Per passare a una serie successiva di PostgreSQL si installa accanto e vi si ripristinano i backup.
 - MongoDB ascolta solo su `127.0.0.1` e chiede sempre l'accesso. L'utente `admin` di ogni serie ha la password in `/nyra/etc/mongodb/<serie>/admin-password`, leggibile solo da root e dal servizio: se la cambi in MongoDB, aggiorna anche il file, che serve al pannello.
 - La cache di MongoDB è al minimo (256 MB) invece che a metà della RAM: si alza in `mongod.conf`, nella stessa cartella. Il programma occupa circa 500 MB di disco per versione, più di metà per `mongosh`, e gli strumenti per i backup. Chi l'ha installato prima che ci fossero deve aggiornarlo, o rimuoverlo conservando i dati e reinstallarlo.
 - MongoDB richiede una CPU con AVX (o ARMv8.2-A): dove manca, il pannello lo dice invece di elencare le versioni. Ogni generazione ha una chiave sua: la 10 non comparirà finché non la si aggiunge in `mongodb.go`.
@@ -156,7 +161,7 @@ Ogni sito può avere il suo accesso SSH, SFTP e rsync, chiuso nella sua cartella
 - È attivo quando c'è almeno una chiave. Le password non valgono mai. Se la coppia la crea Nyra, la chiave privata si vede una volta sola e non viene conservata.
 - Usa il server SSH del sistema: nessun processo in più. In `/etc/ssh/sshd_config.d/nyra-sites.conf` c'è un blocco che vale solo per il gruppo `nyra-ssh`. Prima di ricaricarlo si controlla che la configurazione sia valida e che per root non cambi niente, altrimenti si torna indietro. Tolta l'ultima chiave il file sparisce.
 - sshd chiude l'utente in `/nyra/jail/<utente>`, montata in memoria dal servizio `nyra-jail-<utente>`, che la rifà a ogni avvio. Dentro ci sono `/usr` e `/nyra/server` in sola lettura, la cartella del sito e la sua home (`/nyra/data/sites/<utente>`). Non ci sono gli altri siti, `/etc` e `/run` del server, `sudo` funzionante o (da Linux 5.8) i processi altrui.
-- `php`, `node` e `npm` sono nella versione del sito, o nella più recente se il sito non li usa; `php8.4` e simili ci sono sempre. `mysql` e `mysqldump` sono quelli di MariaDB o MySQL. PHP da riga di comando non ha limite di memoria.
+- `php`, `node` e `npm` sono nella versione del sito, o nella più recente se il sito non li usa; `php8.4` e simili ci sono sempre. `mysql` e `mysqldump` sono quelli di MariaDB o MySQL; `psql`, `pg_dump` e `pg_restore` quelli della serie più recente di PostgreSQL. PHP da riga di comando non ha limite di memoria.
 - Non si possono inoltrare porte né aprire tunnel. La rete invece è quella del server: da dentro si raggiungono i servizi su `127.0.0.1`, come può già fare il codice del sito, e i database chiedono comunque la password.
 - Non c'è un limite di CPU, memoria o disco per sessione.
 - Togliere una chiave chiude tutte le sessioni del sito. PHP e l'app Node.js, che girano con lo stesso utente fuori dalla gabbia, restano accesi.
@@ -239,23 +244,26 @@ La pagina Aggiornamenti (`internal/updates`) fa ciò che fa `apt upgrade`: aggiu
 
 ## Database e utenti
 
-Si creano dal pannello per MariaDB, MySQL e MongoDB installati sotto `/nyra` (`internal/databases`), solo da admin. In Redis i database sono numerati e la password è una sola.
+Si creano dal pannello per MariaDB, MySQL, PostgreSQL e MongoDB installati sotto `/nyra` (`internal/databases`), solo da admin. In Redis i database sono numerati e la password è una sola.
 
 - Un utente entra solo da questo server (`nome@localhost`; in MongoDB è definito in `admin`) e ha tutti i permessi sui soli database assegnati. In MariaDB e MySQL `_` e `%` nel nome del database vengono preceduti da `\`: altrimenti l'accesso ad `a_b` varrebbe anche per `aXb`.
 - La password non viene conservata né scritta nei log. Arriva al client dallo stdin o da un file leggibile solo da root, mai tra gli argomenti.
 - Gli utenti creati a mano si vedono; si modificano solo quelli con lo stesso ambito. Gli amministratori (`root`, `admin`) non compaiono. Un accesso limitato, per esempio in sola lettura, resta com'è finché non lo si toglie.
 - Eliminare un database toglie anche gli accessi, che altrimenti varrebbero per uno futuro con lo stesso nome. Prima, se non si sceglie diversamente, Nyra ne salva un backup.
+- In PostgreSQL ogni tabella è di chi la crea. Perciò ogni database ha un ruolo proprietario, `nyra:<nome>:<caso>`, con cui non si entra: gli utenti ne fanno parte e, entrando, ne prendono il nome (`ALTER ROLE … IN DATABASE … SET role`). Così vedono e modificano tutti le stesse tabelle.
+- In PostgreSQL chiunque può entrare in ogni database, se non lo si vieta: Nyra lo vieta per quelli che crea e per quelli di servizio. A un database creato a mano si dà accesso solo a mano; dopo un ripristino diventa di Nyra.
 - MongoDB non ha database vuoti: quello nuovo contiene una collezione vuota, `nyra`.
 
 ## Backup
 
-Riguardano i file dei siti e i database MariaDB, MySQL, MongoDB e Redis installati sotto `/nyra` (`internal/backups`), non quelli installati nel sistema.
+Riguardano i file dei siti e i database MariaDB, MySQL, PostgreSQL, MongoDB e Redis installati sotto `/nyra` (`internal/backups`), non quelli installati nel sistema.
 
 - Un file compresso per database in `/nyra/backups/<app>/<serie>`, leggibile solo da root. L'elenco si ricava dai nomi dei file. Restano anche dopo la rimozione dell'app e dei suoi dati.
-- Li fanno gli strumenti dell'istanza (`mariadb-dump`, `mysqldump`, `mongodump`, `redis-cli --rdb`), a servizio acceso. La copia è coerente per le tabelle InnoDB e per Redis; in MongoDB e nelle tabelle MyISAM le scritture durante la copia possono entrarci in parte.
+- Li fanno gli strumenti dell'istanza (`mariadb-dump`, `mysqldump`, `pg_dump`, `mongodump`, `redis-cli --rdb`), a servizio acceso. La copia è coerente per le tabelle InnoDB, per PostgreSQL e per Redis; in MongoDB e nelle tabelle MyISAM le scritture durante la copia possono entrarci in parte.
 - Non contengono gli utenti dei database, né i database di sistema.
 - Il ripristino verifica il file, salva il database attuale e poi lo sostituisce: ciò che non è nel backup sparisce. Va bene la stessa serie o una più recente. Redis viene riavviato, e con `appendonly yes` va prima disattivato.
 - Il client SQL usa `--binary-mode`: il contenuto di un backup non può lanciare comandi come root.
+- In PostgreSQL i dati si caricano in un database a parte, che prende il posto di quello di prima solo alla fine: serve lo spazio per entrambi, e se qualcosa va storto resta quello di prima. Li carica un utente temporaneo senza privilegi, perché le funzioni contenute nel backup, eseguite come `postgres`, potrebbero prendersi il server; solo schemi ed estensioni li crea l'amministratore. Non si ripristinano i permessi dati a mano (`GRANT`) né gli oggetti riservati agli amministratori, come i trigger sugli eventi: con questi il ripristino si ferma.
 - I backup pianificati partono all'ora scelta, nel fuso del server; se era spento, appena riparte. Dopo un errore si riprova ogni ora. Si eliminano solo i più vecchi tra quelli pianificati, e solo dei database appena salvati. La pianificazione è in `/nyra/panel/backups.json`.
 - Backup, installazioni e aggiornamenti vanno uno alla volta, nello stesso runner (`stack.job`).
 - Ogni backup si può copiare anche fuori (`internal/remote`): S3 o compatibile, oppure SFTP. Vedi sotto.
@@ -293,6 +301,7 @@ NYRA_TEST_PACKAGES=redis,nginx go test ./contract   # installa davvero: solo da 
 NYRA_TEST_STACK=10.11.8,11.4.14 go test -run TestStackReal ./contract   # come sopra, per MariaDB sotto /nyra
 NYRA_TEST_MYSQL=8.4.11,26.10.0.1 go test -run TestMySQLReal ./contract   # come sopra, per MySQL
 NYRA_TEST_MONGODB=8.0.38,9.0.9 go test -run TestMongoDBReal ./contract   # come sopra, per MongoDB
+NYRA_TEST_POSTGRESQL=17.10,18.6 go test -run TestPostgreSQLReal ./contract   # come sopra, per PostgreSQL: anche database, utenti e backup
 NYRA_TEST_NODE=24.23.0,26.15.1 go test -run TestNodeReal ./contract   # come sopra, per Node.js
 NYRA_TEST_NODE_SITES=24.23.0,26.15.1 go test -run TestNodeSitesReal ./contract   # come sopra, per i siti Node.js dietro nginx
 NYRA_TEST_REDIS=7.4.10,8.12.2 go test -run TestRedisReal ./contract   # come sopra, per Redis

@@ -228,6 +228,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -265,6 +266,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -307,6 +309,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -353,6 +356,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -399,6 +403,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -476,6 +481,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -518,6 +524,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -574,6 +581,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -616,6 +624,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -673,6 +682,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -715,6 +725,7 @@
                     "frankenphp",
                     "mariadb",
                     "mysql",
+                    "postgresql",
                     "mongodb",
                     "redis",
                     "node"
@@ -793,10 +804,10 @@
                   "type": "string",
                   "allOf": [
                     {
-                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
                     },
                     {
-                      "pattern": "^(mariadb|mysql|mongodb)@"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb)@"
                     }
                   ]
                 },
@@ -839,10 +850,10 @@
                   "type": "string",
                   "allOf": [
                     {
-                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
                     },
                     {
-                      "pattern": "^(mariadb|mysql|mongodb)@"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb)@"
                     }
                   ]
                 },
@@ -881,10 +892,10 @@
                   "type": "string",
                   "allOf": [
                     {
-                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
                     },
                     {
-                      "pattern": "^(mariadb|mysql|mongodb)@"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb)@"
                     }
                   ]
                 },
@@ -933,10 +944,10 @@
                   "type": "string",
                   "allOf": [
                     {
-                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
                     },
                     {
-                      "pattern": "^(mariadb|mysql|mongodb)@"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb)@"
                     }
                   ]
                 },
@@ -984,10 +995,10 @@
                   "type": "string",
                   "allOf": [
                     {
-                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
                     },
                     {
-                      "pattern": "^(mariadb|mysql|mongodb)@"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb)@"
                     }
                   ]
                 },
@@ -1038,7 +1049,7 @@
                 "instanceId": {
                   "type": "string",
                   "maxLength": 300,
-                  "pattern": "^((mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
+                  "pattern": "^((mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
                 },
                 "database": {
                   "type": "string",
@@ -1074,7 +1085,7 @@
                 "instanceId": {
                   "type": "string",
                   "maxLength": 300,
-                  "pattern": "^((mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
+                  "pattern": "^((mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
                 }
               },
               "required": [
@@ -1163,7 +1174,7 @@
                 "instanceId": {
                   "type": "string",
                   "maxLength": 300,
-                  "pattern": "^((mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
+                  "pattern": "^((mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$"
                 },
                 "enabled": {
                   "type": "boolean"
@@ -2406,10 +2417,10 @@
                   "type": "string",
                   "allOf": [
                     {
-                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
                     },
                     {
-                      "pattern": "^(mariadb|mysql|mongodb)@"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb)@"
                     }
                   ]
                 },
@@ -2451,10 +2462,10 @@
                   "type": "string",
                   "allOf": [
                     {
-                      "pattern": "^(mariadb|mysql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb|redis)@\\d{1,4}(\\.\\d{1,4})?$"
                     },
                     {
-                      "pattern": "^(mariadb|mysql|mongodb)@"
+                      "pattern": "^(mariadb|mysql|postgresql|mongodb)@"
                     }
                   ]
                 },

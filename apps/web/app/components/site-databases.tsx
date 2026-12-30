@@ -271,7 +271,7 @@ export function SiteDatabases({
         <p className="text-xs text-muted-foreground">
           {instances !== null && usable.length === 0 ? (
             <>
-              Per creare un database serve MariaDB, MySQL o MongoDB, installato dall&apos;
+              Per creare un database serve MariaDB, MySQL, PostgreSQL o MongoDB, installato dall&apos;
               <Link to="/apps" className="font-medium underline underline-offset-4">
                 App Store
               </Link>{" "}

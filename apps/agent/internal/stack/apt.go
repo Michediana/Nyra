@@ -3,6 +3,7 @@ package stack
 import (
 	"bufio"
 	"bytes"
+	"compress/bzip2"
 	"compress/gzip"
 	"errors"
 	"io"
@@ -20,14 +21,18 @@ type published struct{ name, version string }
 // distribuzione. Serve solo a sapere quali versioni proporre: la firma la
 // verifica apt quando si installa.
 func index(from source, codename string) ([]published, error) {
-	body, err := fetch(from.url + "/dists/" + codename + "/" + from.component + "/binary-" + runtime.GOARCH + "/Packages.gz")
-	if errors.Is(err, errNotFound) {
-		return nil, nil
+	list := from.url + "/dists/" + codename + "/" + from.component + "/binary-" + runtime.GOARCH + "/Packages"
+	body, err := fetch(list + ".gz")
+	var reader io.Reader
+	if err == nil {
+		reader, err = gzip.NewReader(bytes.NewReader(body))
+	} else if errors.Is(err, errNotFound) { // l'archivio di PostgreSQL ha solo bzip2
+		body, err = fetch(list + ".bz2")
+		if errors.Is(err, errNotFound) {
+			return nil, nil
+		}
+		reader = bzip2.NewReader(bytes.NewReader(body))
 	}
-	if err != nil {
-		return nil, err
-	}
-	reader, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

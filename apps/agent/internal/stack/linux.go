@@ -750,7 +750,11 @@ func linked(app *recipe, root string) error {
 	}
 	for _, path := range binaries {
 		binary := filepath.Base(path)
-		stdout, stderr, err := system.Exec(nil, "ldd", path)
+		args := []string{"ldd", path}
+		if app.libraries != "" {
+			args = append([]string{"LD_LIBRARY_PATH=" + filepath.Join(root, app.libraries)}, args...)
+		}
+		stdout, stderr, err := system.Exec(nil, "env", args...)
 		if err != nil {
 			return fmt.Errorf("%s: %s", binary, strings.TrimSpace(stderr))
 		}

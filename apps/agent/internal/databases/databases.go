@@ -58,8 +58,9 @@ var managedEngines = map[string]func(stack.Instance) ([]database, error){
 	"mysql": func(i stack.Instance) ([]database, error) {
 		return sqlQueryWith(i.Client("mysql"), sqlAccess(i)...)
 	},
-	"mongodb": managedMongo,
-	"redis":   managedRedis,
+	"postgresql": pgDatabases,
+	"mongodb":    managedMongo,
+	"redis":      managedRedis,
 }
 
 func Instances(*protocol.Request) (any, error) {
@@ -147,9 +148,10 @@ func markSystem(app string, list []database) {
 
 // internal sono i database del programma stesso, non dell'utente.
 var internal = map[string][]string{
-	"mariadb": {"information_schema", "performance_schema", "mysql", "sys"},
-	"mysql":   {"information_schema", "performance_schema", "mysql", "sys"},
-	"mongodb": {"admin", "config", "local"},
+	"mariadb":    {"information_schema", "performance_schema", "mysql", "sys"},
+	"mysql":      {"information_schema", "performance_schema", "mysql", "sys"},
+	"postgresql": {"postgres", "template0", "template1", restoring, replaced},
+	"mongodb":    {"admin", "config", "local"},
 }
 
 // Names elenca i database creati dagli utenti in un'istanza sotto /nyra.

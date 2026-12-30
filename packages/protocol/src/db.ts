@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ServiceState } from "./catalog.js";
 
 /** Famiglie di catalogo interrogabili come istanze database. */
-export const DbEngine = z.enum(["mariadb", "mysql", "redis", "mongodb"]);
+export const DbEngine = z.enum(["mariadb", "mysql", "postgresql", "redis", "mongodb"]);
 export type DbEngine = z.infer<typeof DbEngine>;
 
 export const DbDatabaseInfo = z.object({
@@ -55,10 +55,10 @@ export type DbInstancesResult = z.infer<typeof DbInstancesResult>;
 /** Un'istanza database sotto /nyra: "mysql@8.4". */
 export const DbInstanceId = z
   .string()
-  .regex(/^(mariadb|mysql|mongodb|redis)@\d{1,4}(\.\d{1,4})?$/, "invalid instance");
+  .regex(/^(mariadb|mysql|postgresql|mongodb|redis)@\d{1,4}(\.\d{1,4})?$/, "invalid instance");
 
 /** Istanze in cui Nyra crea database e utenti: in Redis i database sono numerati. */
-export const DbManagedInstanceId = DbInstanceId.regex(/^(mariadb|mysql|mongodb)@/, "invalid instance");
+export const DbManagedInstanceId = DbInstanceId.regex(/^(mariadb|mysql|postgresql|mongodb)@/, "invalid instance");
 
 export const DbNewDatabaseName = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$/, "invalid database name");
 /** 32 è il massimo di MySQL. */
@@ -72,7 +72,7 @@ export const DbBackupSourceId = z
   .string()
   .max(300)
   .regex(
-    /^((mariadb|mysql|mongodb|redis)@\d{1,4}(\.\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/,
+    /^((mariadb|mysql|postgresql|mongodb|redis)@\d{1,4}(\.\d{1,4})?|files@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/,
     "invalid source",
   );
 

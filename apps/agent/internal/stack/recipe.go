@@ -33,7 +33,9 @@ type recipe struct {
 	skip       *regexp.Regexp // librerie richieste dai pacchetti ma inutili qui
 	system     []string       // altri pacchetti di sistema necessari
 	binaries   []string       // di questi si verificano le librerie; percorsi relativi, anche con *
-	versions   func(distro, codename string) ([]Version, error)
+	// libraries è la cartella delle librerie proprie del programma, relativa
+	libraries string
+	versions  func(distro, codename string) ([]Version, error)
 	// extra sono pacchetti della distribuzione estratti insieme al programma
 	extra []string
 	// rootLogs: il programma parte da root e apre da root i propri log
@@ -78,7 +80,7 @@ type source struct {
 
 type command []string
 
-var recipes = []*recipe{nginx, apache, openlitespeed, php, lsphp, frankenphp, mariadb, mysql, mongodb, redis, node}
+var recipes = []*recipe{nginx, apache, openlitespeed, php, lsphp, frankenphp, mariadb, mysql, postgresql, mongodb, redis, node}
 
 func recipeByID(id string) *recipe {
 	for _, app := range recipes {

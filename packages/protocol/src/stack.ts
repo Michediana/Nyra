@@ -3,7 +3,7 @@ import { PkgJobId, PkgJobState, ServiceState } from "./catalog.js";
 
 /** App che Nyra installa da sé sotto /nyra, estraendo i pacchetti ufficiali
  * firmati: più serie della stessa app possono convivere, tranne per i web server. */
-export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "lsphp", "frankenphp", "mariadb", "mysql", "mongodb", "redis", "node"]);
+export const StackAppId = z.enum(["nginx", "apache", "openlitespeed", "php", "lsphp", "frankenphp", "mariadb", "mysql", "postgresql", "mongodb", "redis", "node"]);
 export type StackAppId = z.infer<typeof StackAppId>;
 
 /** Serie di una versione ("11.4", "24" per Node.js): identifica l'istanza e la sua cartella. */

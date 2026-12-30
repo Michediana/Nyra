@@ -12,6 +12,7 @@ const LOGOS: Record<string, string> = {
   node: "/app-icons/node.svg",
   mariadb: "/app-icons/mariadb.svg",
   mysql: "/app-icons/mysql.svg",
+  postgresql: "/app-icons/postgresql.svg",
   mongodb: "/app-icons/mongodb.svg",
   redis: "/app-icons/redis.svg",
 };

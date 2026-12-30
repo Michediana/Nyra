@@ -23,7 +23,8 @@ func (s *simulatedState) load(id, app string) []database {
 			{"wordpress", size(12), size(18_874_368), false}}
 		s.database[id] = map[string][]database{
 			"mariadb": sql, "mysql": sql, "redis": {{Name: "db0", ObjectCount: size(128)}},
-			"mongodb": {{"admin", size(2), size(40_960), true}, {"catalogo", size(5), size(7_340_032), false}},
+			"postgresql": {{"postgres", size(0), size(7_864_320), true}, {"gestionale", size(23), size(41_943_040), false}},
+			"mongodb":    {{"admin", size(2), size(40_960), true}, {"catalogo", size(5), size(7_340_032), false}},
 		}[app]
 		if app == "mariadb" || app == "mysql" {
 			s.user[id] = []user{{Name: "wordpress", Scope: "localhost", Databases: []string{"wordpress"}, Managed: true}}

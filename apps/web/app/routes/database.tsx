@@ -52,7 +52,7 @@ import type { Route } from "./+types/database";
 
 // Tipi speculari a @nyra/protocol (db.ts): duplicati per non trascinare zod
 // nel bundle client, come le altre pagine.
-type DbEngine = "mariadb" | "mysql" | "redis" | "mongodb";
+type DbEngine = "mariadb" | "mysql" | "postgresql" | "redis" | "mongodb";
 
 type DbDatabaseInfo = {
   name: string;
@@ -88,6 +88,7 @@ export type DbInstance = {
 const OBJECT_LABELS: Record<DbEngine, string> = {
   mariadb: "Tabelle",
   mysql: "Tabelle",
+  postgresql: "Tabelle",
   redis: "Chiavi",
   mongodb: "Collezioni",
 };
@@ -204,7 +205,7 @@ export default function DatabaseInstances({ loaderData }: Route.ComponentProps) 
           </EmptyMedia>
           <EmptyTitle>Nessun database installato</EmptyTitle>
           <EmptyDescription>
-            Installa MariaDB, MySQL, Redis o MongoDB dall&apos;
+            Installa MariaDB, MySQL, PostgreSQL, Redis o MongoDB dall&apos;
             <Link to="/apps" className="underline underline-offset-4">
               App Store
             </Link>{" "}

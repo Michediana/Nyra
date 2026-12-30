@@ -101,7 +101,7 @@ func connect(ctx context.Context, target remote.Target) (remote.Store, error) {
 var (
 	remoteName = regexp.MustCompile(`^([a-z]+)/([a-z0-9.-]+)/([^/\\]+)$`)
 	// remoteSource: cartelle che possono diventare percorsi su questo server
-	remoteSource = regexp.MustCompile(`^(?:(?:mariadb|mysql|mongodb|redis)/\d{1,4}(?:\.\d{1,4})?|files/[a-z0-9-]+(?:\.[a-z0-9-]+)*)$`)
+	remoteSource = regexp.MustCompile(`^(?:(?:mariadb|mysql|postgresql|mongodb|redis)/\d{1,4}(?:\.\d{1,4})?|files/[a-z0-9-]+(?:\.[a-z0-9-]+)*)$`)
 )
 
 func (b *backup) remoteName() string {
