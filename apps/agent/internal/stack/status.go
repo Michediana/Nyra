@@ -37,7 +37,7 @@ func showUnits(services ...string) map[string]unitProperties {
 		return nil
 	}
 	args := append([]string{"show", "--no-pager", "--property=" +
-		"Id,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,NRestarts,MemoryCurrent,TasksCurrent,UnitFileState,ActiveEnterTimestampMonotonic"}, services...)
+		"Id,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,NRestarts,MemoryCurrent,TasksCurrent,UnitFileState,ControlGroup,ActiveEnterTimestampMonotonic"}, services...)
 	stdout, _, _ := system.Exec(nil, "systemctl", args...)
 	return parseUnits(stdout)
 }
@@ -136,7 +136,7 @@ func (u unitProperties) health(port int, uptime time.Duration, listening func(in
 	if u.state() != "active" {
 		return health
 	}
-	health.MemoryBytes = u.number("MemoryCurrent")
+	health.MemoryBytes = u.memory()
 	if running := u.runningFor(uptime); running != nil {
 		started := time.Now().Add(-*running).UTC().Format("2006-01-02T15:04:05Z")
 		health.StartedAt = &started

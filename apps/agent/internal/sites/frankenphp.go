@@ -203,12 +203,12 @@ func (s phpService) restartFrankenPHP() (warning string) {
 		err = systemctl("is-active", "--quiet", service)
 	}
 	if err != nil {
-		return "FrankenPHP non è partito e verrà riprovato. Ultime righe del log:\n" + journal(service, 15)
+		return "FrankenPHP non è partito e verrà riprovato. Ultime righe del log:\n" + excerpt(service)
 	}
 	return ""
 }
 
 // frankenphpLog sono le ultime righe del log del sito.
 func (r *record) frankenphpLog(lines int) string {
-	return strings.TrimSpace(journal(phpService{r, "frankenphp"}.name()+".service", lines))
+	return strings.TrimSpace(journal(lines, phpService{r, "frankenphp"}.name()+".service"))
 }

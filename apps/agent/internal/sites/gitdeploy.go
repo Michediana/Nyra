@@ -547,7 +547,7 @@ func (t *gitTask) script(r *record, repo *gitRepo, commit, previous string) erro
 	unit.tools = cliDir(r.User)
 	unit.env = []string{"NYRA_DOMAIN=" + r.Domain, "NYRA_BRANCH=" + repo.Branch, "NYRA_COMMIT=" + commit,
 		"NYRA_PREVIOUS_COMMIT=" + previous, "NYRA_TRIGGER=" + t.deployment.Trigger}
-	unit.script = "printf '%s\\n' " + quote(repo.Script) + " >/tmp/nyra-deploy.sh\nbash -e /tmp/nyra-deploy.sh >&2"
+	unit.script = r.readEnv().exports() + "printf '%s\\n' " + quote(repo.Script) + " >/tmp/nyra-deploy.sh\nbash -e /tmp/nyra-deploy.sh >&2"
 	_, err := t.exec(unit)
 	return err
 }
@@ -557,18 +557,25 @@ func (r *record) prepareTools() error {
 	mu.Lock()
 	defer mu.Unlock()
 	// il punto in cui il servizio li monta
-	return errors.Join(os.MkdirAll(filepath.Join(system.Home(), "cli"), 0o755), r.syncCLI())
+	return errors.Join(os.MkdirAll(filepath.Join(system.Home(), "cli"), 0o755), r.writeCLI())
 }
 
 func (t *gitTask) restartApp() {
 	mu.Lock()
-	defer mu.Unlock()
 	r := readRecord(t.domain)
-	if r == nil || r.Kind != "node" && r.workerScript() == "" || !isEnabled(r.Domain) || stack.Simulated() {
+	skip := r == nil || r.Kind != "node" && r.workerScript() == "" || !isEnabled(r.Domain) || stack.Simulated()
+	if skip || r.Kind == "node" {
+		mu.Unlock()
+		if !skip && !r.appSettings().Stopped {
+			t.say("\n==> Riavvio l'app")
+			restarts.request(t.domain)
+			restarts.report(t.domain, func(line string) { t.say("%s", line) })
+		}
 		return
 	}
+	defer mu.Unlock()
 	t.say("\n==> Riavvio l'app")
-	warning, err := r.restart()
+	warning, err := r.restartFrankenPHP()
 	if err != nil {
 		warning = err.Error()
 	}

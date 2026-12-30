@@ -51,10 +51,10 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - OpenLiteSpeed legge i `.htaccess` solo all'avvio: dopo una modifica va riavviato.
 - OpenLiteSpeed si ricarica avviando un processo nuovo e nel frattempo ignora altri reload: l'agent aspetta che sia pronto, circa un secondo a modifica. I siti attivi continuano a rispondere.
 - Un sito Node.js è un'app che Nyra tiene accesa con un servizio suo, `nyra-site-<dominio>-<hash>`, e l'utente del sito. Serve l'nginx di Nyra. Il servizio c'è solo finché il sito è abilitato, e riparte da solo quando l'app si ferma.
-- Il comando di avvio lo esegue `sh` nella cartella del sito, quindi `npm install && npm start` va bene. Con `node server.js` si risparmia la memoria di npm, che altrimenti resta acceso.
-- L'app riceve `PORT`, `HOST` e `NODE_ENV=production`. La porta la sceglie Nyra tra 20000 e 29999 e non cambia. Può scrivere solo nella cartella del sito e in `/nyra/data/sites/<utente>`, che è la sua `HOME`.
+- Il comando di avvio lo esegue `sh` nella cartella del sito. Con `node server.js` si risparmia la memoria di npm, che con `npm start` resta acceso.
+- L'app riceve `PORT`, `HOST` e `NODE_ENV=production`. La porta la sceglie Nyra tra 20000 e 29999 e può cambiare a ogni riavvio. Può scrivere solo nella cartella del sito e in `/nyra/data/sites/<utente>`, che è la sua `HOME`.
 - Un'app che ignora `HOST` risponde anche da fuori sulla sua porta, senza passare da nginx: il pannello avvisa ma non lo impedisce. Le porte su `127.0.0.1` sono raggiungibili anche dagli altri siti del server.
-- Password e chiavi vanno in un file `.env` nella cartella del sito, che nginx non serve: il comando di avvio invece è leggibile da ogni utente del server. Il file lo legge l'app (`node --env-file=.env server.js`, dalla 20.6), non Nyra.
+- Password e chiavi vanno tra le variabili della scheda App: il comando di avvio invece è leggibile da ogni utente del server. Va bene anche un file `.env` nella cartella del sito, che nginx non serve; lo legge l'app (`node --env-file=.env server.js`, dalla 20.6), non Nyra.
 - Dopo aver cambiato i file l'app va riavviata dal pannello. Un'app che non parte dà solo un avviso. I log stanno nel journal di systemd.
 - Nginx passa i WebSocket ai siti Node.js e ai reverse proxy; quelli già esistenti vanno salvati di nuovo.
 - Un admin può aggiungere direttive sue al blocco nginx di un sito e al suo pool PHP (`site.config.write`). Stanno in `custom.conf` e `custom-php.conf`, nella cartella di configurazione del sito, e i salvataggi dal pannello non le toccano. Se la verifica non passa tornano quelle di prima. Nel pool non si possono cambiare utente e socket, da cui dipende l'isolamento.
@@ -77,6 +77,18 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Il modulo LiteSpeed Cache di PrestaShop (provato 1.6.2) conta su ESI, che OpenLiteSpeed non ha: un cliente riceve le pagine con il nome di un altro. Il pannello lo segnala.
 - Il vecchio nginx di sistema (apt) funziona ancora, ma solo con il PHP di sistema e senza Apache o OpenLiteSpeed. Se c'è quello di Nyra, viene usato quello.
 - Configurazione in `/nyra/panel/sites`, file in `/nyra/www`. Dove esiste già `/var/lib/nyra/sites` restano validi i percorsi di prima (`/var/lib/nyra/sites` e `/var/www`).
+
+### App Node.js
+
+La scheda App di un sito Node.js (`site.app.*`; `internal/sites/app.go`, `restart.go`, `appsettings.go`, `project.go`). Non c'è PM2: systemd fa già ripartire le app, e PM2 terrebbe acceso un processo Node.js in più.
+
+- **Riavvio senza interruzioni**: un sito ha due servizi, `nyra-site-…` e `nyra-site-…-2`, e due porte, usati a turno. La copia nuova parte accanto a quella accesa; nginx passa a lei quando risponde, e la vecchia si spegne quando ha finito le richieste, al più tardi dopo 15 secondi (i WebSocket ancora aperti si chiudono). Vale per il pulsante, i deploy da Git, le impostazioni e gli aggiornamenti di Node.js.
+- La copia nuova viene scartata se si ferma, se non risponde entro 5 minuti o se la pagina principale dà un errore 5xx che quella accesa non dà. Il sito resta su quella di prima, e il motivo compare nella scheda. Le impostazioni restano salvate: si riprova con Riavvia.
+- Per qualche secondo le copie sono due: raddoppia la RAM e i lavori a orario possono partire due volte. Se la RAM libera non basta, o con "Riavvia senza interruzioni" spento, l'app si ferma e riparte, con una breve interruzione. Serve anche alle app che ignorano `PORT` e usano una porta fissa.
+- **Variabili d'ambiente**: in `app-env.json`, leggibile solo da root, nella cartella del sito sotto `/nyra/panel/sites`; systemd le legge da `app-1.env` o `app-2.env`. Le vede solo un amministratore. Le ricevono anche gli script di deploy, tranne `NODE_ENV`. `PORT`, `HOST`, `HOSTNAME`, `HOME`, `TMPDIR` e `PATH` le decide Nyra.
+- **Limite di memoria**: `MemoryMax`, senza swap. Se l'app lo supera viene chiusa e riparte solo lei.
+- **Prepara e avvia** legge il `package.json`, propone i comandi, installa, compila e riavvia con l'utente del sito. Riconosce npm, pnpm e yarn. Usa `npm install` e non `npm ci`, che cancellerebbe `node_modules` mentre l'app lo usa.
+- "Ferma" lascia attivo il sito, che risponde 502, e vale anche dopo un riavvio del server.
 
 ## Docker
 
@@ -153,6 +165,19 @@ Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, PostgreSQL
 - Lo stato dei servizi nella dashboard viene da `systemctl show`, con una sola chiamata per tutti (`status.go`). Un servizio ha un problema se si è fermato per un errore, se continua a riavviarsi, se è ripartito da solo negli ultimi 15 minuti o se è acceso ma nessuno ascolta sulla sua porta. La porta si cerca in `/proc/net/tcp`: collegarsi per prova farebbe contare errori a MySQL e MariaDB.
 - `stack.logs` legge il log degli errori di un'app o il journal del suo servizio. Serve il ruolo operator, perché quelli dei database possono contenere pezzi di query.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
+
+### Impostazioni con il modulo
+
+- `stack.settings` elenca le impostazioni più comuni di un'app con valore, predefinito e limiti; `stack.settings.write` (solo admin) le salva. Il catalogo è in `internal/stack/settings_catalog.go`: per aggiungerne una basta una voce lì, il modulo nel pannello si costruisce da solo
+- Il file resta l'unica fonte: si cambia solo il valore della direttiva, commenti e resto non si toccano. Poi vale lo stesso percorso di `stack.config.write`, con verifica e ritorno alla versione precedente
+- I file inclusi da un altro (`!include`, `include`) non vengono letti: se cambiano la stessa direttiva, il modulo mostra il valore del file principale
+- `appendonly` di Redis manca apposta: acceso dal file, Redis può ripartire vuoto
+
+### Stima della RAM
+
+- `stack.memory` (`internal/memory`) confronta la RAM con tre misure: adesso (cgroup, senza la cache dei file), uso normale (cache piene, poco traffico), caso peggiore (tutte le connessioni e le richieste PHP ammesse insieme). Con `change` stima i valori non ancora salvati
+- È una stima: le formule stanno accanto alle impostazioni, in parte misurate su servizi a riposo. Le app Node.js senza un limite di memoria e Redis senza `maxmemory` non ne hanno uno, quindi conta ciò che usano ora
+- Suggerisce valori più bassi partendo da chi pesa di più, ma non cambia niente da solo
 
 ## Accesso SSH ai siti
 
@@ -309,6 +334,7 @@ NYRA_TEST_OFFSITE= go test -run TestOffsiteReal ./contract   # come sopra: copie
 NYRA_TEST_S3=http://127.0.0.1:7070,bucket,chiave,segreto go test -run TestS3Real ./internal/remote   # non installa niente
 NYRA_TEST_CONFIG=1 go test -run TestConfigReal ./contract   # come sopra: configurazioni e backup dei file dei siti, con nginx, Apache, PHP, Node.js, Redis e MariaDB
 NYRA_TEST_CONFIG_APPS=openlitespeed,mysql,mongodb go test -run TestConfigAppsReal ./contract   # come sopra: configurazioni delle altre app
+NYRA_TEST_SETTINGS=mysql,redis go test -run TestSettingsReal ./contract   # come sopra: impostazioni con il modulo; le app già installate tornano com'erano
 NYRA_TEST_REWRITE=1 go test -run TestRewriteReal ./contract   # come sopra: cartella pubblica e riscrittura, con nginx, Apache e OpenLiteSpeed
 NYRA_TEST_SSH=1 go test -run TestSiteSSHReal ./contract   # come sopra: accesso SSH ai siti, con nginx, PHP, Node.js e MariaDB
 NYRA_TEST_SSH=1 go test -run TestSiteSFTPReal ./contract   # come root, dove l'nginx di Nyra c'è già: account SFTP dei siti

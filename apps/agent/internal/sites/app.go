@@ -27,7 +27,14 @@ const (
 	appWait = 10 * time.Second
 )
 
-func (r *record) service() string  { return "nyra-" + r.User + ".service" }
+// service è il servizio della copia che riceve le richieste: vedi restart.go.
+func (r *record) service() string {
+	if r.appSettings().Slot == 1 {
+		return "nyra-" + r.User + "-2.service"
+	}
+	return "nyra-" + r.User + ".service"
+}
+
 func (r *record) unitPath() string { return "/etc/systemd/system/" + r.service() }
 
 // assignPort sceglie la porta dell'app, che poi resta sua.
@@ -39,23 +46,36 @@ func (r *record) assignPort(previous *record) error {
 		r.ProxyPort = previous.ProxyPort
 		return nil
 	}
+	port, err := freePort()
+	r.ProxyPort = port
+	return err
+}
+
+// freePort è la prima porta che nessun'app usa o tiene per sé.
+func freePort() (*int, error) {
 	taken := map[int]bool{}
 	for _, other := range records() {
-		if other.ProxyPort != nil {
-			taken[*other.ProxyPort] = true
+		for _, port := range []*int{other.ProxyPort, other.appSettings().SparePort} {
+			if port != nil {
+				taken[*port] = true
+			}
 		}
 	}
 	for port := firstAppPort; port <= lastAppPort; port++ {
-		if taken[port] {
-			continue
-		}
-		if listener, err := net.Listen("tcp", ":"+strconv.Itoa(port)); err == nil {
-			listener.Close()
-			r.ProxyPort = &port
-			return nil
+		if !taken[port] && portFree(port) {
+			return &port, nil
 		}
 	}
-	return fmt.Errorf("nessuna porta libera tra %d e %d", firstAppPort, lastAppPort)
+	return nil, fmt.Errorf("nessuna porta libera tra %d e %d", firstAppPort, lastAppPort)
+}
+
+func portFree(port int) bool {
+	listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+	if err != nil {
+		return false
+	}
+	listener.Close()
+	return true
 }
 
 // systemdQuote toglie ogni significato speciale a un argomento di ExecStart.
@@ -73,6 +93,14 @@ func (r *record) unit() (string, error) {
 		return "", fmt.Errorf("Node.js %s non è installato", *r.NodeVersion)
 	}
 	data := siteData(r.User)
+	extra := ""
+	if len(r.readEnv()) > 0 {
+		extra = "EnvironmentFile=" + r.envFile() + "\n"
+	}
+	if limit := r.appSettings().MemoryMB; limit != nil {
+		// senza swap: un'app che perde memoria riempirebbe anche quella
+		extra += fmt.Sprintf("MemoryMax=%dM\nMemorySwapMax=0\nOOMPolicy=kill\n", *limit)
+	}
 	return fmt.Sprintf(`# Creato da Nyra: viene riscritto dal pannello.
 [Unit]
 Description=%[1]s (Nyra)
@@ -89,7 +117,7 @@ ExecStart=/bin/sh -c "%[4]s"
 Environment=PATH=%[5]s:%[6]s:/usr/local/bin:/usr/bin:/bin
 Environment=NODE_ENV=production PORT=%[7]d HOST=127.0.0.1 HOSTNAME=127.0.0.1
 Environment=HOME=%[8]s TMPDIR=%[8]s/tmp
-SyslogIdentifier=app
+%[9]sSyslogIdentifier=app
 Restart=always
 RestartSec=5
 RestartSteps=5
@@ -107,7 +135,7 @@ ReadWritePaths=%[3]s %[8]s
 [Install]
 WantedBy=multi-user.target
 `, r.Domain, r.User, r.Root, systemdQuote.Replace(*r.StartCommand),
-		node.Data("bin"), node.Program("bin"), *r.ProxyPort, data), nil
+		node.Data("bin"), node.Program("bin"), *r.ProxyPort, data, extra), nil
 }
 
 // syncApps allinea i servizi delle app ai siti abilitati, riavviando solo le app
@@ -134,24 +162,73 @@ func syncApps() string {
 }
 
 func (r *record) syncApp() (warning string, err error) {
+	if !r.runsApp() {
+		return "", errors.Join(r.removeApp(), r.standby().removeApp())
+	}
+	changed, err := r.appChanged()
+	if err != nil {
+		return "", err
+	}
+	if !changed {
+		return "", nil
+	}
+	if r.canSwap() {
+		if failed := restarts.refused(r); failed != "" {
+			return "le ultime impostazioni dell'app non sono ancora attive: corretto il problema, usa Riavvia. " + failed, nil
+		}
+		restarts.request(r.Domain) // comincia quando chi chiama ha finito
+		return "", nil
+	}
+	return r.launch()
+}
+
+// runsApp: l'app di questo sito deve essere accesa.
+func (r *record) runsApp() bool {
+	return r.Kind == "node" && r.User != "" && isEnabled(r.Domain) && !r.appSettings().Stopped
+}
+
+// appChanged dice se il servizio è diverso da quello che servirebbe adesso.
+func (r *record) appChanged() (bool, error) {
+	unit, err := r.unit()
+	if err != nil {
+		return false, err
+	}
 	previous, err := os.ReadFile(r.unitPath())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
+		return false, err
 	}
-	if r.Kind != "node" || !isEnabled(r.Domain) {
-		if err != nil { // il servizio non c'è
-			return "", nil
-		}
-		return "", errors.Join(systemctl("disable", "--now", r.service()), remove(r.unitPath()), systemctl("daemon-reload"))
+	env, _ := os.ReadFile(r.envFile())
+	return string(previous) != unit || string(env) != r.readEnv().file(), nil
+}
+
+// writeApp scrive il servizio e le sue variabili, senza avviarlo.
+func (r *record) writeApp() error {
+	unit, err := r.unit()
+	if err != nil {
+		return err
 	}
-	wanted, err := r.unit()
-	if err != nil || string(previous) == wanted {
-		return "", err
+	if env := r.readEnv(); len(env) == 0 {
+		err = remove(r.envFile())
+	} else {
+		err = system.WriteAtomic(r.envFile(), []byte(env.file()), 0o600)
 	}
-	if err := system.WriteAtomic(r.unitPath(), []byte(wanted), 0o644); err != nil {
-		return "", err
+	if err := errors.Join(err, system.WriteAtomic(r.unitPath(), []byte(unit), 0o644)); err != nil {
+		return err
 	}
-	if err := errors.Join(systemctl("daemon-reload"), systemctl("enable", r.service())); err != nil {
+	return systemctl("daemon-reload")
+}
+
+// removeApp ferma questa copia e ne toglie il servizio.
+func (r *record) removeApp() error {
+	if !exists(r.unitPath()) {
+		return nil
+	}
+	return errors.Join(systemctl("disable", "--now", r.service()), remove(r.unitPath()), remove(r.envFile()), systemctl("daemon-reload"))
+}
+
+// launch aggiorna il servizio e riavvia l'app nel modo semplice.
+func (r *record) launch() (warning string, err error) {
+	if err := errors.Join(r.writeApp(), systemctl("enable", r.service())); err != nil {
 		return "", err
 	}
 	return r.startApp()
@@ -164,8 +241,8 @@ func (r *record) startApp() (warning string, err error) {
 	}
 	address := ":" + strconv.Itoa(*r.ProxyPort)
 	for deadline := time.Now().Add(appWait); ; time.Sleep(200 * time.Millisecond) {
-		if appStates([]*record{r})[0] != "active" {
-			return "l'app si è fermata subito dopo l'avvio e verrà riprovata. Ultime righe del log:\n" + r.log(15), nil
+		if appStates([]string{r.service()})[0] != "active" {
+			return "l'app si è fermata subito dopo l'avvio e verrà riprovata. Ultime righe del log:\n" + excerpt(r.service()), nil
 		}
 		if answers("127.0.0.1" + address) {
 			break
@@ -175,11 +252,17 @@ func (r *record) startApp() (warning string, err error) {
 				"Se si sta ancora preparando, controlla il log tra poco", nil
 		}
 	}
+	return r.exposed(), nil
+}
+
+// exposed avvisa se l'app si raggiunge senza passare da nginx.
+func (r *record) exposed() string {
+	address := ":" + strconv.Itoa(*r.ProxyPort)
 	if ip := publicIP(); ip != "" && answers(ip+address) {
 		return "l'app risponde anche da fuori, sulla porta " + address[1:] + ", senza passare da nginx: " +
-			"a meno che il firewall non la chiuda, falla ascoltare solo sull'indirizzo indicato da HOST", nil
+			"a meno che il firewall non la chiuda, falla ascoltare solo sull'indirizzo indicato da HOST"
 	}
-	return "", nil
+	return ""
 }
 
 func answers(address string) bool {
@@ -210,16 +293,13 @@ func systemctl(args ...string) error {
 	return nil
 }
 
-// appStates restituisce lo stato dell'app di ogni sito, nello stesso ordine.
-func appStates(apps []*record) []string {
+// appStates restituisce lo stato di ogni servizio, nello stesso ordine.
+func appStates(apps []string) []string {
 	out := make([]string, len(apps))
 	if len(apps) == 0 {
 		return out
 	}
-	args := []string{"is-active"}
-	for _, r := range apps {
-		args = append(args, r.service())
-	}
+	args := append([]string{"is-active"}, apps...)
 	// esce con errore se un servizio è fermo, ma stampa lo stato di tutti
 	stdout, _, _ := system.Exec(nil, "systemctl", args...)
 	lines := strings.Fields(stdout)
@@ -238,11 +318,23 @@ func appStates(apps []*record) []string {
 	return out
 }
 
-func (r *record) log(lines int) string { return journal(r.service(), lines) }
+// log comprende tutte e due le copie, per non perdere le righe di prima.
+func (r *record) log(lines int) string { return journal(lines, r.service(), r.standby().service()) }
 
-// journal sono le ultime righe scritte da un servizio.
-func journal(service string, lines int) string {
-	output, err := system.ExecTail(1<<20, "journalctl", "--no-pager", "-o", "short-iso", "-n", strconv.Itoa(lines), "-u", service)
+// journal sono le ultime righe scritte da uno o più servizi.
+func journal(lines int, services ...string) string {
+	return readJournal("short-iso", lines, services...)
+}
+
+// excerpt sono le ultime righe per un messaggio di errore: senza date.
+func excerpt(service string) string { return readJournal("cat", 15, service) }
+
+func readJournal(format string, lines int, services ...string) string {
+	args := []string{"--no-pager", "-o", format, "-n", strconv.Itoa(lines)}
+	for _, service := range services {
+		args = append(args, "-u", service)
+	}
+	output, err := system.ExecTail(1<<20, "journalctl", args...)
 	if err != nil {
 		return detail(output, err)
 	}
@@ -261,34 +353,49 @@ func readApp(domain string) (*record, error) {
 	return r, nil
 }
 
-// restart riavvia l'app Node.js o il FrankenPHP del sito.
-func (r *record) restart() (warning string, err error) {
-	if r.usesFrankenPHP() {
-		warning, err = phpService{r, "frankenphp"}.start(true)
-		return strings.TrimSpace(warning + "\n" + r.workerProblem()), err
-	}
-	return r.startApp()
-}
-
 // RestartApp serve dopo aver cambiato i file dell'app.
 func RestartApp(request *protocol.Request) (any, error) {
+	domain := request.Operation.Payload.String("domain")
 	mu.Lock()
-	defer mu.Unlock()
-	r := readRecord(request.Operation.Payload.String("domain"))
-	if r == nil {
-		return nil, errNotFound
+	r := readRecord(domain)
+	err := r.restartable()
+	if err != nil || r.Kind != "node" {
+		defer mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		warning, err := r.restartFrankenPHP()
+		if err != nil {
+			return nil, err
+		}
+		return result(warning), nil
 	}
-	if r.Kind != "node" && !r.usesFrankenPHP() {
-		return nil, errors.New("non è un sito Node.js né FrankenPHP")
-	}
-	if !isEnabled(r.Domain) {
-		return nil, errors.New("il sito è disabilitato: abilitalo per avviare l'app")
-	}
-	warning, err := r.restart()
+	mu.Unlock()
+	restarts.request(domain)
+	warning, err := restarts.wait(domain, panelWait)
 	if err != nil {
 		return nil, err
 	}
 	return result(warning), nil
+}
+
+func (r *record) restartable() error {
+	switch {
+	case r == nil:
+		return errNotFound
+	case r.Kind != "node" && !r.usesFrankenPHP():
+		return errors.New("non è un sito Node.js né FrankenPHP")
+	case !isEnabled(r.Domain):
+		return errors.New("il sito è disabilitato: abilitalo per avviare l'app")
+	case r.Kind == "node" && r.appSettings().Stopped:
+		return errors.New("l'app è ferma: avviala dalla scheda App")
+	}
+	return nil
+}
+
+func (r *record) restartFrankenPHP() (warning string, err error) {
+	warning, err = phpService{r, "frankenphp"}.start(true)
+	return strings.TrimSpace(warning + "\n" + r.workerProblem()), err
 }
 
 func AppLogs(request *protocol.Request) (any, error) {
@@ -306,29 +413,36 @@ func AppLogs(request *protocol.Request) (any, error) {
 // upgraded riavvia i siti che usano una serie di Node.js, LSPHP o FrankenPHP
 // appena aggiornata: altrimenti resterebbero sulla versione vecchia.
 func upgraded(app, series string, logLine func(string)) {
+	nodes := []string{}
+	defer func() { // dopo il blocco, che lo scambio prende per conto suo
+		for _, domain := range nodes {
+			logLine(domain)
+			restarts.request(domain)
+			warning, err := restarts.wait(domain, swapWait+appWait)
+			if err != nil {
+				warning = err.Error()
+			}
+			if warning != "" {
+				logLine("attenzione: " + warning)
+			}
+		}
+	}()
 	mu.Lock()
 	defer mu.Unlock()
 	for _, r := range records() {
-		if !isEnabled(r.Domain) {
-			continue
+		if app == "node" && r.runsApp() && *r.NodeVersion == series {
+			nodes = append(nodes, r.Domain)
 		}
-		restart := func() error { return systemctl("restart", r.service()) }
-		switch {
-		case app == "node" && r.Kind == "node" && *r.NodeVersion == series:
-		case slices.Contains(servicePHP, app) && r.Kind == "php" && r.phpApp() == app && *r.PHPVersion == series:
-			restart = func() error {
-				warning, err := phpService{r, app}.start(true)
-				if warning != "" {
-					logLine(warning)
-				}
-				return err
-			}
-		default:
+		if !isEnabled(r.Domain) || !slices.Contains(servicePHP, app) || r.Kind != "php" || r.phpApp() != app || *r.PHPVersion != series {
 			continue
 		}
 		logLine(r.Domain)
-		if err := restart(); err != nil {
-			logLine(err.Error())
+		warning, err := phpService{r, app}.start(true)
+		if err != nil {
+			warning = err.Error()
+		}
+		if warning != "" {
+			logLine(warning)
 		}
 	}
 }

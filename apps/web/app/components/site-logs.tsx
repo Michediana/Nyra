@@ -27,9 +27,10 @@ const ENGINE_NAMES = {
   frankenphp: "FrankenPHP",
 };
 
-export function SiteLogs({ site }: { site: Site }) {
+/** Con only mostra un solo log, senza la scelta. */
+export function SiteLogs({ site, only }: { site: Site; only?: string }) {
   const { domain, kind, engine } = site;
-  const sources = [
+  const all = [
     ...(kind === "node" ? [{ value: "app", label: "App" }] : []),
     { value: "error", label: "Errori" },
     { value: "access", label: "Accessi" },
@@ -37,6 +38,7 @@ export function SiteLogs({ site }: { site: Site }) {
       ? []
       : [{ value: "engine", label: ENGINE_NAMES[engine] }]),
   ];
+  const sources = only ? all.filter((item) => item.value === only) : all;
   const [chosen, setChosen] = useState("");
   // cambiando il server web del sito una voce può sparire
   const source = sources.some((item) => item.value === chosen) ? chosen : (sources[0]?.value ?? "");
@@ -72,7 +74,7 @@ export function SiteLogs({ site }: { site: Site }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Log</CardTitle>
+        <CardTitle>{only === "app" ? "Log dell'app" : "Log"}</CardTitle>
         <CardDescription>
           Ultime 500 righe
           {source === "engine"
@@ -81,6 +83,7 @@ export function SiteLogs({ site }: { site: Site }) {
           .
         </CardDescription>
         <CardAction className="flex gap-2">
+          {sources.length > 1 ? (
           <Select value={source} onValueChange={setChosen}>
             <SelectTrigger size="sm" aria-label="Quale log">
               <SelectValue />
@@ -95,6 +98,7 @@ export function SiteLogs({ site }: { site: Site }) {
               </SelectGroup>
             </SelectContent>
           </Select>
+          ) : null}
           <Button variant="outline" size="sm" onClick={() => void load()}>
             <RefreshCwIcon data-icon="inline-start" />
             Aggiorna

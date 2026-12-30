@@ -19,6 +19,7 @@ import (
 	"nyra/agent/internal/docker"
 	"nyra/agent/internal/files"
 	"nyra/agent/internal/firewall"
+	"nyra/agent/internal/memory"
 	"nyra/agent/internal/packages"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/sites"
@@ -73,6 +74,11 @@ var handlers = map[string]handler{
 	"site.create":      {"admin", sites.Create},
 	"site.app.logs":    {"viewer", sites.AppLogs},
 	"site.app.restart": {"operator", sites.RestartApp},
+	"site.app.status":  {"viewer", sites.AppStatus},
+	"site.app.power":   {"operator", sites.PowerApp},
+	"site.app.read":    {"admin", sites.ReadApp}, // le variabili contengono password
+	"site.app.write":   {"admin", sites.WriteApp},
+	"site.app.prepare": {"admin", sites.PrepareApp},
 	"site.update":      {"admin", sites.Update},
 	"site.delete":      {"admin", sites.Delete},
 	"site.ssl.issue":   {"admin", sites.IssueCertificate},
@@ -188,6 +194,9 @@ var handlers = map[string]handler{
 	"stack.logs":             {"operator", stack.Logs},    // possono contenere pezzi di query
 	"stack.config.read":      {"admin", stack.ReadConfig}, // redis.conf contiene la password
 	"stack.config.write":     {"admin", stack.WriteConfig},
+	"stack.settings":         {"viewer", stack.Settings},
+	"stack.settings.write":   {"admin", stack.WriteSettings},
+	"stack.memory":           {"viewer", memory.Estimate},
 	"stack.extensions":       {"viewer", stack.Extensions},
 	"stack.extensions.write": {"admin", stack.SetExtensions},
 	"stack.install":          {"admin", stack.Install},

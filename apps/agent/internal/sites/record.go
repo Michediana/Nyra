@@ -45,6 +45,7 @@ type record struct {
 	WAF          *wafSettings  `json:"waf,omitempty"`
 	Cache        bool          `json:"cache,omitempty"` // LSCache, solo con OpenLiteSpeed
 	CacheRules   *cacheRules   `json:"cacheRules,omitempty"`
+	App          *appSettings  `json:"app,omitempty"` // solo per i siti Node.js
 	CreatedAt    string        `json:"createdAt"`
 }
 

@@ -5,11 +5,14 @@ package contract
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // startEngines avvia un agent con nginx, Apache, OpenLiteSpeed, PHP, LSPHP e FrankenPHP 8.3 e Node.js 24 finti
@@ -55,6 +58,7 @@ func startEngines(t *testing.T) webserver {
 	// OpenLiteSpeed viene verificato con systemd-run
 	script("bin/systemd-run", check("openlitespeed"))
 	script("bin/systemctl", `[ "$1" = is-active ] && { cat "$ROOT/state"; exit 0; }
+[ "$1" = show ] && exit 0
 [[ "$*" = *nyra-site-* ]] && echo "$*" >> "$ROOT/apps.calls"
 [[ "$*" = *restart\ nyra-frankenphp-* ]] && echo "$1" >> "$ROOT/frankenphp.calls"
 [ "$1" = reload ] && echo "$*" >> "$ROOT/systemctl.calls"; [ -e "$ROOT/stopped" ] && { echo "not active" >&2; exit 1; }; exit 0`+"\n")
@@ -444,11 +448,66 @@ func TestNodeSite(t *testing.T) {
 	calls("enable APP\nrestart APP\n")
 
 	must(t, os.WriteFile(filepath.Join(w.root, "state"), []byte("active\n"), 0o644))
-	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%.0f", port))
-	must(t, err)
-	defer listener.Close()
-	w.warning(t, "site.update", app(nil), "")
-	calls("enable APP\nrestart APP\n")
+	serve := func(port float64) *http.Server {
+		listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%.0f", port))
+		must(t, err)
+		server := &http.Server{Handler: http.NotFoundHandler()}
+		go server.Serve(listener)
+		t.Cleanup(func() { server.Close() })
+		return server
+	}
+	live := serve(port)
+	// swap fa rispondere la copia nuova appena parte, e aspetta la fine della vecchia
+	swap := func(do func()) {
+		t.Helper()
+		next := strings.TrimSuffix(service, ".service") + "-2.service"
+		if strings.HasSuffix(service, "-2.service") {
+			next = strings.TrimSuffix(service, "-2.service") + ".service"
+		}
+		until := func(what string, done func() bool) {
+			for range 100 {
+				if done() {
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			t.Errorf("timeout: %s", what)
+		}
+		started := make(chan *http.Server, 1)
+		go func() {
+			var server *http.Server
+			until("the new copy", func() bool {
+				calls, _ := os.ReadFile(filepath.Join(w.root, "apps.calls"))
+				return strings.Contains(string(calls), "restart "+next)
+			})
+			content, _ := os.ReadFile("/etc/systemd/system/" + next)
+			if match := regexp.MustCompile(`PORT=(\d+)`).FindSubmatch(content); match != nil {
+				if listener, err := net.Listen("tcp", "127.0.0.1:"+string(match[1])); err == nil {
+					server = &http.Server{Handler: http.NotFoundHandler()}
+					go server.Serve(listener)
+				}
+			}
+			started <- server
+		}()
+		do()
+		server := <-started
+		if server == nil {
+			t.Fatal("the new copy has no port")
+		}
+		t.Cleanup(func() { server.Close() })
+		until("the end of the old copy", func() bool { _, err := os.Stat(unitFile); return os.IsNotExist(err) })
+		live.Close()
+		old := service
+		live, service, unitFile = server, next, "/etc/systemd/system/"+next
+		got := w.site(t, "app.test")
+		if got["proxyPort"] == port || !strings.Contains(w.read(t, "sites/app.test/nginx.conf"), fmt.Sprintf("127.0.0.1:%.0f;", got["proxyPort"])) {
+			t.Errorf("visitors did not move from %v: %v", port, got)
+		}
+		port = got["proxyPort"].(float64)
+		time.Sleep(200 * time.Millisecond) // l'ultimo daemon-reload
+		calls("restart APP\nenable APP\ndisable " + old + "\ndisable --now " + old + "\n")
+	}
+	swap(func() { w.warning(t, "site.update", app(nil), "") })
 	// ciò che non riguarda l'app non la riavvia, e la porta resta la sua
 	w.warning(t, "site.update", app(object{"aliases": []string{"www.app.test"}}), "")
 	calls("")
@@ -465,10 +524,64 @@ func TestNodeSite(t *testing.T) {
 	}
 
 	w.fails(t, "viewer", "site.app.restart", object{"domain": "app.test"}, "")
-	if got := w.ok(t, "operator", "site.app.restart", object{"domain": "app.test"}).(object); got["warning"] != nil {
-		t.Errorf("unexpected warning: %v", got)
+	swap(func() {
+		if got := w.ok(t, "operator", "site.app.restart", object{"domain": "app.test"}).(object); got["warning"] != nil {
+			t.Errorf("unexpected warning: %v", got)
+		}
+	})
+
+	// variabili e limite di memoria; nel modo semplice non c'è una seconda copia
+	settings := object{"domain": "app.test", "simpleRestart": true, "memoryMb": 256, "env": []any{object{"name": "KEY", "value": "a \"b\" $c"}}}
+	w.fails(t, "operator", "site.app.write", settings, "requires the admin role")
+	w.fails(t, "operator", "site.app.read", object{"domain": "app.test"}, "requires the admin role")
+	w.warning(t, "site.app.write", settings, "")
+	calls("enable APP\nrestart APP\n")
+	slot := "app-1.env"
+	if strings.HasSuffix(service, "-2.service") {
+		slot = "app-2.env"
 	}
-	calls("restart APP\n")
+	if got := w.read(t, "sites/app.test/"+slot); got != "KEY=\"a \\\"b\\\" \\$c\"\n" {
+		t.Errorf("unexpected variables: %s", got)
+	}
+	if !strings.Contains(unit(), "EnvironmentFile="+w.root+"/sites/app.test/"+slot+"\n") || !strings.Contains(unit(), "MemoryMax=256M\n") || strings.Contains(unit(), "KEY") {
+		t.Errorf("unexpected unit:\n%s", unit())
+	}
+	for _, name := range []string{slot, "app-env.json"} {
+		if info, err := os.Stat(filepath.Join(w.root, "sites/app.test", name)); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("%s can be read by others: %v %v", name, info, err)
+		}
+	}
+	if strings.Contains(w.read(t, "sites/app.test/site.json"), "KEY") {
+		t.Error("the variables are in site.json")
+	}
+	if got := w.ok(t, "admin", "site.app.read", object{"domain": "app.test"}).(object); toJSON(got["env"]) != `[{"name":"KEY","value":"a \"b\" $c"}]` || fmt.Sprint(got["memoryMb"]) != "256" || got["simpleRestart"] != true {
+		t.Errorf("unexpected settings: %v", got)
+	}
+	w.fails(t, "admin", "site.app.write", object{"domain": "app.test", "simpleRestart": true, "memoryMb": nil, "env": []any{object{"name": "PORT", "value": "1"}}}, "la imposta Nyra")
+	calls("")
+	// modificare il sito non le cancella
+	w.warning(t, "site.update", app(object{"startCommand": "node b.js"}), "")
+	calls("enable APP\nrestart APP\n")
+	if !strings.Contains(unit(), "MemoryMax=256M\n") {
+		t.Error("the update lost the settings of the app")
+	}
+	w.warning(t, "site.app.write", object{"domain": "app.test", "simpleRestart": true, "memoryMb": nil, "env": []any{}}, "")
+	calls("enable APP\nrestart APP\n")
+	if strings.Contains(unit(), "EnvironmentFile") || strings.Contains(unit(), "MemoryMax") {
+		t.Errorf("unexpected unit:\n%s", unit())
+	}
+
+	// ferma resta ferma, anche se il sito cambia
+	w.warning(t, "site.app.power", object{"domain": "app.test", "running": false}, "")
+	calls("disable --now APP\n")
+	w.warning(t, "site.update", app(nil), "")
+	calls("")
+	w.fails(t, "operator", "site.app.restart", object{"domain": "app.test"}, "l'app è ferma")
+	if got := w.ok(t, "viewer", "site.app.status", object{"domain": "app.test"}).(object); got["state"] != "inactive" || got["stopped"] != true || got["restarting"] != false {
+		t.Errorf("unexpected status: %v", got)
+	}
+	w.warning(t, "site.app.power", object{"domain": "app.test", "running": true}, "")
+	calls("enable APP\nrestart APP\n")
 
 	w.warning(t, "site.toggle", object{"domain": "app.test", "enabled": false}, "")
 	calls("disable --now APP\n")
@@ -484,7 +597,7 @@ func TestNodeSite(t *testing.T) {
 	w.fails(t, "viewer", "site.app.logs", object{"domain": "no.test"}, "sito non trovato")
 
 	// anche con nginx rotto l'app di un sito eliminato non resta accesa
-	listener.Close()
+	live.Close()
 	must(t, os.WriteFile(filepath.Join(w.root, "state"), []byte("activating\n"), 0o644))
 	w.warning(t, "site.update", app(nil), "si è fermata subito")
 	w.flag(t, "broken-nginx", true)

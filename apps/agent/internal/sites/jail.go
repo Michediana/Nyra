@@ -87,6 +87,10 @@ func (r *record) syncCLI() error {
 	if len(r.SSHKeys) == 0 && !r.hasGit() {
 		return nil
 	}
+	return r.writeCLI()
+}
+
+func (r *record) writeCLI() error {
 	php, node, err := []string{}, []string{}, error(nil)
 	if php, err = stack.Series(r.phpApp()); err != nil {
 		return err

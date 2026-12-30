@@ -67,7 +67,11 @@ var agentRoutes = map[string]agentRoute{
 	"GET /api/stack/logs":        {role: "operator", operation: "stack.logs", fields: []string{"app", "series", "source", "tail"}, result: true},
 	"GET /api/stack/extensions":  {role: "viewer", operation: "stack.extensions", fields: []string{"app", "series"}, result: true},
 	"POST /api/stack/extensions": {role: "admin", operation: "stack.extensions.write", fields: []string{"app", "series", "extensions"}, result: true},
-	"GET /api/stack/config":      {role: "admin", operation: "stack.config.read", fields: []string{"app", "series"}, result: true}, // redis.conf contiene la password
+	"GET /api/stack/settings":    {role: "viewer", operation: "stack.settings", fields: []string{"app", "series"}, result: true},
+	"POST /api/stack/settings":   {role: "admin", operation: "stack.settings.write", fields: []string{"app", "series", "values", "version"}, result: true},
+	"GET /api/stack/memory":      {role: "viewer", operation: "stack.memory", result: true},
+	"POST /api/stack/memory":     {role: "viewer", operation: "stack.memory", fields: []string{"app", "series", "values"}, result: true}, // con valori da provare: non cambia niente
+	"GET /api/stack/config":      {role: "admin", operation: "stack.config.read", fields: []string{"app", "series"}, result: true},       // redis.conf contiene la password
 	"POST /api/stack/config":     {role: "admin", operation: "stack.config.write", fields: []string{"app", "series", "name", "content", "version"}, result: true, bodyLimit: 4 << 20},
 
 	"GET /api/firewall":              {role: "viewer", operation: "firewall.status", result: true, panel: true},
@@ -133,6 +137,11 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/sites/toggle":     {role: "operator", operation: "site.toggle", fields: []string{"domain", "enabled"}, result: true},
 	"POST /api/sites/restart":    {role: "operator", operation: "site.app.restart", fields: []string{"domain"}, result: true},
 	"GET /api/sites/logs":        {role: "viewer", operation: "site.app.logs", fields: []string{"domain", "tail"}, result: true},
+	"GET /api/sites/app":           {role: "viewer", operation: "site.app.status", fields: []string{"domain"}, result: true},
+	"GET /api/sites/app/settings":  {role: "admin", operation: "site.app.read", fields: []string{"domain"}, result: true}, // contiene password
+	"POST /api/sites/app/settings": {role: "admin", operation: "site.app.write", fields: []string{"domain", "simpleRestart", "memoryMb", "env"}, result: true, bodyLimit: 8 << 20},
+	"POST /api/sites/app/power":    {role: "operator", operation: "site.app.power", fields: []string{"domain", "running"}, result: true},
+	"POST /api/sites/app/prepare":  {role: "admin", operation: "site.app.prepare", fields: []string{"domain", "install", "build", "startCommand"}, result: true},
 	"POST /api/sites/ssl-issue":  {role: "admin", operation: "site.ssl.issue", fields: []string{"domain", "email"}, result: true},
 	"POST /api/sites/delete":     {role: "admin", operation: "site.delete", fields: []string{"domain", "deleteFiles"}, result: true},
 

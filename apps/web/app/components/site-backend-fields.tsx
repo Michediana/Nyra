@@ -448,14 +448,13 @@ export function BackendFields({
               onChange={(event) => set({ startCommand: event.target.value })}
             />
             <p className="text-xs text-muted-foreground">
-              Parte nella cartella del sito. Per installare anche le dipendenze a ogni avvio:{" "}
-              <code>npm install &amp;&amp; npm start</code>.
+              Parte nella cartella del sito. Dipendenze e build si fanno con un pulsante, dalla scheda
+              App del sito.
             </p>
             <p className="text-xs text-muted-foreground">
               L&apos;app deve ascoltare sulla porta <code>PORT</code> e sull&apos;indirizzo{" "}
-              <code>HOST</code>, che riceve da Nyra
-              {site?.kind === "node" ? ` (porta ${site.proxyPort})` : ""}. Password e chiavi vanno in
-              un file <code>.env</code> del sito, non nel comando.
+              <code>HOST</code>, che riceve da Nyra e possono cambiare a ogni riavvio. Password e
+              chiavi vanno tra le variabili della scheda App, non nel comando.
             </p>
           </div>
         </>

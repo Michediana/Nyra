@@ -29,6 +29,7 @@ const (
 // Watch non ritorna mai.
 func Watch() {
 	cleanRestores()
+	cleanApps()
 	refreshWAF()
 	for {
 		watchOnce()

@@ -291,23 +291,31 @@ func extractFile(root *os.Root, name string, mode fs.FileMode, header *tar.Heade
 // swapRoot mette fresh al posto della cartella del sito e riavvia ciò che tiene
 // aperta quella vecchia.
 func swapRoot(domain, fresh string, logLine func(string)) error {
+	restarting, err := replaceRoot(domain, fresh, logLine)
+	if restarting {
+		restarts.report(domain, logLine)
+	}
+	return err
+}
+
+func replaceRoot(domain, fresh string, logLine func(string)) (restarting bool, err error) {
 	mu.Lock()
 	defer mu.Unlock()
 	r := readRecord(domain)
 	if r == nil {
-		return errors.New("il sito è stato eliminato durante il ripristino")
+		return false, errors.New("il sito è stato eliminato durante il ripristino")
 	}
 	old := filepath.Join(filepath.Dir(r.Root), discarded+rand.Text())
-	err := os.Rename(r.Root, old)
+	err = os.Rename(r.Root, old)
 	existed := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return false, err
 	}
 	if err := os.Rename(fresh, r.Root); err != nil {
 		if existed {
 			err = errors.Join(err, os.Rename(old, r.Root))
 		}
-		return err
+		return false, err
 	}
 	logLine("i file del sito sono stati sostituiti")
 	// da qui i file sono a posto: ciò che non va è solo da segnalare
@@ -324,22 +332,17 @@ func swapRoot(domain, fresh string, logLine func(string)) error {
 	if err := r.reconnectSFTP(); err != nil {
 		logLine("attenzione, account SFTP: " + err.Error())
 	}
-	if r.Kind == "node" && isEnabled(domain) && !stack.Simulated() {
+	if r.runsApp() && !stack.Simulated() {
 		logLine("riavvio l'app")
-		warning, err := r.startApp()
-		if err != nil {
-			warning = err.Error()
-		}
-		if warning != "" {
-			logLine("attenzione: " + warning)
-		}
+		restarts.request(domain)
+		restarting = true
 	}
 	go func() {
 		if err := os.RemoveAll(old); err != nil {
 			log.Printf("cannot delete %s: %v", old, err)
 		}
 	}()
-	return nil
+	return restarting, nil
 }
 
 // cleanRestores elimina ciò che resta di un ripristino interrotto da un riavvio.

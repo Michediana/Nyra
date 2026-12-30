@@ -131,6 +131,104 @@ export const StackConfigResult = z.object({
 });
 export type StackConfigResult = z.infer<typeof StackConfigResult>;
 
+/** Valori delle impostazioni per chiave: numeri (le dimensioni in MB), "on", "off"
+ * o una delle opzioni. Quali siano ammessi lo sa l'agent. */
+export const StackSettingValues = z.record(z.string().regex(/^[a-zA-Z]{1,30}$/, "invalid setting"), z.string().max(100));
+
+export const StackSetting = z.object({
+  key: z.string(),
+  group: z.string(),
+  label: z.string(),
+  hint: z.string(),
+  /** size è in MB. */
+  kind: z.enum(["size", "number", "switch", "choice", "timezone"]),
+  unit: z.string(),
+  min: z.number().int(),
+  max: z.number().int(),
+  /** Cosa significa 0, vuoto se non è un valore speciale. */
+  zero: z.string(),
+  options: z.array(z.object({ value: z.string(), label: z.string() })),
+  /** Il nome nel file. */
+  directive: z.string(),
+  /** Il valore del programma quando il file non lo indica. */
+  default: z.string(),
+  /** Quello che vale; null se nel file c'è qualcosa che il modulo non sa mostrare. */
+  value: z.string().nullable(),
+  /** Com'è scritto nel file, null se non c'è. */
+  raw: z.string().nullable(),
+  /** Un altro file che vince su questo, scritto dal database stesso. */
+  overridden: z.string().nullable(),
+});
+export type StackSetting = z.infer<typeof StackSetting>;
+
+export const StackSettingsResult = z.object({
+  file: z.string(),
+  /** Da rimandare per salvare. */
+  version: z.string(),
+  settings: z.array(StackSetting),
+});
+export type StackSettingsResult = z.infer<typeof StackSettingsResult>;
+
+/** ok: ci sta anche il caso peggiore. tight: ci sta l'uso normale. over: con le
+ * cache piene la RAM non basta. */
+export const MemoryLevel = z.enum(["ok", "tight", "over"]);
+export type MemoryLevel = z.infer<typeof MemoryLevel>;
+
+export const MemoryItem = z.object({
+  /** L'id dell'istanza, o il dominio di un sito. */
+  id: z.string(),
+  name: z.string(),
+  app: StackAppId,
+  series: StackSeries,
+  /** Presente per ciò che appartiene a un sito. */
+  domain: z.string().nullable(),
+  /** false se è fermo: non conta nella stima. */
+  running: z.boolean(),
+  /** RAM occupata adesso, senza la cache dei file; null se non si sa. */
+  nowBytes: z.number().int().nullable(),
+  /** Lavorando normalmente, con le cache piene. */
+  steadyBytes: z.number().int(),
+  /** Con tutte le richieste e le connessioni ammesse insieme. */
+  peakBytes: z.number().int(),
+  parts: z.array(z.object({ label: z.string(), steadyBytes: z.number().int(), peakBytes: z.number().int() })),
+  /** Perché il massimo non si può prevedere, null se si può. */
+  unlimited: z.string().nullable(),
+});
+export type MemoryItem = z.infer<typeof MemoryItem>;
+
+export const MemorySuggestion = z.object({
+  id: z.string(),
+  name: z.string(),
+  app: StackAppId,
+  series: StackSeries,
+  /** Se c'è, è un limite di quel sito e non un'impostazione dell'app. */
+  domain: z.string().nullable(),
+  key: z.string(),
+  label: z.string(),
+  current: z.string(),
+  value: z.string(),
+  unit: z.string(),
+  reason: z.string(),
+});
+export type MemorySuggestion = z.infer<typeof MemorySuggestion>;
+
+export const StackMemoryResult = z.object({
+  totalBytes: z.number().int(),
+  availableBytes: z.number().int(),
+  swapBytes: z.number().int(),
+  /** Sistema, Docker, Nyra e ogni altro programma. */
+  otherBytes: z.number().int(),
+  /** Tenuta libera per il sistema. */
+  reserveBytes: z.number().int(),
+  nowBytes: z.number().int(),
+  steadyBytes: z.number().int(),
+  peakBytes: z.number().int(),
+  level: MemoryLevel,
+  items: z.array(MemoryItem),
+  suggestions: z.array(MemorySuggestion),
+});
+export type StackMemoryResult = z.infer<typeof StackMemoryResult>;
+
 /** Nome di un'estensione di PHP, com'è in quello del pacchetto ("pdo-odbc"). */
 export const PhpExtensionName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "invalid extension");
 

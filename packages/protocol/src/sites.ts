@@ -298,7 +298,7 @@ export type SiteMutateResult = z.infer<typeof SiteMutateResult>;
 
 /** L'emissione di un certificato (certbot) può impiegare tempo: gira come job
  * asincrono nell'agent con polling, come i job pkg e docker. */
-export const SiteJobKind = z.enum(["ssl.issue", "git.install", "ftps.install"]);
+export const SiteJobKind = z.enum(["ssl.issue", "git.install", "ftps.install", "app.prepare"]);
 export type SiteJobKind = z.infer<typeof SiteJobKind>;
 
 export const SiteJob = z.object({
@@ -342,6 +342,64 @@ export const SitePhpSettings = z.object({
   displayErrors: z.boolean().nullable().default(null),
 });
 export type SitePhpSettings = z.infer<typeof SitePhpSettings>;
+
+/** Una variabile d'ambiente di un'app Node.js. Il valore può avere più righe. */
+export const SiteAppVariable = z.object({
+  name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,199}$/, "invalid variable name"),
+  value: z.string().max(32768),
+});
+export type SiteAppVariable = z.infer<typeof SiteAppVariable>;
+
+export const SiteAppSettings = z.object({
+  /** Riavvia fermando l'app, invece di affiancarle una copia nuova. */
+  simpleRestart: z.boolean(),
+  /** Oltre questo limite l'app viene chiusa e riparte; null se non c'è. */
+  memoryMb: z.number().int().min(64).max(1_048_576).nullable(),
+  env: z.array(SiteAppVariable).max(200),
+});
+export type SiteAppSettings = z.infer<typeof SiteAppSettings>;
+
+export const SiteAppReadResult = SiteAppSettings.extend({
+  /** Variabili che decide Nyra: non si possono indicare. */
+  reserved: z.array(z.string()),
+});
+export type SiteAppReadResult = z.infer<typeof SiteAppReadResult>;
+
+/** Ciò che si capisce dal package.json. */
+export const SiteAppProject = z.object({
+  framework: z.string().nullable(),
+  manager: z.enum(["npm", "pnpm", "yarn"]),
+  /** Comando di avvio consigliato; null se non si capisce. */
+  start: z.string().nullable(),
+  install: z.string(),
+  /** null se il progetto non va compilato. */
+  build: z.string().nullable(),
+  /** C'è già node_modules. */
+  installed: z.boolean(),
+  /** La versione di Node.js che chiede (engines.node). */
+  engine: z.string().nullable(),
+});
+export type SiteAppProject = z.infer<typeof SiteAppProject>;
+
+export const SiteAppStatusResult = z.object({
+  state: SiteAppState,
+  /** Fermata dal pannello: resta ferma anche se il server si riavvia. */
+  stopped: z.boolean(),
+  memoryBytes: z.number().int().nullable(),
+  memoryMb: z.number().int().nullable(),
+  startedAt: z.string().nullable(),
+  /** Quante volte è ripartita da sola da quando è accesa. */
+  restarts: z.number().int(),
+  /** Perché si è fermata, se è in errore. */
+  failure: z.string().nullable(),
+  restarting: z.boolean(),
+  /** Esito dell'ultimo riavvio; con error il sito è rimasto sulla copia di prima. */
+  lastRestart: z
+    .object({ at: z.string(), error: z.string().nullable(), warning: z.string().nullable() })
+    .nullable(),
+  project: SiteAppProject.nullable(),
+});
+export type SiteAppStatusResult = z.infer<typeof SiteAppStatusResult>;
 
 export const SitePhpResult = z.object({
   /** false se il sito non ha un pool suo: non è PHP, o usa l'nginx di sistema. */

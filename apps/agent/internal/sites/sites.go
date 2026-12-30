@@ -92,10 +92,11 @@ func List(*protocol.Request) (any, error) {
 		message := nginxMissing
 		out.Message = &message
 	}
-	apps, owners := []*record{}, []int{}
+	apps, owners := []string{}, []int{}
 	for i, r := range records() {
-		// li danno site.ssh.get, site.sftp.list, site.php.read, site.waf.read e site.cache.read
-		r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules = nil, nil, nil, nil, false, nil
+		// li danno site.app.status, site.ssh.get, site.sftp.list, site.php.read, site.waf.read e site.cache.read
+		service := r.service() // dipende da r.App
+		r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules, r.App = nil, nil, nil, nil, false, nil, nil
 		item := site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain), FilesPath: files.VirtualPath(r.Root)}
 		if item.CertificateReady {
 			if certificate, err := r.certificate(); err == nil {
@@ -106,7 +107,7 @@ func List(*protocol.Request) (any, error) {
 		}
 		out.Sites = append(out.Sites, item)
 		if r.Kind == "node" && out.Sites[i].Enabled {
-			apps, owners = append(apps, r), append(owners, i)
+			apps, owners = append(apps, service), append(owners, i)
 		}
 	}
 	for i, state := range appStates(apps) {
@@ -228,6 +229,14 @@ caricando i tuoi file nella document root.</p>
 `
 
 func Update(request *protocol.Request) (any, error) {
+	out, err := update(request)
+	if saved, ok := out.(mutateResult); ok && err == nil {
+		return saved.withRestart(request.Operation.Payload.String("domain")), nil
+	}
+	return out, err
+}
+
+func update(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	previous := readRecord(request.Operation.Payload.String("domain"))
@@ -246,7 +255,7 @@ func Update(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
-	r.Databases, r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP, previous.WAF, previous.Cache, previous.CacheRules
+	r.Databases, r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules, r.App = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP, previous.WAF, previous.Cache, previous.CacheRules, previous.App
 	if err := r.checkPublicDir(); err != nil {
 		return nil, err
 	}
@@ -359,6 +368,7 @@ func Delete(request *protocol.Request) (any, error) {
 			warning = strings.TrimSpace(warning + "\nFTPS: " + err.Error())
 		}
 	}
+	restarts.forget(domain)
 	if r.User != "" { // sessioni e file temporanei
 		if err := os.RemoveAll(siteData(siteUser(domain))); err != nil {
 			return nil, err

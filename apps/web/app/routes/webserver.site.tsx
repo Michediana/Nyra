@@ -18,6 +18,7 @@ import {
   GaugeIcon,
   GitBranchIcon,
   GlobeIcon,
+  HexagonIcon,
   LockIcon,
   RotateCwIcon,
   ScrollTextIcon,
@@ -36,6 +37,7 @@ import {
   backendValid,
   initialBackend,
 } from "~/components/site-backend-fields";
+import { SiteApp } from "~/components/site-app";
 import { SiteBackups } from "~/components/site-backups";
 import { SiteCache } from "~/components/site-cache";
 import { SiteConfig } from "~/components/site-config";
@@ -461,7 +463,7 @@ function SitePage({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const tabs = ["general", ...(site.kind === "php" ? ["php"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", "logs"];
+  const tabs = ["general", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -514,7 +516,7 @@ function SitePage({
               </Link>
             </Button>
           ) : null}
-          {restartable(site) ? (
+          {restartable(site) && tab !== "app" ? (
             <Button
               variant="outline"
               size="sm"
@@ -561,6 +563,12 @@ function SitePage({
             <SettingsIcon />
             Generale
           </TabsTrigger>
+          {site.kind === "node" ? (
+            <TabsTrigger value="app">
+              <HexagonIcon />
+              App
+            </TabsTrigger>
+          ) : null}
           {site.kind === "php" ? (
             <TabsTrigger value="php">
               <GaugeIcon />
@@ -612,8 +620,14 @@ function SitePage({
         </ScrollTabsList>
         {/* forceMount: cambiando scheda non si perde ciò che non è ancora salvato */}
         <TabsContent value="general" forceMount className="data-[state=inactive]:hidden">
-          <GeneralCard site={site} options={options} isAdmin={isAdmin} save={save} />
+          {/* il comando di avvio può cambiare anche dalla scheda App */}
+          <GeneralCard key={site.startCommand} site={site} options={options} isAdmin={isAdmin} save={save} />
         </TabsContent>
+        {site.kind === "node" ? (
+          <TabsContent value="app" forceMount className="data-[state=inactive]:hidden">
+            <SiteApp site={site} isAdmin={isAdmin} canOperate={canOperate} active={tab === "app"} onChanged={revalidate} />
+          </TabsContent>
+        ) : null}
         {site.kind === "php" ? (
           <TabsContent value="php" forceMount className="data-[state=inactive]:hidden">
             <SitePhp site={site} isAdmin={isAdmin} />

@@ -6,8 +6,9 @@ import { ServiceStatus } from "~/components/service-status";
 import {
   StackConfigEditor,
   configDescription,
-  type ConfigEditorState,
+  useConfigEditors,
 } from "~/components/stack-config-dialog";
+import { StackSettingsForm } from "~/components/stack-settings";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -247,6 +248,8 @@ export function ServiceDialog({
   instance,
   isAdmin,
   canOperate,
+  initialTab = "overview",
+  initialSettings,
   onChanged,
   onClose,
 }: {
@@ -255,13 +258,16 @@ export function ServiceDialog({
   instance: StackInstance;
   isAdmin: boolean;
   canOperate: boolean;
+  initialTab?: "overview" | "settings";
+  /** impostazioni già scelte, da controllare e salvare */
+  initialSettings?: Record<string, string>;
   onChanged: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState("overview");
-  // l'editor resta montato, per non perdere le modifiche cambiando scheda
-  const [configOpened, setConfigOpened] = useState(false);
-  const [editor, setEditor] = useState<ConfigEditorState>({ dirty: false, busy: false });
+  const [tab, setTab] = useState<string>(initialTab);
+  // una volta aperti restano montati, per non perdere le modifiche cambiando scheda
+  const [visited, setVisited] = useState<string[]>([initialTab]);
+  const editor = useConfigEditors();
   const [status, setStatus] = useState<Status | null>(null);
   const [statusFailure, setStatusFailure] = useState<string | null>(null);
   const [running, setRunning] = useState<Action | null>(null);
@@ -381,21 +387,43 @@ export function ServiceDialog({
           value={tab}
           onValueChange={(value) => {
             setTab(value);
-            if (value === "config") setConfigOpened(true);
+            setVisited((current) => (current.includes(value) ? current : [...current, value]));
           }}
           className="min-h-0 flex-1 gap-4"
         >
           <TabsList>
             <TabsTrigger value="overview">Panoramica</TabsTrigger>
+            <TabsTrigger value="settings">Impostazioni{editor.settings.dirty ? " •" : ""}</TabsTrigger>
             {isAdmin ? (
-              <TabsTrigger value="config">Configurazione{editor.dirty ? " •" : ""}</TabsTrigger>
+              <TabsTrigger value="config">File{editor.files.dirty ? " •" : ""}</TabsTrigger>
             ) : null}
             {canOperate ? <TabsTrigger value="logs">Log</TabsTrigger> : null}
           </TabsList>
           <TabsContent value="overview" className="min-h-0 overflow-y-auto">
             <Overview app={app} instance={instance} status={status} failure={statusFailure} />
           </TabsContent>
-          {isAdmin && configOpened ? (
+          {visited.includes("settings") ? (
+            <TabsContent
+              value="settings"
+              forceMount
+              className="flex min-h-0 flex-col gap-4 data-[state=inactive]:hidden"
+            >
+              <p className="text-sm text-muted-foreground">{configDescription(app, instance)}</p>
+              <StackSettingsForm
+                key={editor.revisions.settings}
+                app={app}
+                instance={instance}
+                isAdmin={isAdmin}
+                initial={editor.revisions.settings === 0 ? initialSettings : undefined}
+                onStateChange={editor.setSettings}
+                onSaved={() => {
+                  editor.settingsSaved();
+                  void onChanged();
+                }}
+              />
+            </TabsContent>
+          ) : null}
+          {isAdmin && visited.includes("config") ? (
             <TabsContent
               value="config"
               forceMount
@@ -403,9 +431,13 @@ export function ServiceDialog({
             >
               <p className="text-sm text-muted-foreground">{configDescription(app, instance)}</p>
               <StackConfigEditor
+                key={editor.revisions.files}
                 instance={instance}
-                onStateChange={setEditor}
-                onSaved={() => void onChanged()}
+                onStateChange={editor.setFiles}
+                onSaved={() => {
+                  editor.filesSaved();
+                  void onChanged();
+                }}
               />
             </TabsContent>
           ) : null}

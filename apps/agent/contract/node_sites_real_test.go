@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -99,6 +100,49 @@ func TestNodeSitesReal(t *testing.T) {
 		t.Fatalf("%s is not listed", domain)
 		return nil
 	}
+	refused := func(operation string, payload object, wants ...string) {
+		t.Helper()
+		warning := change(operation, payload)
+		for _, want := range append(wants, "il sito continua con quella di prima") {
+			if !strings.Contains(warning, want) {
+				t.Errorf("want %q, got %q", want, warning)
+			}
+		}
+	}
+	// under chiede di continuo il sito mentre do lo cambia: nessuna richiesta può fallire
+	under := func(domain string, do func()) {
+		t.Helper()
+		var total, failed atomic.Int64
+		stop, done := make(chan bool), make(chan bool)
+		for range 4 {
+			go func() {
+				defer func() { done <- true }()
+				for {
+					select {
+					case <-stop:
+						return
+					default:
+						if status, body := get(domain, "/slow"); status != 200 {
+							if failed.Add(1) == 1 {
+								t.Logf("first failure: %d %s", status, body)
+							}
+						}
+						total.Add(1)
+					}
+				}
+			}()
+		}
+		do()
+		time.Sleep(3 * time.Second) // finché la copia vecchia non si spegne
+		close(stop)
+		for range 4 {
+			<-done
+		}
+		t.Logf("%s: %d requests, %d failed", domain, total.Load(), failed.Load())
+		if failed.Load() > 0 || total.Load() < 20 {
+			t.Errorf("%d of %d requests failed during a restart", failed.Load(), total.Load())
+		}
+	}
 	settings := func(domain, series, command string) object {
 		return object{"domain": domain, "kind": "node", "nodeVersion": series, "startCommand": command}
 	}
@@ -131,8 +175,11 @@ func TestNodeSitesReal(t *testing.T) {
 const tries = fn => { try { fn(); return true } catch { return false } };
 const app = http.createServer((q, s) => {
   if (q.url === "/exit") process.exit(0);
+  if (q.url === "/slow") return setTimeout(() => s.end("ok"), 50);
+  if (q.url === "/eat") { const all = []; setInterval(() => all.push(Buffer.alloc(20e6, 1)), 20); return; }
+  if (process.env.BROKEN) { s.statusCode = 500; return s.end("broken"); }
   s.end(JSON.stringify({ v: process.version, pid: process.pid, uid: process.getuid(), cwd: process.cwd(), args: process.argv.slice(2),
-    env: process.env.NODE_ENV, x: process.env.X, host: q.headers.host, ip: q.headers["x-real-ip"], npm: process.env.npm_lifecycle_event,
+    env: process.env.NODE_ENV, x: process.env.X, secret: process.env.SECRET, port: process.env.PORT, host: q.headers.host, ip: q.headers["x-real-ip"], npm: process.env.npm_lifecycle_event,
     own: tries(() => fs.writeFileSync("written", "x")), tmp: tries(() => fs.writeFileSync(os.tmpdir() + "/x", "x")),
     home: tries(() => fs.writeFileSync(os.homedir() + "/x", "x")),
     other: tries(() => fs.readdirSync("/nyra/www/OTHER")), node: tries(() => fs.writeFileSync("/nyra/data/node/x", "x")),
@@ -148,7 +195,15 @@ console.log("started with", process.argv.length, "arguments");`
 	if warning := change("site.app.restart", object{"domain": "a.test"}); warning != "" {
 		t.Error(warning)
 	}
-	got := await("a.test", anything)
+	got := await("a.test", func(got object) bool { return true })
+	under("a.test", func() {
+		if warning := change("site.app.restart", object{"domain": "a.test"}); warning != "" {
+			t.Error(warning)
+		}
+	})
+	if now := await("a.test", anything); now["pid"] == got["pid"] || now["port"] == got["port"] {
+		t.Errorf("the app was not restarted: %v", now)
+	}
 	user := site("a.test")["user"].(string)
 	want := object{"v": "v" + first, "uid": json.Number(shell("id -u " + user)), "cwd": "/nyra/www/a.test", "env": "production", "host": "a.test",
 		"ip": "127.0.0.1", "own": true, "tmp": true, "home": true, "other": false, "node": false, "system": false, "panel": false}
@@ -206,19 +261,94 @@ console.log("started with", process.argv.length, "arguments");`
 	get("a.test", "/exit")
 	await("a.test", func(got object) bool { return got["pid"] != pid })
 
+	// una copia nuova che si ferma, dà errore o sbaglia porta non tocca quella accesa
+	pid = await("a.test", anything)["pid"]
+	under("a.test", func() {
+		refused("site.update", settings("a.test", a, "node missing.js"), "si è fermata subito", "Cannot find module")
+	})
+	if warning := change("site.update", settings("b.test", b, "node ./server.js")); strings.Contains(warning, "si è fermata") && !strings.Contains(warning, "a.test: ") {
+		t.Errorf("unexpected warning: %q", warning)
+	}
+	refused("site.update", settings("a.test", a, "BROKEN=1 node server.js"), "errore 500")
+	port := fmt.Sprint(site("a.test")["proxyPort"])
+	refused("site.update", settings("a.test", a, "PORT="+port+" node server.js"), "la sua porta è già occupata")
+	if got := await("a.test", anything); got["pid"] != pid {
+		t.Error("a broken copy replaced the good one")
+	}
+	if left := shell("ls /etc/systemd/system | grep -c " + user); left != "1" {
+		t.Errorf("%s services for one site", left)
+	}
+
+	// variabili, limite di memoria, avvio e arresto
+	secret := "a \"b\" $HOME `x` \\n %h 'c'\nseconda riga"
+	appSettings := func(simple bool, memory any) object {
+		return object{"domain": "a.test", "simpleRestart": simple, "memoryMb": memory, "env": []any{object{"name": "SECRET", "value": secret}}}
+	}
+	change("site.update", settings("a.test", a, "node server.js"))
+	if warning := change("site.app.write", appSettings(false, 150)); warning != "" {
+		t.Error(warning)
+	}
+	got = await("a.test", func(got object) bool { return got["secret"] != nil })
+	if got["secret"] != secret {
+		t.Errorf("the variable was altered: %q", got["secret"])
+	}
+	if leaked := shell("grep -rl 'seconda riga' /etc/systemd/system /nyra/www /nyra/etc 2>/dev/null || true; su -s /bin/sh " + user + " -c 'cat /nyra/data/sites/a.test/app-env.json /nyra/panel/sites/a.test/app-env.json 2>/dev/null' || true"); leaked != "" {
+		t.Errorf("the variable can be read elsewhere: %s", leaked)
+	}
+	status := func() object { return f.ok(t, "viewer", "site.app.status", object{"domain": "a.test"}).(object) }
+	if got := status(); got["state"] != "active" || got["memoryBytes"] == nil || fmt.Sprint(got["memoryMb"]) != "150" || got["startedAt"] == nil {
+		t.Errorf("unexpected status: %v", got)
+	}
+	pid = got["pid"]
+	get("a.test", "/eat") // solo lei viene chiusa, e riparte
+	await("a.test", func(got object) bool { return got["pid"] != pid })
+	if got := status(); fmt.Sprint(got["restarts"]) == "0" {
+		t.Errorf("the restart was not counted: %v", got)
+	}
+	if code, _ := get("b.test", "/"); code != 200 {
+		t.Errorf("the memory of one app stopped another: %d", code)
+	}
+	if warning := change("site.app.write", appSettings(true, nil)); warning != "" {
+		t.Error(warning)
+	}
+	before := await("a.test", anything)
+	change("site.app.restart", object{"domain": "a.test"})
+	if after := await("a.test", anything); after["pid"] == before["pid"] || after["port"] != before["port"] {
+		t.Errorf("the simple restart did not keep the port: %v", after)
+	}
+	f.ok(t, "operator", "site.app.power", object{"domain": "a.test", "running": false})
+	if code, _ := get("a.test", "/"); code != 502 {
+		t.Errorf("a stopped app answers %d", code)
+	}
+	if got := status(); got["state"] != "inactive" || got["stopped"] != true {
+		t.Errorf("unexpected status: %v", got)
+	}
+	f.ok(t, "operator", "site.app.power", object{"domain": "a.test", "running": true})
+	await("a.test", anything)
+	change("site.app.write", object{"domain": "a.test", "simpleRestart": false, "memoryMb": nil, "env": []any{}})
+
 	// un'app raggiungibile da fuori, una che non risponde e una rotta
 	if warning := change("site.update", settings("a.test", a, "ADDRESS=0.0.0.0 node server.js")); !strings.Contains(warning, "anche da fuori") {
 		t.Errorf("no warning for an exposed app: %q", warning)
 	}
-	if warning := change("site.update", settings("a.test", a, "PORT=1 sleep 1000")); !strings.Contains(warning, "non risponde ancora") {
+	if warning := change("site.update", settings("a.test", a, "PORT=1 sleep 1000")); !strings.Contains(warning, "si sta ancora preparando") {
 		t.Errorf("no warning for a silent app: %q", warning)
 	}
-	if warning := change("site.update", settings("a.test", a, "node missing.js")); !strings.Contains(warning, "si è fermata subito") ||
-		!strings.Contains(warning, "Cannot find module") {
+	if got := status(); got["restarting"] != true {
+		t.Errorf("unexpected status: %v", got)
+	}
+	// una correzione non aspetta la copia che non risponde
+	refused("site.update", settings("a.test", a, "node missing.js"), "Cannot find module")
+	// senza una copia accesa da difendere, quella rotta resta e viene riprovata
+	f.ok(t, "operator", "site.app.power", object{"domain": "a.test", "running": false})
+	if warning := change("site.app.power", object{"domain": "a.test", "running": true}); !strings.Contains(warning, "verrà riprovata") {
 		t.Errorf("no warning for a broken app: %q", warning)
 	}
 	if state := site("a.test")["appState"]; state != "failed" {
 		t.Errorf("unexpected state of a broken app: %v", state)
+	}
+	if got := status(); got["failure"] == nil {
+		t.Errorf("no reason for the failure: %v", got)
 	}
 	put("a.test", "missing.js", strings.ReplaceAll(server, "OTHER", "b.test"))
 	await("a.test", anything) // appena il file c'è, parte da sola
@@ -229,6 +359,14 @@ console.log("started with", process.argv.length, "arguments");`
 	// dipendenze installate da npm con l'utente del sito
 	put("b.test", "server.js", strings.ReplaceAll(server, "OTHER", "a.test"))
 	put("b.test", "package.json", `{"name":"b","private":true,"scripts":{"start":"node server.js $(semver 1.2.3)"},"dependencies":{"semver":"7.6.0"}}`)
+	if got := toJSON(f.ok(t, "viewer", "site.app.status", object{"domain": "b.test"}).(object)["project"]); !strings.Contains(got, `"start":"npm start"`) || !strings.Contains(got, `"installed":false`) {
+		t.Errorf("unexpected project: %s", got)
+	}
+	job := f.ok(t, "admin", "site.app.prepare", object{"domain": "b.test", "install": true, "build": true, "startCommand": "npm start"}).(object)
+	if done := f.waitJob(t, "site.job", job["jobId"]); done["state"] != "success" || !strings.Contains(toJSON(done), "l'app risponde") {
+		t.Errorf("unexpected job: %s", toJSON(done))
+	}
+	await("b.test", func(got object) bool { return got["npm"] == "start" })
 	t.Logf("npm: %q", change("site.update", settings("b.test", b, "npm install && npm start")))
 	got = await("b.test", func(got object) bool { return got["npm"] == "start" })
 	if got["v"] != "v"+second || toJSON(got["args"]) != `["1.2.3"]` || got["other"] != false {
@@ -249,7 +387,7 @@ console.log("started with", process.argv.length, "arguments");`
 	}
 
 	// disabilitare ferma l'app, abilitare la riaccende
-	service := "nyra-" + user + ".service"
+	service := shell("cd /etc/systemd/system; for i in $(seq 60); do [ $(ls | grep -c " + user + ") = 1 ] && break; sleep 0.5; done; ls | grep " + user) // la copia vecchia si spegne poco dopo
 	if got := shell("systemctl is-enabled " + service); got != "enabled" {
 		t.Errorf("the app would not start at boot: %s", got)
 	}

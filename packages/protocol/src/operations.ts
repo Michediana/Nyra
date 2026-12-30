@@ -9,7 +9,9 @@ import {
   MAX_COMPOSE_FILE_BYTES,
 } from "./docker.js";
 import {
+  SiteAppSettings,
   SiteDatabase,
+  SiteStartCommand,
   SiteConfigName,
   SiteCacheRules,
   SitePhpSettings,
@@ -46,7 +48,7 @@ import {
   FirewallSource,
   PanelPorts,
 } from "./firewall.js";
-import { ConfigContent, PhpExtensionName, StackAppId, StackLogSource, StackSeries, StackServiceAction, StackVersionId } from "./stack.js";
+import { ConfigContent, PhpExtensionName, StackAppId, StackLogSource, StackSeries, StackServiceAction, StackSettingValues, StackVersionId } from "./stack.js";
 
 /** Byte (decodificati) che entrano in un singolo frame: il framing ha un massimo
  * di 8 MiB e base64 gonfia di 4/3. È il limite di fs.write, usata dall'editor;
@@ -562,6 +564,34 @@ const StackConfigWriteOperation = z.object({
   }),
 });
 
+/** Le impostazioni più usate di un'app, lette dal suo file di configurazione. */
+const StackSettingsOperation = z.object({
+  type: z.literal("stack.settings"),
+  payload: z.object({ app: StackAppId, series: StackSeries }),
+});
+
+/** Cambia solo quelle indicate, poi fa come stack.config.write. Job (stack.job). */
+const StackSettingsWriteOperation = z.object({
+  type: z.literal("stack.settings.write"),
+  payload: z.object({
+    app: StackAppId,
+    series: StackSeries,
+    values: StackSettingValues,
+    version: z.string().max(128),
+  }),
+});
+
+/** Stima della RAM di tutti i servizi. Con app, series e values risponde come se
+ * quelle impostazioni fossero già cambiate. */
+const StackMemoryOperation = z.object({
+  type: z.literal("stack.memory"),
+  payload: z.object({
+    app: StackAppId.optional(),
+    series: StackSeries.optional(),
+    values: StackSettingValues.optional(),
+  }),
+});
+
 /** Le estensioni di una versione di PHP. */
 const StackExtensionsOperation = z.object({
   type: z.literal("stack.extensions"),
@@ -896,11 +926,46 @@ const SiteDatabaseUnlinkOperation = z.object({
   payload: SiteDatabase.extend({ domain: SiteDomain }),
 });
 
-/** Riavvia l'app di un sito Node.js o il FrankenPHP di un sito PHP, ad esempio dopo averne cambiato i file. */
+/** Riavvia l'app di un sito Node.js o il FrankenPHP di un sito PHP, ad esempio dopo averne cambiato i file.
+ * Un'app Node.js non si interrompe: riceve i visitatori la copia nuova, quando risponde. */
 const SiteAppRestartOperation = z.object({
   type: z.literal("site.app.restart"),
   payload: z.object({
     domain: SiteDomain,
+  }),
+});
+
+const SiteAppStatusOperation = z.object({
+  type: z.literal("site.app.status"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+/** Accende o ferma l'app; il sito resta attivo e intanto risponde un errore. */
+const SiteAppPowerOperation = z.object({
+  type: z.literal("site.app.power"),
+  payload: z.object({ domain: SiteDomain, running: z.boolean() }),
+});
+
+/** Impostazioni e variabili d'ambiente: possono contenere password. */
+const SiteAppReadOperation = z.object({
+  type: z.literal("site.app.read"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SiteAppWriteOperation = z.object({
+  type: z.literal("site.app.write"),
+  payload: SiteAppSettings.extend({ domain: SiteDomain }),
+});
+
+/** Installa le dipendenze, compila e riavvia l'app. Job (site.job). */
+const SiteAppPrepareOperation = z.object({
+  type: z.literal("site.app.prepare"),
+  payload: z.object({
+    domain: SiteDomain,
+    install: z.boolean(),
+    build: z.boolean(),
+    /** Nuovo comando di avvio; null per tenere quello che c'è. */
+    startCommand: SiteStartCommand.nullable().default(null),
   }),
 });
 
@@ -1169,6 +1234,9 @@ export const Operation = z.discriminatedUnion("type", [
   StackLogsOperation,
   StackConfigReadOperation,
   StackConfigWriteOperation,
+  StackSettingsOperation,
+  StackSettingsWriteOperation,
+  StackMemoryOperation,
   StackExtensionsOperation,
   StackExtensionsWriteOperation,
   StackCheckOperation,
@@ -1219,6 +1287,11 @@ export const Operation = z.discriminatedUnion("type", [
   SiteDatabaseUnlinkOperation,
   SiteAppRestartOperation,
   SiteAppLogsOperation,
+  SiteAppStatusOperation,
+  SiteAppPowerOperation,
+  SiteAppReadOperation,
+  SiteAppWriteOperation,
+  SiteAppPrepareOperation,
   SiteLogsOperation,
   SiteConfigReadOperation,
   SiteConfigWriteOperation,
@@ -1329,6 +1402,11 @@ export type SiteDatabaseLinkOperation = z.infer<typeof SiteDatabaseLinkOperation
 export type SiteDatabaseUnlinkOperation = z.infer<typeof SiteDatabaseUnlinkOperation>;
 export type SiteAppRestartOperation = z.infer<typeof SiteAppRestartOperation>;
 export type SiteAppLogsOperation = z.infer<typeof SiteAppLogsOperation>;
+export type SiteAppStatusOperation = z.infer<typeof SiteAppStatusOperation>;
+export type SiteAppPowerOperation = z.infer<typeof SiteAppPowerOperation>;
+export type SiteAppReadOperation = z.infer<typeof SiteAppReadOperation>;
+export type SiteAppWriteOperation = z.infer<typeof SiteAppWriteOperation>;
+export type SiteAppPrepareOperation = z.infer<typeof SiteAppPrepareOperation>;
 export type SiteLogsOperation = z.infer<typeof SiteLogsOperation>;
 export type SiteSshGetOperation = z.infer<typeof SiteSshGetOperation>;
 export type SiteSshKeyAddOperation = z.infer<typeof SiteSshKeyAddOperation>;

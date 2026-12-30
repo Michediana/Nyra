@@ -60,6 +60,7 @@ const navMain = [
     icon: <GlobeIcon />,
     items: [
       { title: "Siti web", url: "/webserver" },
+      { title: "Memoria", url: "/memory" },
       { title: "Cron", url: "#" },
     ],
   },

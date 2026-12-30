@@ -244,10 +244,10 @@ func TestConfigReal(t *testing.T) {
 	expect("a.test/", 200, "300M 128M")
 
 	// l'app riparte sulla cartella nuova
-	pid := shell("systemctl show -p MainPID --value nyra-app-b.test 2>/dev/null; pgrep -f 'node server.js' | head -1")
+	pid := shell("pgrep -nf '[n]ode server.js'")
 	f.succeed(t, "db.backup.restore", object{"id": backupOf("b.test"), "instanceId": "files@b.test"})
 	expect("b.test/", 200, "")
-	if now := shell("systemctl show -p MainPID --value nyra-app-b.test 2>/dev/null; pgrep -f 'node server.js' | head -1"); now == pid {
+	if now := shell("pgrep -nf '[n]ode server.js'"); now == pid {
 		t.Errorf("the app should have been restarted: %s", now)
 	}
 	// da un sito PHP a uno Node: i file diventano di chi li riceve

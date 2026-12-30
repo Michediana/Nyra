@@ -138,10 +138,12 @@ func WriteConfig(request *protocol.Request) (any, error) {
 	if includesSites(p, string(old)) && !includesSites(p, content) {
 		return nil, fmt.Errorf("manca la riga che include %s…: senza, tutti i siti smetterebbero di funzionare", p.config("sites"))
 	}
-	apply := func(logLine func(string)) error {
-		return applyConfig(app, *instance, name, string(old), content, logLine)
-	}
-	return StartJob(*instance, "config", []jobs.Step{step("applico "+name+" di "+instance.Name, func(logLine func(string)) error {
+	return startConfig(app, *instance, name, string(old), content)
+}
+
+func startConfig(app *recipe, i Instance, name, old, content string) (any, error) {
+	apply := func(logLine func(string)) error { return applyConfig(app, i, name, old, content, logLine) }
+	return StartJob(i, "config", []jobs.Step{step("applico "+name+" di "+i.Name, func(logLine func(string)) error {
 		if app.Category == "database" {
 			return apply(logLine)
 		}

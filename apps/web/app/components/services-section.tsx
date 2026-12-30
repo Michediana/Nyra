@@ -91,6 +91,11 @@ export function ServicesSection() {
       <div className="flex items-baseline gap-2">
         <h2 className="font-heading text-sm font-medium">Servizi</h2>
         <span className="text-xs text-muted-foreground">{summary.join(" · ")}</span>
+        {services.length > 0 ? (
+          <Link to="/memory" className="ml-auto text-xs text-primary underline-offset-4 hover:underline">
+            La RAM basta?
+          </Link>
+        ) : null}
       </div>
       {stackError ? (
         <p role="alert" className="flex items-center gap-2 text-sm text-destructive">

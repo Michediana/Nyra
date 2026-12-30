@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CodeEditor } from "~/components/code-editor";
+import { StackSettingsForm } from "~/components/stack-settings";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -9,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { apiFetch } from "~/lib/api";
 import { waitJob } from "~/lib/databases";
 import { post } from "~/lib/sites";
@@ -27,7 +28,7 @@ type ConfigFile = {
 type Outcome = { ok: boolean; text: string };
 
 /** Il motivo per cui un'app non parte è nel log, non nell'errore. */
-async function jobLog(jobId: string): Promise<string> {
+export async function jobLog(jobId: string): Promise<string> {
   try {
     const response = await apiFetch(`/api/stack/job/${encodeURIComponent(jobId)}`);
     const body = (await response.json()) as { log?: string };
@@ -43,6 +44,33 @@ export const configDescription = (app: StackApp, instance: StackInstance) =>
   app.category === "database"
     ? `Salvando, ${instance.name} viene riavviato: per qualche secondo i siti non lo raggiungono. Se non riparte torna la configurazione di prima.`
     : "La modifica viene verificata prima di attivarla, senza interrompere i siti: se non è valida torna la configurazione di prima.";
+
+const CLEAN: ConfigEditorState = { dirty: false, busy: false };
+
+/** Modulo ed editor scrivono lo stesso file: dopo che uno ha salvato, l'altro lo
+ * rilegge, a meno che contenga modifiche ancora da salvare. */
+export function useConfigEditors() {
+  const [settings, setSettings] = useState(CLEAN);
+  const [files, setFiles] = useState(CLEAN);
+  const [revisions, setRevisions] = useState({ settings: 0, files: 0 });
+  const refresh = (editor: "settings" | "files") =>
+    setRevisions((current) => ({ ...current, [editor]: current[editor] + 1 }));
+  return {
+    settings,
+    setSettings,
+    files,
+    setFiles,
+    revisions,
+    dirty: settings.dirty || files.dirty,
+    busy: settings.busy || files.busy,
+    settingsSaved: () => {
+      if (!files.dirty) refresh("files");
+    },
+    filesSaved: () => {
+      if (!settings.dirty) refresh("settings");
+    },
+  };
+}
 
 /** L'editor dei file di un'app: riempie una colonna flex di altezza definita. */
 export function StackConfigEditor({
@@ -204,39 +232,74 @@ export function StackConfigEditor({
 export function StackConfigDialog({
   app,
   instance,
+  initialSettings,
   onClose,
 }: {
   app: StackApp;
   instance: StackInstance;
+  initialSettings?: Record<string, string>;
   onClose: () => void;
 }) {
-  const [state, setState] = useState<ConfigEditorState>({ dirty: false, busy: false });
+  const [tab, setTab] = useState("settings");
+  const editors = useConfigEditors();
   const close = () => {
-    if (state.busy) return;
-    if (state.dirty && !window.confirm("Chiudere senza salvare le modifiche?")) return;
+    if (editors.busy) return;
+    if (editors.dirty && !window.confirm("Chiudere senza salvare le modifiche?")) return;
     onClose();
   };
+  const actions = (
+    <Button variant="outline" disabled={editors.busy} onClick={close}>
+      Chiudi
+    </Button>
+  );
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         className="flex h-[90vh] flex-col sm:max-w-5xl"
         // Esc chiude prima i pannelli dell'editor, come la ricerca
-        onEscapeKeyDown={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => tab === "files" && event.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle>Configurazione di {instance.name}</DialogTitle>
           <DialogDescription>{configDescription(app, instance)}</DialogDescription>
         </DialogHeader>
-        <StackConfigEditor
-          instance={instance}
-          onStateChange={setState}
-          actions={
-            <Button variant="outline" disabled={state.busy} onClick={close}>
-              Chiudi
-            </Button>
-          }
-        />
+        <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-4">
+          <TabsList>
+            <TabsTrigger value="settings">Impostazioni{editors.settings.dirty ? " •" : ""}</TabsTrigger>
+            <TabsTrigger value="files">File{editors.files.dirty ? " •" : ""}</TabsTrigger>
+          </TabsList>
+          {/* restano montati, per non perdere le modifiche cambiando scheda */}
+          <TabsContent
+            value="settings"
+            forceMount
+            className="flex min-h-0 flex-col gap-4 data-[state=inactive]:hidden"
+          >
+            <StackSettingsForm
+              key={editors.revisions.settings}
+              app={app}
+              instance={instance}
+              isAdmin
+              initial={editors.revisions.settings === 0 ? initialSettings : undefined}
+              onStateChange={editors.setSettings}
+              onSaved={editors.settingsSaved}
+              actions={actions}
+            />
+          </TabsContent>
+          <TabsContent
+            value="files"
+            forceMount
+            className="flex min-h-0 flex-col gap-4 data-[state=inactive]:hidden"
+          >
+            <StackConfigEditor
+              key={editors.revisions.files}
+              instance={instance}
+              onStateChange={editors.setFiles}
+              onSaved={editors.filesSaved}
+              actions={actions}
+            />
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );
