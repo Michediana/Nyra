@@ -76,6 +76,18 @@ func (r *Runner[M]) Get(id string) (Status, M, error) {
 	return status, j.meta, nil
 }
 
+// Running restituisce il job in corso, se c'è.
+func (r *Runner[M]) Running() (id string, meta M, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, j := range r.jobs {
+		if j.State == "running" {
+			return j.ID, j.meta, true
+		}
+	}
+	return "", meta, false
+}
+
 // Start avvia un job; finally viene chiamata alla fine, comunque vada, con
 // l'eventuale errore. Se Start
 // restituisce un errore il job non è partito e finally non viene chiamata.

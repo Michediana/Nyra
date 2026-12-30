@@ -24,7 +24,7 @@ import {
 import { apiFetch } from "~/lib/api";
 import { formatBytes, formatPercent, formatUptime } from "~/lib/format";
 import { CARD_BUTTON, CLICKABLE_CARD } from "~/lib/clickable-card";
-import { stackNotices, supportNotice, useDashboardContext } from "~/lib/stack";
+import { stackNotices, useDashboardContext } from "~/lib/stack";
 import { cn } from "~/lib/utils";
 import type { Route } from "./+types/home";
 
@@ -97,15 +97,13 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </CardHeader>
           <CardContent>
             <ul className="flex flex-col gap-1 text-sm">
-              {notices.map((instance) => (
-                <li key={instance.id}>
-                  <span className="font-medium">{instance.name}</span>{" "}
+              {notices.map((notice) => (
+                <li key={notice.id}>
+                  <span className="font-medium">{notice.name}</span>{" "}
                   <span className="text-muted-foreground">
                     {[
-                      instance.update
-                        ? `${instance.version} → ${instance.update}`
-                        : instance.version,
-                      supportNotice(instance),
+                      notice.update ? `${notice.version} → ${notice.update}` : notice.version,
+                      notice.support,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

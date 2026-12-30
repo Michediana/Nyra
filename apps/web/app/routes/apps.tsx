@@ -9,6 +9,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { AppIcon } from "~/components/app-icon";
+import { ComposerCard } from "~/components/composer-card";
 import { StackAppCard } from "~/components/stack-app-card";
 import {
   AlertDialog,
@@ -145,6 +146,7 @@ async function loadStack(): Promise<{ stack: Stack; stackError: string | null }>
       checkedAt: null,
       checking: false,
       checkFailed: [],
+      composer: [],
     },
     stackError: body?.error ?? `impossibile leggere le app di Nyra (HTTP ${response.status})`,
   };
@@ -235,7 +237,7 @@ function InstalledBadges({ entry, status }: { entry: CatalogEntry; status: AppSt
 function UpdateCheck({ stack, canCheck }: { stack: Stack; canCheck: boolean }) {
   const revalidator = useRevalidator();
   const [error, setError] = useState<string | null>(null);
-  const updates = stack.instances.filter((instance) => instance.update !== null).length;
+  const updates = [...stack.instances, ...stack.composer].filter((item) => item.update !== null).length;
 
   // il controllo continua sul server: si rilegge finché non è finito
   useEffect(() => {
@@ -458,6 +460,9 @@ export default function Apps({ loaderData }: Route.ComponentProps) {
                     canOperate={canRestart}
                   />
                 ))}
+                {category === "php" && stack.composer.length > 0 ? (
+                  <ComposerCard versions={stack.composer} isAdmin={isAdmin} />
+                ) : null}
                 {groupByFamily(entries).map((family) => {
                   const external = isStackFamily(family.id);
                   const installedEntries = family.entries.filter(

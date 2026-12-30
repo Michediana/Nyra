@@ -1038,6 +1038,23 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "stack.composer.upgrade"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "db.instances"
             },
             "payload": {
@@ -3075,6 +3092,104 @@
               },
               "required": [
                 "domain"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.composer.get"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                }
+              },
+              "required": [
+                "domain"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.composer.run"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                },
+                "path": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 255,
+                  "pattern": "^([A-Za-z0-9_-][A-Za-z0-9_.-]*(\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)?$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "install",
+                    "update"
+                  ]
+                },
+                "dev": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "domain",
+                "action"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.composer.job"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "jobId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "jobId"
               ]
             }
           },

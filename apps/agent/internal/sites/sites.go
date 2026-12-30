@@ -333,6 +333,7 @@ func Delete(request *protocol.Request) (any, error) {
 	if err := deploys.drop(domain, ""); err != nil {
 		return nil, err
 	}
+	stopComposer(domain)
 	defer refreshPushes()
 	mu.Lock()
 	defer mu.Unlock()

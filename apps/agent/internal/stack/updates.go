@@ -46,7 +46,10 @@ func WatchUpdates() {
 			}
 			checking.Store(false)
 		}
-		time.Sleep(delay)
+		select {
+		case <-time.After(delay):
+		case <-recheck:
+		}
 	}
 }
 
@@ -91,7 +94,11 @@ func check(b backend, maxAge time.Duration) error {
 		}()
 	}
 	pending.Wait()
-	return errors.Join(failures...)
+	composer := b.syncComposer(false, func(string) {})
+	if composer != nil {
+		composer = fmt.Errorf("composer: %w", composer)
+	}
+	return errors.Join(append(failures, composer)...)
 }
 
 func installedApps(instances []Instance) (out []*recipe) {

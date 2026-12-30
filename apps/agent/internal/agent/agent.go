@@ -118,6 +118,11 @@ var handlers = map[string]handler{
 	"site.git.webhook.reset": {"admin", sites.ResetGitWebhook},
 	"site.git.webhook":       {"viewer", sites.GitWebhook}, // la manda il server: conta il codice segreto
 
+	// esegue i comandi scritti nel composer.json: è come avere una shell
+	"site.composer.get": {"viewer", sites.ReadComposer},
+	"site.composer.run": {"admin", sites.RunComposer},
+	"site.composer.job": {"viewer", sites.ComposerJob},
+
 	"site.terminal": {"admin", sites.OpenTerminal},
 
 	"site.database.link":   {"admin", sites.LinkDatabase},
@@ -204,6 +209,7 @@ var handlers = map[string]handler{
 	"stack.memory":           {"viewer", memory.Estimate},
 	"stack.extensions":       {"viewer", stack.Extensions},
 	"stack.extensions.write": {"admin", stack.SetExtensions},
+	"stack.composer.upgrade": {"admin", stack.UpgradeComposer},
 	"stack.install":          {"admin", stack.Install},
 	"stack.upgrade":          {"admin", stack.Upgrade},
 	"stack.remove":           {"admin", stack.Remove},

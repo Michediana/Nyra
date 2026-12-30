@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -79,7 +80,7 @@ func (r *record) stopJail() error {
 	return errors.Join(systemctl("disable", "--now", r.jailService()), remove(r.jailUnit()), systemctl("daemon-reload"))
 }
 
-// syncCLI prepara i comandi php, node, mysql e psql per la riga di comando, con le
+// syncCLI prepara i comandi php, composer, node, mysql e psql per la riga di comando, con le
 // versioni del sito o, se non ne usa, le più recenti: servono all'accesso SSH e
 // agli script di deploy. La cartella è montata
 // nella gabbia: le modifiche valgono subito, anche per le sessioni aperte.
@@ -139,6 +140,16 @@ func (r *record) writeCLI() error {
 			if err := add("php", link("php"+series)); err != nil {
 				return err
 			}
+			// un collegamento al file e non uno script: così vale anche "php8.3 $(command -v composer)"
+			composer, _, err := instance.ComposerFor()
+			if err != nil {
+				return err
+			}
+			if composer != "" {
+				if err := add("composer", link(composer)); err != nil {
+					return err
+				}
+			}
 			// se lo trova, "octane:install" non ne scarica una copia nel sito
 			if r.usesFrankenPHP() {
 				if err := add("frankenphp", link(instance.FrankenPHPServer())); err != nil {
@@ -186,13 +197,35 @@ func phpCLI(instance *stack.Instance, series string) (script, ini []byte, err er
 	if ini, err = os.ReadFile(instance.Config("php.ini")); err != nil {
 		return nil, nil, err
 	}
-	// come nei pacchetti di Debian: il limite serve alle pagine, non ai comandi
-	ini = append(ini, "\n; --- Aggiunto da Nyra per la riga di comando\nmemory_limit = -1\n"...)
+	ini = phpCLISettings(ini)
 	script = fmt.Appendf(nil, `#!/bin/sh
 export PHPRC=%s PHP_INI_SCAN_DIR=%s
 exec %s "$@"
 `, filepath.Join(system.Home(), "cli", "php", series), instance.PHPScanDir(), instance.PHPProgram())
 	return script, ini, nil
+}
+
+// Come nei pacchetti di Debian il limite di memoria serve alle pagine, non ai
+// comandi. Lo stesso vale per le funzioni disattivate: proteggono dal codice
+// raggiungibile dal web, mentre chi arriva qui ha già una shell, e Composer senza
+// proc_open non funziona.
+const phpCLIDefaults = `
+; --- Aggiunto da Nyra per la riga di comando
+memory_limit = -1
+disable_functions =
+`
+
+var phpConditional = regexp.MustCompile(`(?im)^[ \t]*\["?(?:PATH|HOST)[ \t]*=`)
+
+// phpCLISettings aggiunge i valori in fondo, perché vince l'ultimo, ma prima delle
+// sezioni [PATH=…] e [HOST=…]: ciò che le segue vale solo per quegli indirizzi, e
+// nemmeno un titolo come [PHP] le chiude.
+func phpCLISettings(ini []byte) []byte {
+	end := len(ini)
+	if at := phpConditional.FindIndex(ini); at != nil {
+		end = at[0]
+	}
+	return slices.Concat(ini[:end], []byte(phpCLIDefaults), ini[end:])
 }
 
 // addDatabaseClients: servono ad esempio a "wp db export".

@@ -85,6 +85,15 @@ export const StackListResult = z.object({
   checking: z.boolean(),
   /** Nomi delle app di cui l'ultima lettura delle versioni è fallita. */
   checkFailed: z.array(z.string()),
+  /** Le versioni di Composer installate: arrivano con PHP e valgono per tutti i
+   * siti. Due solo se c'è un PHP troppo vecchio per l'ultima. */
+  composer: z.array(
+    z.object({
+      version: z.string(),
+      update: z.string().nullable(),
+      supportEndsAt: z.string().nullable(),
+    }),
+  ),
 });
 export type StackListResult = z.infer<typeof StackListResult>;
 
@@ -279,7 +288,7 @@ export type StackServiceAction = z.infer<typeof StackServiceAction>;
 export const StackJob = z.object({
   id: PkgJobId,
   /** "files" per i backup dei file di un sito: series è il dominio. */
-  app: z.enum([...StackAppId.options, "files"]),
+  app: z.enum([...StackAppId.options, "files", "composer"]),
   series: z.string(),
   action: StackAction,
   state: PkgJobState,

@@ -104,6 +104,13 @@ func (q *deployQueue) find(id string) *gitTask {
 	return nil
 }
 
+// busy: c'è un deploy del sito in coda o in corso.
+func (q *deployQueue) busy(domain string) bool {
+	q.Lock()
+	defer q.Unlock()
+	return slices.ContainsFunc(q.tasks, func(t *gitTask) bool { return t.domain == domain })
+}
+
 // merge unisce i deploy in corso allo storico, dal più recente.
 func (q *deployQueue) merge(repo *gitRepo) []gitDeployment {
 	q.Lock()

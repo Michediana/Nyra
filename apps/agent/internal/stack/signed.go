@@ -20,21 +20,9 @@ import (
 // repository apt e li verifica con le sole chiavi dell'app.
 func signedFiles(app *recipe, version string, from source, dir, debs string) jobs.Step {
 	return step("scarico e verifico i pacchetti ufficiali di "+app.Name+" "+version, func(logLine func(string)) error {
-		key, err := dearmor(from.key)
+		keyring, err := keyringOf(from.key, dir, logLine)
 		if err != nil {
 			return err
-		}
-		keyring := filepath.Join(dir, "key.gpg")
-		if err := os.WriteFile(keyring, key, 0o600); err != nil {
-			return err
-		}
-		if _, err := exec.LookPath("gpgv"); err != nil { // da Debian 13 apt ne fa a meno
-			if err := execute(logLine, "", "apt-get", "update"); err != nil {
-				logLine("aggiornamento degli elenchi non riuscito: proseguo con quelli presenti")
-			}
-			if err := aptInstall(logLine, "--no-upgrade", "gpgv"); err != nil {
-				return err
-			}
 		}
 		if from.sums != "" {
 			return archives(from, keyring, dir, debs, logLine)
@@ -61,6 +49,27 @@ func signedFiles(app *recipe, version string, from source, dir, debs string) job
 		}
 		return nil
 	})
+}
+
+// keyringOf scrive in dir la chiave per gpgv, che installa se manca.
+func keyringOf(armored []byte, dir string, logLine func(string)) (string, error) {
+	key, err := dearmor(armored)
+	if err != nil {
+		return "", err
+	}
+	keyring := filepath.Join(dir, "key.gpg")
+	if err := os.WriteFile(keyring, key, 0o600); err != nil {
+		return "", err
+	}
+	if _, err := exec.LookPath("gpgv"); err != nil { // da Debian 13 apt ne fa a meno
+		if err := execute(logLine, "", "apt-get", "update"); err != nil {
+			logLine("aggiornamento degli elenchi non riuscito: proseguo con quelli presenti")
+		}
+		if err := aptInstall(logLine, "--no-upgrade", "gpgv"); err != nil {
+			return "", err
+		}
+	}
+	return keyring, nil
 }
 
 func badSignature(name string, err error) error {

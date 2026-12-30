@@ -167,6 +167,15 @@ Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, PostgreSQL
 - `stack.logs` legge il log degli errori di un'app o il journal del suo servizio. Serve il ruolo operator, perché quelli dei database possono contenere pezzi di query.
 - Una nuova app è una `recipe` in più, da aggiungere anche a `StackAppId`.
 
+### Composer
+
+- Una sola copia per tutti i siti, in `/nyra/server/composer/latest/composer.phar` (`internal/stack/composer.go`). Arriva con il primo PHP, o al primo controllo degli aggiornamenti se PHP c'era già; tolto l'ultimo PHP sparisce al controllo successivo. Se il download non riesce, PHP si installa lo stesso e si riprova.
+- Viene da getcomposer.org e la firma la verifica `gpgv` con la chiave inclusa nell'agent. La firma non copre il numero di versione, che quindi si confronta con quello scritto nel file.
+- Un PHP troppo vecchio per l'ultima versione usa la LTS, in una cartella accanto. Quale serve lo dice getcomposer.org, non il codice.
+- Si aggiorna solo dal pannello (`stack.composer.upgrade`, admin). `composer self-update` non funziona, perché i siti non possono scrivere lì; un `~/bin/composer` del sito ha la precedenza.
+- La scheda Composer di un sito (`site.composer.*`, `internal/sites/composer.go`) lancia `install` o `update` con l'utente del sito e le protezioni degli script di deploy, uno alla volta. È solo per gli admin, come il terminale: un `composer.json` può contenere comandi qualsiasi.
+- Il test vero è `TestComposerReal`, con `NYRA_TEST_COMPOSER=8.5`.
+
 ### Impostazioni con il modulo
 
 - `stack.sessions` dice dove una versione di PHP (FPM, LSPHP o FrankenPHP) tiene le sessioni dei suoi siti e `stack.sessions.write` (solo admin) lo cambia (`internal/sites/sessions.go`). La scelta è in `sessions.json`, accanto al `php.ini`; una direttiva `session.save_handler` o `session.save_path` scritta nella configurazione di un sito vince
@@ -194,7 +203,7 @@ Ogni sito può avere il suo accesso SSH, SFTP e rsync, chiuso nella sua cartella
 - È attivo quando c'è almeno una chiave. Le password non valgono mai. Se la coppia la crea Nyra, la chiave privata si vede una volta sola e non viene conservata.
 - Usa il server SSH del sistema: nessun processo in più. In `/etc/ssh/sshd_config.d/nyra-sites.conf` c'è un blocco che vale solo per il gruppo `nyra-ssh`. Prima di ricaricarlo si controlla che la configurazione sia valida e che per root non cambi niente, altrimenti si torna indietro. Tolta l'ultima chiave il file sparisce.
 - sshd chiude l'utente in `/nyra/jail/<utente>`, montata in memoria dal servizio `nyra-jail-<utente>`, che la rifà a ogni avvio. Dentro ci sono `/usr` e `/nyra/server` in sola lettura, la cartella del sito e la sua home (`/nyra/data/sites/<utente>`). Non ci sono gli altri siti, `/etc` e `/run` del server, `sudo` funzionante o (da Linux 5.8) i processi altrui.
-- `php`, `node` e `npm` sono nella versione del sito, o nella più recente se il sito non li usa; `php8.4` e simili ci sono sempre. `mysql` e `mysqldump` sono quelli di MariaDB o MySQL; `psql`, `pg_dump` e `pg_restore` quelli della serie più recente di PostgreSQL. PHP da riga di comando non ha limite di memoria.
+- `php`, `node` e `npm` sono nella versione del sito, o nella più recente se il sito non li usa; `php8.4` e simili ci sono sempre. `mysql` e `mysqldump` sono quelli di MariaDB o MySQL; `psql`, `pg_dump` e `pg_restore` quelli della serie più recente di PostgreSQL. `composer` usa il PHP del sito. PHP da riga di comando legge lo stesso `php.ini` del web, ma senza limite di memoria e senza funzioni disattivate (`disable_functions`): quelle proteggono dal codice raggiungibile dal web, mentre chi è qui ha già una shell.
 - Non si possono inoltrare porte né aprire tunnel. La rete invece è quella del server: da dentro si raggiungono i servizi su `127.0.0.1`, come può già fare il codice del sito, e i database chiedono comunque la password.
 - Non c'è un limite di CPU, memoria o disco per sessione.
 - Togliere una chiave chiude tutte le sessioni del sito. PHP e l'app Node.js, che girano con lo stesso utente fuori dalla gabbia, restano accesi.
@@ -204,7 +213,7 @@ Ogni sito può avere il suo accesso SSH, SFTP e rsync, chiuso nella sua cartella
 
 La scheda Terminale di un sito (`site.terminal`, solo admin) apre una shell nella sua cartella (`internal/sites/terminal.go`). Richiede Linux e l'nginx di Nyra; non serve l'accesso SSH.
 
-- Gira con l'utente del sito in un servizio systemd temporaneo, con le stesse protezioni degli script di deploy: scrive solo nella cartella del sito e nella sua home. Ha gli stessi comandi `php`, `node` e `mysql` dell'accesso SSH.
+- Gira con l'utente del sito in un servizio systemd temporaneo, con le stesse protezioni degli script di deploy: scrive solo nella cartella del sito e nella sua home. Ha gli stessi comandi `php`, `composer`, `node` e `mysql` dell'accesso SSH.
 - Chiudendo la pagina si chiude tutto ciò che la shell ha avviato. Cambiando scheda resta aperta.
 - Dopo la risposta la connessione con l'agent è dedicata alla shell: in ingresso frame JSON (`input`, `resize`), in uscita byte senza frame.
 
@@ -250,7 +259,7 @@ Ogni sito può pubblicare i file da una o più repository, una per cartella (`in
 - La repository può stare su un servizio come GitHub (pubblica, con token o con deploy key) o su questo server: in quel caso si aggiorna con `git push`, attraverso l'accesso SSH del sito.
 - A ogni push il deploy è automatico, solo scaricato o ignorato (`mode`). L'avviso arriva dal webhook, `POST /api/git/webhook/<codice>`, che capisce GitHub, GitLab, Bitbucket, Gitea e Azure DevOps. Va bene anche `curl -X POST`: senza un ramo si controlla comunque se c'è qualcosa di nuovo. Conta solo il codice nell'indirizzo; la firma di GitHub non viene verificata.
 - Git e gli script girano in un servizio systemd temporaneo, con l'utente del sito: possono scrivere solo nel sito e nella sua home, e alla fine non resta acceso niente. Uno script si ferma al primo errore, o dopo 30 minuti.
-- Gli script trovano `php`, `node`, `npm` e `mysql` nelle versioni del sito, `~/bin`, e le variabili `NYRA_DOMAIN`, `NYRA_BRANCH`, `NYRA_COMMIT`, `NYRA_PREVIOUS_COMMIT` e `NYRA_TRIGGER`. `CI` è `true`. Non trovano le credenziali della repository.
+- Gli script trovano `php`, `composer`, `node`, `npm` e `mysql` nelle versioni del sito, `~/bin`, e le variabili `NYRA_DOMAIN`, `NYRA_BRANCH`, `NYRA_COMMIT`, `NYRA_PREVIOUS_COMMIT` e `NYRA_TRIGGER`. `CI` è `true`. Non trovano le credenziali della repository.
 - Impostazioni, token e chiavi stanno in `git.json`, nella configurazione del sito, leggibile solo da root. Mentre git scarica stanno in una `/tmp` privata: il codice del sito, che ha lo stesso utente, in teoria potrebbe leggerli in quel momento. Usa deploy key in sola lettura.
 - La copia della repository è in `/nyra/data/sites/<utente>/git/<id>.git`, fuori dal sito, con gli ultimi 100 commit. Nel sito quindi non c'è `.git`.
 - Un deploy sostituisce i file della repository, anche se modificati a mano, e toglie quelli che non ci sono più. Quelli che git non conosce (`.env`, caricamenti, `vendor`) restano. Non è atomico: durante il deploy il sito può servire file vecchi e nuovi insieme.

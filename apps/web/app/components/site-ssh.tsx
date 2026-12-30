@@ -339,9 +339,9 @@ export function SiteSsh({ site, isAdmin }: { site: Site; isAdmin: boolean }) {
             <p className="text-xs text-muted-foreground">
               Dopo -i va il percorso della tua chiave privata. Se il pannello è dietro un proxy, come
               Cloudflare, al posto di {window.location.hostname} usa l&apos;IP del server. Si parte
-              dalla cartella del sito e ci sono php, node, npm e mysql, se installati
-              dall&apos;App Store; i programmi che metti in ~/bin, come Composer o WP-CLI, si usano
-              col loro nome.
+              dalla cartella del sito e ci sono php, composer, node, npm e mysql, se installati
+              dall&apos;App Store; i programmi che metti in ~/bin, come WP-CLI, si usano col loro
+              nome.
             </p>
           </>
         ) : null}

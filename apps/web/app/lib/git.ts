@@ -242,24 +242,12 @@ export const SCRIPT_EXAMPLES: Partial<Record<SiteKind, Array<{ label: string; sc
   php: [
     {
       label: "Composer",
-      script: `# Scarica Composer la prima volta
-command -v composer >/dev/null || {
-  mkdir -p ~/bin
-  curl -fsSL https://getcomposer.org/download/latest-stable/composer.phar -o ~/bin/composer
-  chmod +x ~/bin/composer
-}
-composer install --no-dev --optimize-autoloader --no-interaction
+      script: `composer install --no-dev --optimize-autoloader --no-interaction
 `,
     },
     {
       label: "Laravel",
-      script: `# Scarica Composer la prima volta
-command -v composer >/dev/null || {
-  mkdir -p ~/bin
-  curl -fsSL https://getcomposer.org/download/latest-stable/composer.phar -o ~/bin/composer
-  chmod +x ~/bin/composer
-}
-composer install --no-dev --optimize-autoloader --no-interaction
+      script: `composer install --no-dev --optimize-autoloader --no-interaction
 php artisan migrate --force
 php artisan optimize
 # npm ci && npm run build

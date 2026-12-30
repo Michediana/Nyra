@@ -186,6 +186,9 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 		}))
 	}
 	steps = append(steps, step("registro l'installazione", func(func(string)) error { return save(p, version.Version, extensions) }))
+	if app.Category == "php" {
+		steps = append(steps, composerStep(l))
+	}
 	return plan{steps, clean, func(err error) {
 		clean()
 		if err == nil || !started {

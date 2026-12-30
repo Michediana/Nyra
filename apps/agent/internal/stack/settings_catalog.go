@@ -99,7 +99,7 @@ var phpSettings = []setting{
 	{Key: "disabled", Group: securityGroup, Label: "Funzioni disattivate", Kind: "functions",
 		perSite: true, siteHint: "Separate da virgole. Si aggiungono a quelle disattivate per tutti i siti. Valgono sul web, non per i comandi lanciati dal terminale.",
 		Directive: "disable_functions", Default: "",
-		Hint: "Separate da virgole. Vale anche per i comandi PHP lanciati dal terminale: senza proc_open, per esempio, Composer non funziona."},
+		Hint: "Separate da virgole. Valgono sul web, non per i comandi lanciati dal terminale o dai deploy: Composer funziona anche senza proc_open."},
 	{Key: "urlOpen", Group: securityGroup, Label: "Aprire indirizzi come file", Kind: "switch", words: [2]string{"On", "Off"},
 		perSite: true, Directive: "allow_url_fopen", Default: "on", Hint: "Alcuni plugin ne hanno bisogno per scaricare aggiornamenti. cURL funziona comunque."},
 	{Key: "uploads", Group: securityGroup, Label: "Caricamento di file", Kind: "switch", words: [2]string{"On", "Off"},

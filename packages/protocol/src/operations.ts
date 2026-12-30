@@ -17,6 +17,7 @@ import {
   SitePhpSettings,
   SiteDomain,
   SiteLetsencryptEmail,
+  SiteComposerAction,
   SiteLogSource,
   SiteSettings,
   SitePublicDir,
@@ -490,6 +491,12 @@ const StackListOperation = z.object({
 /** Avvia subito la ricerca di aggiornamenti: l'esito arriva da stack.list. */
 const StackCheckOperation = z.object({
   type: z.literal("stack.check"),
+  payload: z.object({}),
+});
+
+/** Porta Composer all'ultima versione, per tutti i siti. */
+const StackComposerUpgradeOperation = z.object({
+  type: z.literal("stack.composer.upgrade"),
   payload: z.object({}),
 });
 
@@ -1014,6 +1021,29 @@ const SiteTerminalOperation = z.object({
   payload: z.object({ domain: SiteDomain }),
 });
 
+/** I progetti Composer di un sito PHP. */
+const SiteComposerGetOperation = z.object({
+  type: z.literal("site.composer.get"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SiteComposerRunOperation = z.object({
+  type: z.literal("site.composer.run"),
+  payload: z.object({
+    domain: SiteDomain,
+    /** Cartella del composer.json, vuota per quella del sito. */
+    path: SitePublicDir.default(""),
+    action: SiteComposerAction,
+    /** Installa anche i pacchetti di sviluppo. */
+    dev: z.boolean().default(false),
+  }),
+});
+
+const SiteComposerJobOperation = z.object({
+  type: z.literal("site.composer.job"),
+  payload: z.object({ jobId: PkgJobId }),
+});
+
 /** Le direttive aggiunte a mano e la configurazione che Nyra genera. */
 const SiteConfigReadOperation = z.object({
   type: z.literal("site.config.read"),
@@ -1276,6 +1306,7 @@ export const Operation = z.discriminatedUnion("type", [
   StackSessionsOperation,
   StackSessionsWriteOperation,
   StackCheckOperation,
+  StackComposerUpgradeOperation,
   DbInstancesOperation,
   DbDatabaseCreateOperation,
   DbDatabaseDeleteOperation,
@@ -1330,6 +1361,9 @@ export const Operation = z.discriminatedUnion("type", [
   SiteAppPrepareOperation,
   SiteLogsOperation,
   SiteTerminalOperation,
+  SiteComposerGetOperation,
+  SiteComposerRunOperation,
+  SiteComposerJobOperation,
   SiteConfigReadOperation,
   SiteConfigWriteOperation,
   SitePhpReadOperation,

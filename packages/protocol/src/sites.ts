@@ -520,3 +520,43 @@ export const SiteConfigResult = z.object({
   generated: z.string(),
 });
 export type SiteConfigResult = z.infer<typeof SiteConfigResult>;
+
+export const SiteComposerAction = z.enum(["install", "update"]);
+export type SiteComposerAction = z.infer<typeof SiteComposerAction>;
+
+export const SiteComposerResult = z.object({
+  /** Perché il sito non può usare Composer, null se può. */
+  problem: z.string().nullable(),
+  phpVersion: z.string().nullable(),
+  /** Null finché Nyra non l'ha scaricato: lo fa al primo uso. */
+  version: z.string().nullable(),
+  projects: z.array(
+    z.object({
+      /** Vuoto per la cartella del sito. */
+      path: z.string(),
+      name: z.string(),
+      /** Versione di PHP richiesta, come sta scritta ("^8.2"); vuota se manca. */
+      php: z.string(),
+      lock: z.boolean(),
+      vendor: z.boolean(),
+      /** Dipendenze dirette, senza quelle di sviluppo. */
+      packages: z.number().int(),
+    }),
+  ),
+  /** Lavoro in corso su questo sito. */
+  jobId: PkgJobId.nullable(),
+});
+export type SiteComposerResult = z.infer<typeof SiteComposerResult>;
+
+export const SiteComposerJob = z.object({
+  id: PkgJobId,
+  domain: z.string(),
+  path: z.string(),
+  action: SiteComposerAction,
+  state: PkgJobState,
+  log: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type SiteComposerJob = z.infer<typeof SiteComposerJob>;

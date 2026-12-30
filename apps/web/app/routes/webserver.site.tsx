@@ -20,6 +20,7 @@ import {
   GlobeIcon,
   HexagonIcon,
   LockIcon,
+  PackageIcon,
   RotateCwIcon,
   ScrollTextIcon,
   SettingsIcon,
@@ -42,6 +43,7 @@ import { SiteApp } from "~/components/site-app";
 import { SiteBackups } from "~/components/site-backups";
 import { SiteCaGuide } from "~/components/site-ca-guide";
 import { SiteCache } from "~/components/site-cache";
+import { SiteComposer } from "~/components/site-composer";
 import { SiteConfig } from "~/components/site-config";
 import { SiteDatabases } from "~/components/site-databases";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
@@ -492,7 +494,7 @@ function SitePage({
 
   // una shell può tutto sul sito: solo per gli admin, come il terminale del server
   const hasTerminal = isAdmin && site.kind !== "proxy";
-  const tabs = ["general", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
+  const tabs = ["general", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -607,6 +609,12 @@ function SitePage({
               PHP
             </TabsTrigger>
           ) : null}
+          {site.kind === "php" ? (
+            <TabsTrigger value="composer">
+              <PackageIcon />
+              Composer
+            </TabsTrigger>
+          ) : null}
           {site.kind === "php" && site.engine === "openlitespeed" ? (
             <TabsTrigger value="cache">
               <ZapIcon />
@@ -669,6 +677,11 @@ function SitePage({
         {site.kind === "php" ? (
           <TabsContent value="php" forceMount className="data-[state=inactive]:hidden">
             <SitePhp site={site} isAdmin={isAdmin} />
+          </TabsContent>
+        ) : null}
+        {site.kind === "php" ? (
+          <TabsContent value="composer">
+            <SiteComposer site={site} isAdmin={isAdmin} />
           </TabsContent>
         ) : null}
         {site.kind === "php" && site.engine === "openlitespeed" ? (

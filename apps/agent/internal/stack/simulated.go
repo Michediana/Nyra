@@ -12,6 +12,8 @@ import (
 type simulated struct {
 	mu   sync.Mutex
 	list []Instance
+	// composerUpgraded: si parte da una versione da aggiornare
+	composerUpgraded bool
 }
 
 func newSimulated() *simulated {
@@ -155,5 +157,25 @@ func (s *simulated) service(instance Instance, action string) error {
 			s.list[i].ServiceState = &state
 		}
 	}
+	return nil
+}
+
+func (s *simulated) composers() ([]Composer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.ContainsFunc(s.list, func(i Instance) bool { return i.Installed && recipeByID(i.App).Category == "php" }) {
+		return []Composer{}, nil
+	}
+	if s.composerUpgraded {
+		return []Composer{{Version: "2.11.4"}}, nil
+	}
+	update := "2.11.4"
+	return []Composer{{Version: "2.11.3", Update: &update}}, nil
+}
+
+func (s *simulated) syncComposer(upgrade bool, _ func(string)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.composerUpgraded = s.composerUpgraded || upgrade
 	return nil
 }

@@ -33,6 +33,12 @@ export type StackInstance = {
   extensions: string[];
 };
 
+export type ComposerVersion = {
+  version: string;
+  update: string | null;
+  supportEndsAt: string | null;
+};
+
 export type Stack = {
   supported: boolean;
   message: string | null;
@@ -41,6 +47,8 @@ export type Stack = {
   checkedAt: string | null;
   checking: boolean;
   checkFailed: string[];
+  /** vuoto senza un PHP; due versioni solo se un PHP è troppo vecchio per l'ultima */
+  composer: ComposerVersion[];
 };
 
 export const formatDate = (date: string) =>
@@ -83,18 +91,44 @@ export function serviceStatus(instance: StackInstance): { tone: ServiceTone; lab
 const ENDING_SOON_DAYS = 90;
 
 /** Avviso sul supporto della serie installata, null se non c'è niente da dire. */
-export function supportNotice(instance: StackInstance): string | null {
+export function supportNotice(
+  instance: Pick<StackInstance, "support" | "supportEndsAt">,
+): string | null {
   if (instance.support === "eol") return "fuori supporto, non riceve più correzioni di sicurezza";
   if (!instance.supportEndsAt) return null;
   const days = (new Date(`${instance.supportEndsAt}T00:00:00`).getTime() - Date.now()) / 86_400_000;
   return days < ENDING_SOON_DAYS ? `supporto fino al ${formatDate(instance.supportEndsAt)}` : null;
 }
 
-/** Le istanze che meritano un avviso: da aggiornare o con il supporto finito o in scadenza. */
-export function stackNotices(stack: Stack | null): StackInstance[] {
-  return (stack?.instances ?? []).filter(
-    (instance) => instance.update !== null || supportNotice(instance) !== null,
-  );
+export type StackNotice = {
+  id: string;
+  name: string;
+  version: string;
+  update: string | null;
+  support: string | null;
+};
+
+/** Le app che meritano un avviso: da aggiornare o con il supporto finito o in scadenza. */
+export function stackNotices(stack: Stack | null): StackNotice[] {
+  const instances = (stack?.instances ?? [])
+    .map(({ id, name, version, update, ...rest }) => ({
+      id,
+      name,
+      version,
+      update,
+      support: supportNotice(rest),
+    }))
+    .filter((notice) => notice.update !== null || notice.support !== null);
+  const composer = (stack?.composer ?? [])
+    .filter((item) => item.update !== null)
+    .map(({ version, update }) => ({
+      id: `composer@${version}`,
+      name: "Composer",
+      version,
+      update,
+      support: null,
+    }));
+  return [...instances, ...composer];
 }
 
 /** Lo stato delle app lo tiene il layout, così menu e pagine mostrano gli stessi avvisi. */

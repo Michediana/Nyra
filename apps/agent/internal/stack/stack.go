@@ -65,6 +65,8 @@ type listResult struct {
 	CheckedAt   *string  `json:"checkedAt"`
 	Checking    bool     `json:"checking"`
 	CheckFailed []string `json:"checkFailed"`
+	// Composer è vuoto senza un PHP, o finché non lo si è scaricato
+	Composer []Composer `json:"composer"`
 }
 
 // plan è un'operazione pronta da eseguire.
@@ -89,6 +91,9 @@ type backend interface {
 	modules(instance Instance) ([]string, error)
 	remove(app *recipe, instance Instance, deleteData bool) (plan, error)
 	service(instance Instance, action string) error
+	composers() ([]Composer, error)
+	// syncComposer: vedi linux.syncComposer
+	syncComposer(upgrade bool, logLine func(string)) error
 }
 
 var current = sync.OnceValues(func() (backend, error) {
@@ -111,14 +116,17 @@ func List(*protocol.Request) (any, error) {
 	b, unsupported := current()
 	if unsupported != nil {
 		message := unsupported.Error()
-		return listResult{Message: &message, Apps: []*recipe{}, Instances: []listed{}, CheckFailed: []string{}}, nil
+		return listResult{Message: &message, Apps: []*recipe{}, Instances: []listed{}, CheckFailed: []string{}, Composer: []Composer{}}, nil
 	}
 	instances, err := b.instances()
 	if err != nil {
 		return nil, err
 	}
-	result := listResult{Supported: true, Apps: recipes, Instances: describe(instances), Checking: checking.Load()}
+	result := listResult{Supported: true, Apps: recipes, Instances: describe(instances), Checking: checking.Load(), Composer: Composers()}
 	result.CheckedAt, result.CheckFailed = checkState(instances)
+	if composerFailed.Load() {
+		result.CheckFailed = append(result.CheckFailed, "Composer")
+	}
 	if message := b.message(); message != "" {
 		result.Message = &message
 	}
