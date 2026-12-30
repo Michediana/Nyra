@@ -47,6 +47,7 @@ func watchOnce() {
 	cleanDraftKeys()
 	mu.Lock()
 	defer mu.Unlock()
+	renewSelfSigned(time.Now())
 	reloadCertificates()
 	renewCertificates(time.Now())
 	if exists(ftpsUnit) {

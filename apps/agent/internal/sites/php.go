@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,6 +23,8 @@ type phpSettings struct {
 	InputVars        *int  `json:"inputVars"`
 	Processes        *int  `json:"processes"`
 	DisplayErrors    *bool `json:"displayErrors"`
+	// Other sono le altre impostazioni del catalogo di stack, per chiave
+	Other map[string]string `json:"other,omitzero"` // vuoto resta nella risposta, nil no
 }
 
 const (
@@ -91,6 +94,21 @@ func (s phpSettings) poolConf(custom string) string {
 		add("php_flag", "display_errors", state)
 	}
 	return conf.String()
+}
+
+// phpConf aggiunge ai limiti le altre impostazioni del sito.
+func (r *record) phpConf(server *stack.Instance, custom string) (string, error) {
+	conf := r.php().poolConf(custom)
+	directives, err := server.SiteDirectives(r.php().Other)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", r.Domain, err)
+	}
+	for _, d := range directives {
+		if !setsPHP(custom, d.Name) {
+			conf += fmt.Sprintf("%s[%s] = %s\n", d.Kind, d.Name, d.Value)
+		}
+	}
+	return conf, nil
 }
 
 // nginxLimits allinea nginx ai limiti di PHP. Una direttiva già scritta a mano
@@ -200,7 +218,12 @@ func ReadPHP(request *protocol.Request) (any, error) {
 		Settings   phpSettings `json:"settings"`
 		Defaults   phpSettings `json:"defaults"`
 		Overridden []string    `json:"overridden"`
-	}{Supported: r.hasPool(), Settings: r.php(), Overridden: []string{}}
+		// Catalog sono le impostazioni che possono stare in settings.other
+		Catalog any `json:"catalog"`
+	}{Supported: r.hasPool(), Settings: r.php(), Overridden: []string{}, Catalog: []any{}}
+	if out.Settings.Other == nil {
+		out.Settings.Other = map[string]string{}
+	}
 	if !out.Supported {
 		return out, nil
 	}
@@ -215,6 +238,22 @@ func ReadPHP(request *protocol.Request) (any, error) {
 	for field, name := range phpDirectives {
 		if setsPHP(custom, name) {
 			out.Overridden = append(out.Overridden, field)
+		}
+	}
+	server, err := stack.Installed(r.phpApp(), *r.PHPVersion)
+	if err != nil {
+		return nil, err
+	}
+	if server != nil {
+		catalog, err := server.SiteSettings()
+		if err != nil {
+			return nil, err
+		}
+		out.Catalog = catalog
+		for _, s := range catalog {
+			if setsPHP(custom, s.Directive) {
+				out.Overridden = append(out.Overridden, s.Key)
+			}
 		}
 	}
 	slices.Sort(out.Overridden)
@@ -242,7 +281,21 @@ func WritePHP(request *protocol.Request) (any, error) {
 		display := settings.Bool("displayErrors", false)
 		r.PHP.DisplayErrors = &display
 	}
-	if *r.PHP == (phpSettings{}) {
+	if other := stack.Values(settings, "other"); len(other) > 0 {
+		r.PHP.Other = other
+		// anche a sito spento, quando la configurazione non viene ancora scritta
+		server, err := stack.Installed(r.phpApp(), *r.PHPVersion)
+		if err != nil {
+			return nil, err
+		}
+		if server == nil {
+			return nil, fmt.Errorf("%s %s non è installato: installalo dall'App Store", phpNames[r.phpApp()], *r.PHPVersion)
+		}
+		if _, err := server.SiteDirectives(other); err != nil {
+			return nil, err
+		}
+	}
+	if reflect.ValueOf(*r.PHP).IsZero() {
 		r.PHP = nil
 	}
 	if err := r.save(); err != nil {

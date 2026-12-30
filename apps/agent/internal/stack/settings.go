@@ -31,7 +31,8 @@ type setting struct {
 	Group string `json:"group"`
 	Label string `json:"label"`
 	Hint  string `json:"hint"`
-	// Kind: size (in MB), number, switch ("on" o "off"), choice, timezone
+	// Kind: size (in MB), number, switch ("on" o "off"), choice, timezone,
+	// functions (nomi di funzioni separati da virgole)
 	Kind string `json:"kind"`
 	Unit string `json:"unit"`
 	Min  int    `json:"min"`
@@ -51,6 +52,10 @@ type setting struct {
 	mb     float64
 	suffix string
 	words  [2]string // come si scrivono on e off
+	// perSite: si può scegliere anche per un solo sito. siteHint prende allora il
+	// posto di Hint, se non è vuoto
+	perSite  bool
+	siteHint string
 }
 
 // settingsFile dice in quale file sono le impostazioni di un'app.
@@ -65,6 +70,8 @@ type settingsFile struct {
 	overrides string
 	// memory stima la RAM, nil se dipende dai siti
 	memory func(v settingValues) []MemoryPart
+	// check controlla i valori tra loro, nil se non serve
+	check func(v settingValues) error
 }
 
 type settingState struct {
@@ -98,6 +105,24 @@ func unquoted(value string) string {
 	return value
 }
 
+// emptyOption è la scelta che nel file è un valore vuoto: un menu non può avere
+// una voce senza valore.
+const emptyOption = "-"
+
+var functionNames = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*(,[A-Za-z_][A-Za-z0-9_]*)*)?$`)
+
+// functions toglie spazi, doppioni e virgole di troppo.
+func functions(text string) (string, bool) {
+	out := []string{}
+	for name := range strings.SplitSeq(text, ",") {
+		if name = strings.TrimSpace(name); name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	list := strings.Join(out, ",")
+	return list, functionNames.MatchString(list)
+}
+
 var sizeText = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*([kmgt]?)(?:i?b)?$`)
 
 // parse traduce un valore del file; ok è falso se il modulo non lo sa mostrare.
@@ -124,7 +149,12 @@ func (s *setting) parse(raw string) (value string, ok bool) {
 			return "on", true
 		}
 		return "off", slices.Contains([]string{"off", "0", "no", "false", "none", ""}, lower)
+	case "functions":
+		return functions(raw)
 	case "choice":
+		if raw == "" {
+			raw = emptyOption
+		}
 		for _, option := range s.Options {
 			if strings.EqualFold(option.Value, raw) {
 				return option.Value, true
@@ -158,7 +188,16 @@ func (s *setting) format(value string) (string, error) {
 		if !slices.ContainsFunc(s.Options, func(o settingOption) bool { return o.Value == value }) {
 			return "", fmt.Errorf("%s: valore non valido", s.Label)
 		}
+		if value == emptyOption {
+			return `""`, nil
+		}
 		return value, nil
+	case "functions":
+		list, ok := functions(value)
+		if !ok {
+			return "", fmt.Errorf("%s: servono nomi di funzioni separati da virgole", s.Label)
+		}
+		return list, nil
 	}
 	if !timezoneName.MatchString(value) {
 		return "", fmt.Errorf("%s: valore non valido", s.Label)
@@ -261,8 +300,22 @@ func (file *settingsFile) change(content, series string, values map[string]strin
 	found := file.syntax.scan(content)
 	for key, wanted := range values {
 		s := &file.list[slices.IndexFunc(file.list, func(s setting) bool { return s.Key == key })]
+		if s.Kind == "functions" {
+			wanted, _ = functions(wanted)
+		}
 		if value, _ := file.read(s, found, series); value == nil || *value != wanted {
 			return "", fmt.Errorf("%s: %w", s.Label, errLayout)
+		}
+	}
+	if file.check != nil {
+		all := settingValues{}
+		for i := range file.list {
+			if value, _ := file.read(&file.list[i], found, series); value != nil {
+				all[file.list[i].Key] = *value
+			}
+		}
+		if err := file.check(all); err != nil {
+			return "", err
 		}
 	}
 	return content, nil

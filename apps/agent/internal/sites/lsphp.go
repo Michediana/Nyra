@@ -87,7 +87,18 @@ func (r *record) phpOptions() (*poolOptions, error) {
 	if err != nil {
 		return nil, err
 	}
-	options, err := translatePool(r.php().poolConf(custom)+custom, r.phpProcesses(), engine)
+	server, err := stack.Installed(r.phpApp(), *r.PHPVersion)
+	if err != nil {
+		return nil, err
+	}
+	if server == nil {
+		return nil, fmt.Errorf("%s: %s %s non è installato: installalo dall'App Store", r.Domain, phpNames[r.phpApp()], *r.PHPVersion)
+	}
+	limits, err := r.phpConf(server, custom)
+	if err != nil {
+		return nil, err
+	}
+	options, err := translatePool(limits+custom, r.phpProcesses(), engine)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", r.Domain, err)
 	}

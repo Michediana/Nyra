@@ -41,6 +41,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Le modifiche ai siti vengono eseguite una alla volta.
 - Un sito può essere collegato a più database (`site.database.link`). In `site.json` restano solo istanza e nome: gli utenti si leggono dall'istanza e la password non viene conservata. Eliminare il sito (`site.delete`), o scollegarlo, non tocca i database.
 - I file si eliminano solo con `deleteFiles`: la cartella viene spostata e cancellata in background, e se il server si riavvia si finisce alla partenza. I database li elimina il pannello, uno per volta e prima del sito: se uno fallisce il sito resta.
+- Un certificato autofirmato (`ssl.mode` `selfsigned`, `internal/sites/selfsigned.go`) lo crea l'agent, senza openssl, e lo firma con la CA del server (`/nyra/panel/ca.pem`, 20 anni, leggibile solo da root): vale 825 giorni, copre tutti i domini del sito e sta con la chiave in `selfsigned.pem`, nella cartella di configurazione del sito. Si rifà quando si aggiunge un dominio o a 30 giorni dalla scadenza. Installando la CA su un dispositivo (`site.ca`, solo il certificato) spariscono gli avvisi per tutti i siti, anche dopo i rinnovi; se il file si perde ne nasce una nuova, da reinstallare. È pensato per i server raggiungibili solo in LAN.
 - Ogni ora, e all'avvio, l'agent rinnova i certificati Let's Encrypt a cui resta meno di un terzo della durata e ricarica nginx se un certificato è cambiato, anche se l'ha rinnovato il timer di certbot o se uno manuale è stato sostituito. Dopo un errore riprova ogni 12 ore. I siti spenti non si rinnovano.
 - `site.logs` legge gli accessi e gli errori di nginx e il log di Apache, OpenLiteSpeed o FrankenPHP; `site.app.logs` quello dell'app Node.js.
 - Un sito PHP o statico può esporre solo una sua sottocartella (`publicDir`, es. `public`), che può passare da un collegamento (`current/public`). Se manca viene creata solo insieme al sito. Il proprietario del sito può sempre cambiarla con un collegamento verso un altro: nginx segue solo quelli verso file dello stesso proprietario, contando dalla cartella del sito, e Apache gira con l'utente del sito. OpenLiteSpeed non controlla la cartella radice, quindi con lui non si può usare.
@@ -58,7 +59,7 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Dopo aver cambiato i file l'app va riavviata dal pannello. Un'app che non parte dà solo un avviso. I log stanno nel journal di systemd.
 - Nginx passa i WebSocket ai siti Node.js e ai reverse proxy; quelli già esistenti vanno salvati di nuovo.
 - Un admin può aggiungere direttive sue al blocco nginx di un sito e al suo pool PHP (`site.config.write`). Stanno in `custom.conf` e `custom-php.conf`, nella cartella di configurazione del sito, e i salvataggi dal pannello non le toccano. Se la verifica non passa tornano quelle di prima. Nel pool non si possono cambiare utente e socket, da cui dipende l'isolamento.
-- I limiti di PHP di un sito (`site.php.write`: memoria, durata, caricamenti, campi, processi, errori a schermo) stanno in `site.json`; quelli non indicati li decide il php.ini. Da lì vengono anche i limiti dei web server davanti a PHP: aspettano almeno 5 minuti, o quanto `max_execution_time` se è di più. Le direttive scritte a mano vincono.
+- I limiti di PHP di un sito (`site.php.write`: memoria, durata, caricamenti, campi, processi, errori a schermo) stanno in `site.json`; quelli non indicati li decide il php.ini. In `other` ci sono le voci del catalogo di `stack.settings` con `perSite`, come sessioni e sicurezza: mancano quelle che valgono per forza per tutto il server, come OPcache. Le funzioni disattivate per un sito si aggiungono a quelle del php.ini, non le sostituiscono. Da lì vengono anche i limiti dei web server davanti a PHP: aspettano almeno 5 minuti, o quanto `max_execution_time` se è di più. Le direttive scritte a mano vincono.
 - OpenLiteSpeed interrompe ogni richiesta dopo 30 secondi se `connTimeout` manca: Nyra lo aggiunge a `httpd_config.conf`, anche in quelli già creati, al primo salvataggio di un sito.
 - OpenLiteSpeed usa sempre il PHP di LiteSpeed (LSPHP, app `lsphp`), mai PHP-FPM. Il pannello lo scarica al salvataggio del sito, se manca quella versione. Un sito creato quando usava PHP-FPM va salvato di nuovo: finché LSPHP non c'è, i salvataggi degli altri siti danno errore.
 - Ogni sito ha il suo LSPHP (`sites/lsphp.go`), con l'utente del sito: systemd tiene aperto il socket `nyra-lsphp-<utente>.socket` e lo avvia alla prima richiesta. I processi inattivi escono dopo 30 secondi, il principale dopo un'ora.
@@ -168,9 +169,16 @@ Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, PostgreSQL
 
 ### Impostazioni con il modulo
 
+- `stack.sessions` dice dove una versione di PHP (FPM, LSPHP o FrankenPHP) tiene le sessioni dei suoi siti e `stack.sessions.write` (solo admin) lo cambia (`internal/sites/sessions.go`). La scelta è in `sessions.json`, accanto al `php.ini`; una direttiva `session.save_handler` o `session.save_path` scritta nella configurazione di un sito vince
+  - `disk`: la cartella `sessions` del sito
+  - `memory`: un tmpfs da 256 MB al massimo, comune a tutti, in `/nyra/data/sites/ramsessions`, con una cartella per sito. Lo rifà systemd a ogni avvio
+  - `redis`: ogni sito ha un suo utente di Redis (ACL) che legge solo le sue chiavi e non può elencare quelle degli altri: con la password comune ogni sito potrebbe rubare le sessioni altrui. Gli utenti sono in `sessions.conf`, incluso da `redis.conf`. Quel Redis non si può rimuovere finché serve
+  - Memcached non c'è perché non separa i siti tra loro
 - `stack.settings` elenca le impostazioni più comuni di un'app con valore, predefinito e limiti; `stack.settings.write` (solo admin) le salva. Il catalogo è in `internal/stack/settings_catalog.go`: per aggiungerne una basta una voce lì, il modulo nel pannello si costruisce da solo
 - Il file resta l'unica fonte: si cambia solo il valore della direttiva, commenti e resto non si toccano. Poi vale lo stesso percorso di `stack.config.write`, con verifica e ritorno alla versione precedente
 - I file inclusi da un altro (`!include`, `include`) non vengono letti: se cambiano la stessa direttiva, il modulo mostra il valore del file principale
+- Per PHP il modulo ha le direttive più utili, divise per gruppi e con una ricerca. Le altre si scrivono nella scheda File: il JIT, percorsi e comandi mancano apposta
+- `check` in `settingsFile` rifiuta combinazioni con cui il programma non partirebbe. Per PHP controlla che gli elenchi di OPcache stiano nella sua memoria: la verifica del `php.ini` non se ne accorge
 - `appendonly` di Redis manca apposta: acceso dal file, Redis può ripartire vuoto
 
 ### Stima della RAM

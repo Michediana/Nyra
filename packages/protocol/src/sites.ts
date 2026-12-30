@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PkgJobId, PkgJobState } from "./catalog.js";
 import { DbExistingName, DbManagedInstanceId } from "./db.js";
+import { StackSetting, StackSettingValues } from "./stack.js";
 
 /** Dominio di un sito (anche il nome della directory di configurazione e il
  * suffisso del file vhost): solo minuscole, cifre, "-" e ".", etichette non
@@ -79,12 +80,13 @@ export const SiteLetsencryptEmail = z
   .max(255)
   .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "invalid email");
 
-export const SiteSslMode = z.enum(["none", "letsencrypt", "manual"]);
+export const SiteSslMode = z.enum(["none", "letsencrypt", "manual", "selfsigned"]);
 export type SiteSslMode = z.infer<typeof SiteSslMode>;
 
 /** Configurazione TLS del sito. Con "letsencrypt" i percorsi vengono impostati
  * dall'agent dopo l'emissione (site.ssl.issue); con "manual" li indica
- * l'utente. Il vhost 443 viene generato solo quando i file esistono davvero. */
+ * l'utente; con "selfsigned" il certificato lo crea e lo rinnova l'agent, che
+ * lo firma con la CA del server (site.ca). Il vhost 443 viene generato solo quando i file esistono davvero. */
 export const SiteSsl = z.object({
   mode: SiteSslMode.default("none"),
   certPath: z.string().max(1024).nullable().default(null),
@@ -340,6 +342,9 @@ export const SitePhpSettings = z.object({
   /** pm.max_children: richieste che PHP elabora insieme. */
   processes: phpLimit(1, 500),
   displayErrors: z.boolean().nullable().default(null),
+  /** Le altre, per chiave del catalogo in SitePhpResult; quelle assenti hanno il
+   * valore del php.ini. */
+  other: StackSettingValues.default({}),
 });
 export type SitePhpSettings = z.infer<typeof SitePhpSettings>;
 
@@ -409,6 +414,8 @@ export const SitePhpResult = z.object({
   defaults: SitePhpSettings,
   /** Campi che le direttive scritte a mano sostituiscono. */
   overridden: z.array(z.string()),
+  /** Cosa può stare in settings.other, con il valore che vale per tutti. */
+  catalog: z.array(StackSetting),
 });
 export type SitePhpResult = z.infer<typeof SitePhpResult>;
 

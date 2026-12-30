@@ -84,11 +84,19 @@ func usedBy(app, series string) []string {
 	out := []string{}
 	for _, r := range records() {
 		if app == "nginx" || slices.Contains(engineIDs, app) && app == r.Engine || r.Kind == "php" && app == r.phpApp() && *r.PHPVersion == series ||
-			app == "node" && r.Kind == "node" && *r.NodeVersion == series {
+			app == "node" && r.Kind == "node" && *r.NodeVersion == series || app == "redis" && r.keepsSessionsIn(series) {
 			out = append(out, r.Domain)
 		}
 	}
 	return out
+}
+
+func (r *record) keepsSessionsIn(redis string) bool {
+	if r.Kind != "php" || r.PHPVersion == nil {
+		return false
+	}
+	_, instance, err := r.sessionStore()
+	return err == nil && instance != nil && instance.Series == redis
 }
 
 // phpVersions sono quelle che un sito può usare. Il PHP di Nyra e quello del
@@ -197,6 +205,12 @@ func syncEngines() (warning string, err error) {
 			return "", err
 		}
 	}
+	if warning, err = prepareSessions(); err != nil {
+		return "", err
+	}
+	if warning != "" {
+		warnings = append(warnings, warning)
+	}
 	if warning, err = syncPHPServices(true); err != nil {
 		return "", err
 	}
@@ -218,12 +232,16 @@ func syncEngines() (warning string, err error) {
 				return "", err
 			}
 		}
-		if err := system.WriteAtomic(file, []byte(content), 0o644); err != nil {
+		mode := fs.FileMode(0o644)
+		if server.App == "php" { // contiene le password dei siti per Redis
+			mode = 0o600
+		}
+		if err := system.WriteAtomic(file, []byte(content), mode); err != nil {
 			return "", err
 		}
 		if err := server.Test(); err != nil {
 			return "", errors.Join(fmt.Errorf("la configurazione di %s non è valida:\n%w", t.name, err),
-				system.WriteAtomic(file, previous, 0o644))
+				system.WriteAtomic(file, previous, mode))
 		}
 		if err := server.Reload(); err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s non ha riletto la configurazione (è in esecuzione?): %v", t.name, err))
@@ -239,6 +257,7 @@ func syncEngines() (warning string, err error) {
 			}
 		}
 	}
+	logDropSessions()
 	return strings.Join(warnings, "\n"), nil
 }
 
@@ -265,6 +284,18 @@ func phpConf(server stack.Instance, sites []*record) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		values, err := r.sessionINI()
+		if err != nil {
+			return "", err
+		}
+		limits, err := r.phpConf(&server, custom)
+		if err != nil {
+			return "", err
+		}
+		sessions := ""
+		for _, v := range values {
+			sessions += fmt.Sprintf("php_value[%s] = \"%s\"\n", v.name, v.value)
+		}
 		fmt.Fprintf(&conf, `
 ; %[1]s
 [%[2]s]
@@ -282,8 +313,7 @@ pm.max_requests = 500
 env[TMPDIR] = %[5]s/tmp
 php_admin_value[sys_temp_dir] = %[5]s/tmp
 php_admin_value[upload_tmp_dir] = %[5]s/tmp
-php_value[session.save_path] = %[5]s/sessions
-%[7]s`, r.Domain, r.User, server.SiteSocket(r.User), stack.WebUser, siteData(r.User), r.phpProcesses(), r.php().poolConf(custom))
+%[7]s`, r.Domain, r.User, server.SiteSocket(r.User), stack.WebUser, siteData(r.User), r.phpProcesses(), sessions+limits)
 		if custom != "" { // delle direttive del pool, come pm, vale l'ultima
 			conf.WriteString("; --- aggiunte dal pannello\n" + custom)
 		}

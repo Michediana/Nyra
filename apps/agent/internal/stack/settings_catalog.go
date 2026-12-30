@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"fmt"
 	"math"
 	"runtime"
 	"slices"
@@ -21,27 +22,111 @@ const (
 	processesGroup   = "Processi"
 	connectionsGroup = "Connessioni"
 	limitsGroup      = "Limiti"
+	sessionsGroup    = "Sessioni"
+	errorsGroup      = "Errori"
+	speedGroup       = "Velocità"
+	securityGroup    = "Sicurezza"
 	otherGroup       = "Altro"
 )
 
+// Fuori di proposito: il JIT, che a seconda della serie si accende in modi
+// diversi, e le direttive con percorsi o comandi. Restano nella scheda File.
 var phpSettings = []setting{
 	{Key: "memory", Group: memoryGroup, Label: "Memoria per richiesta", Kind: "size", Unit: "MB", Min: 32, Max: 65536, suffix: "M",
 		Directive: "memory_limit", Default: "128", Hint: "Quanta RAM può usare al massimo una singola richiesta."},
 	{Key: "opcache", Group: memoryGroup, Label: "Memoria di OPcache", Kind: "size", Unit: "MB", Min: 32, Max: 4096, mb: 1,
 		Directive: "opcache.memory_consumption", Default: "128", Hint: "Tiene gli script già compilati. Se si riempie i siti rallentano."},
+
 	{Key: "execution", Group: limitsGroup, Label: "Durata massima", Kind: "number", Unit: "secondi", Min: 1, Max: 3600, Zero: "senza limite",
 		Directive: "max_execution_time", Default: "30", Hint: "Dopo quanto PHP interrompe uno script."},
+	{Key: "input", Group: limitsGroup, Label: "Tempo per ricevere i dati", Kind: "number", Unit: "secondi", Min: 1, Max: 3600, Zero: "senza limite",
+		Directive: "max_input_time", Default: "60", Hint: "Quanto può durare la lettura di moduli e file caricati. Se manca dal file vale la durata massima."},
 	{Key: "upload", Group: limitsGroup, Label: "Dimensione dei caricamenti", Kind: "size", Unit: "MB", Min: 1, Max: 2000, suffix: "M",
 		Directive: "upload_max_filesize", along: "post_max_size", margin: 8, Default: "2",
 		Hint: "Cambia anche post_max_size. Oltre 128 MB va alzato anche il limite di Nginx, o quello del singolo sito."},
+	{Key: "files", Group: limitsGroup, Label: "File per caricamento", Kind: "number", Unit: "file", Min: 1, Max: 1000,
+		perSite: true, Directive: "max_file_uploads", Default: "20", Hint: "Quanti file si possono caricare insieme. Quelli in più vengono ignorati."},
 	{Key: "inputVars", Group: limitsGroup, Label: "Campi per modulo", Kind: "number", Unit: "campi", Min: 100, Max: 1_000_000,
 		Directive: "max_input_vars", Default: "1000", Hint: "Serve alto per moduli enormi, come le traduzioni di PrestaShop."},
-	{Key: "session", Group: limitsGroup, Label: "Durata delle sessioni", Kind: "number", Unit: "secondi", Min: 60, Max: 31_536_000,
-		Directive: "session.gc_maxlifetime", Default: "1440", Hint: "Dopo quanto tempo senza visite si perde l'accesso. Alcune applicazioni usano una durata loro."},
-	{Key: "timezone", Group: otherGroup, Label: "Fuso orario", Kind: "timezone",
-		Directive: "date.timezone", Default: "UTC", Hint: "Quello delle date mostrate dai siti, se non ne scelgono uno loro."},
-	{Key: "errors", Group: otherGroup, Label: "Errori nella pagina", Kind: "switch", words: [2]string{"On", "Off"},
+	{Key: "socket", Group: limitsGroup, Label: "Attesa di altri server", Kind: "number", Unit: "secondi", Min: 1, Max: 3600,
+		perSite: true, Directive: "default_socket_timeout", Default: "60", Hint: "Quanto aspettare la risposta di un indirizzo esterno. Le librerie basate su cURL usano un tempo loro."},
+	{Key: "backtrack", Group: limitsGroup, Label: "Passi per espressione regolare", Kind: "number", Unit: "passi", Min: 100_000, Max: 100_000_000,
+		perSite: true, Directive: "pcre.backtrack_limit", Default: "1000000", Hint: "Da alzare se con testi molto lunghi una pagina resta vuota o compare \"Backtrack limit exhausted\"."},
+
+	{Key: "session", Group: sessionsGroup, Label: "Durata delle sessioni", Kind: "number", Unit: "secondi", Min: 60, Max: 31_536_000,
+		perSite: true, Directive: "session.gc_maxlifetime", Default: "1440", Hint: "Dopo quanto tempo senza visite si perde l'accesso. Alcune applicazioni usano una durata loro."},
+	{Key: "cookieLifetime", Group: sessionsGroup, Label: "Durata del cookie", Kind: "number", Unit: "secondi", Min: 60, Max: 31_536_000, Zero: "fino alla chiusura del browser",
+		perSite: true, Directive: "session.cookie_lifetime", Default: "0", Hint: "Per restare collegati anche riaprendo il browser. Va alzata anche la durata delle sessioni."},
+	{Key: "cookieHttpOnly", Group: sessionsGroup, Label: "Cookie nascosto a JavaScript", Kind: "switch", words: [2]string{"1", "0"},
+		perSite: true, Directive: "session.cookie_httponly", Default: "off", Hint: "Consigliato: uno script malevolo nella pagina non può rubare l'accesso."},
+	{Key: "cookieSecure", Group: sessionsGroup, Label: "Cookie solo in HTTPS", Kind: "switch", words: [2]string{"1", "0"},
+		perSite: true, siteHint: "Accendilo solo se il sito usa sempre HTTPS: in HTTP l'accesso non funziona più.",
+		Directive: "session.cookie_secure", Default: "off", Hint: "Accendilo solo se tutti i siti usano HTTPS: negli altri l'accesso non funziona più."},
+	{Key: "cookieSameSite", Group: sessionsGroup, Label: "Cookie nelle richieste da altri siti", Kind: "choice",
+		perSite: true, Directive: "session.cookie_samesite", Default: emptyOption, Options: []settingOption{
+			{emptyOption, "Decide il browser"}, {"Lax", "Solo aprendo un link (Lax)"}, {"Strict", "Mai (Strict)"}, {"None", "Sempre, solo in HTTPS (None)"}},
+		Hint: "Lax va bene quasi sempre. Alcuni pagamenti che riportano al sito con un modulo richiedono None."},
+	{Key: "strictSessions", Group: sessionsGroup, Label: "Solo sessioni create dal sito", Kind: "switch", words: [2]string{"1", "0"},
+		perSite: true, Directive: "session.use_strict_mode", Default: "off", Hint: "Consigliato: rifiuta i codici di sessione inventati da altri."},
+
+	{Key: "errors", Group: errorsGroup, Label: "Errori nella pagina", Kind: "switch", words: [2]string{"On", "Off"},
 		Directive: "display_errors", Default: "on", Hint: "Accendili solo mentre cerchi un problema: li vedono anche i visitatori."},
+	{Key: "logErrors", Group: errorsGroup, Label: "Errori nei log", Kind: "switch", words: [2]string{"On", "Off"},
+		perSite: true, Directive: "log_errors", Default: "off", Hint: "Conviene tenerli accesi: senza, di un problema non resta traccia."},
+	{Key: "reporting", Group: errorsGroup, Label: "Quali errori segnalare", Kind: "choice",
+		perSite: true, Directive: "error_reporting", Default: "E_ALL", Options: []settingOption{
+			{"E_ALL", "Tutti"},
+			{"E_ALL & ~E_DEPRECATED", "Tutti, tranne le funzioni superate"},
+			{"E_ALL & ~E_DEPRECATED & ~E_NOTICE", "Anche senza le note"},
+			{"E_ALL & ~E_DEPRECATED & ~E_NOTICE & ~E_WARNING", "Solo quelli gravi"}},
+		Hint: "Vale sia per la pagina sia per i log. Molte applicazioni scelgono da sé."},
+
+	{Key: "opcacheEnabled", Group: speedGroup, Label: "OPcache", Kind: "switch", words: [2]string{"1", "0"},
+		Directive: "opcache.enable", Default: "on", Hint: "Senza, PHP ricompila ogni script a ogni richiesta: i siti diventano molto più lenti."},
+	{Key: "opcacheFiles", Group: speedGroup, Label: "Script in OPcache", Kind: "number", Unit: "file", Min: 200, Max: 1_000_000,
+		Directive: "opcache.max_accelerated_files", Default: "10000", Hint: "Da alzare con applicazioni grandi, come Magento o PrestaShop, o con molti siti. L'elenco sta nella memoria di OPcache."},
+	{Key: "opcacheStrings", Group: speedGroup, Label: "Testi ripetuti in OPcache", Kind: "size", Unit: "MB", Min: 4, Max: 512, mb: 1,
+		Directive: "opcache.interned_strings_buffer", Default: "8", Hint: "Fa parte della memoria di OPcache. Per applicazioni grandi va bene 16 o 32."},
+	{Key: "opcacheCheck", Group: speedGroup, Label: "Controlla se i file cambiano", Kind: "switch", words: [2]string{"1", "0"},
+		Directive: "opcache.validate_timestamps", Default: "on", Hint: "Se lo spegni, le modifiche ai siti si vedono solo riavviando PHP."},
+	{Key: "opcacheInterval", Group: speedGroup, Label: "Ogni quanto controllare", Kind: "number", Unit: "secondi", Min: 1, Max: 3600, Zero: "a ogni richiesta",
+		Directive: "opcache.revalidate_freq", Default: "2", Hint: "Per questo tempo, dopo una modifica, si può vedere ancora la versione vecchia."},
+	{Key: "pathCache", Group: speedGroup, Label: "Cache dei percorsi", Kind: "size", Unit: "MB", Min: 1, Max: 64, suffix: "M",
+		Directive: "realpath_cache_size", Default: "4", Hint: "Per ogni processo. Ricorda dove stanno i file, utile con applicazioni che ne hanno migliaia."},
+	{Key: "pathCacheTime", Group: speedGroup, Label: "Durata della cache dei percorsi", Kind: "number", Unit: "secondi", Min: 1, Max: 86400, Zero: "spenta",
+		Directive: "realpath_cache_ttl", Default: "120", Hint: "Dopo quanto PHP ricontrolla dove si trova un file."},
+
+	{Key: "disabled", Group: securityGroup, Label: "Funzioni disattivate", Kind: "functions",
+		perSite: true, siteHint: "Separate da virgole. Si aggiungono a quelle disattivate per tutti i siti. Valgono sul web, non per i comandi lanciati dal terminale.",
+		Directive: "disable_functions", Default: "",
+		Hint: "Separate da virgole. Vale anche per i comandi PHP lanciati dal terminale: senza proc_open, per esempio, Composer non funziona."},
+	{Key: "urlOpen", Group: securityGroup, Label: "Aprire indirizzi come file", Kind: "switch", words: [2]string{"On", "Off"},
+		perSite: true, Directive: "allow_url_fopen", Default: "on", Hint: "Alcuni plugin ne hanno bisogno per scaricare aggiornamenti. cURL funziona comunque."},
+	{Key: "uploads", Group: securityGroup, Label: "Caricamento di file", Kind: "switch", words: [2]string{"On", "Off"},
+		perSite: true, siteHint: "Se lo spegni, il sito non può più ricevere file dai visitatori o dal suo pannello.",
+		Directive: "file_uploads", Default: "on", Hint: "Se lo spegni, nessun sito può più ricevere file dai visitatori o dal suo pannello."},
+	{Key: "expose", Group: securityGroup, Label: "Mostra la versione di PHP", Kind: "switch", words: [2]string{"On", "Off"},
+		perSite: true, Directive: "expose_php", Default: "on", Hint: "La scrive nelle risposte dei siti. Meglio spento."},
+
+	{Key: "timezone", Group: otherGroup, Label: "Fuso orario", Kind: "timezone",
+		perSite: true, siteHint: "Quello delle date mostrate dal sito, se non ne sceglie uno suo.",
+		Directive: "date.timezone", Default: "UTC", Hint: "Quello delle date mostrate dai siti, se non ne scelgono uno loro."},
+	{Key: "shortTags", Group: otherGroup, Label: "Tag brevi", Kind: "switch", words: [2]string{"On", "Off"},
+		perSite: true, Directive: "short_open_tag", Default: "on", Hint: "Accetta <? al posto di <?php. Serve solo a codice molto vecchio."},
+}
+
+// checkPHP evita un valore con cui PHP non partirebbe: la verifica del file non
+// se ne accorge, perché dalla riga di comando OPcache è spento.
+func checkPHP(v settingValues) error {
+	if v["opcache"] == "" || v["opcacheEnabled"] == "off" {
+		return nil
+	}
+	// l'elenco degli script occupa fino a 80 byte per voce, già all'avvio
+	reserved := v.number("opcacheStrings") + v.number("opcacheFiles")*80/(1<<20)
+	if reserved > v.number("opcache")*3/4 {
+		return fmt.Errorf("la memoria di OPcache non basta per i testi ripetuti e il numero di script scelti: servono almeno %.0f MB", math.Ceil(reserved*4/3))
+	}
+	return nil
 }
 
 func sqlSettings(packet, performance string) []setting {
@@ -78,7 +163,7 @@ func sqlBlocks(names ...string) func(series string) []string {
 }
 
 func phpFile() *settingsFile {
-	return &settingsFile{name: "php.ini", syntax: phpSyntax, list: phpSettings}
+	return &settingsFile{name: "php.ini", syntax: phpSyntax, list: phpSettings, check: checkPHP}
 }
 
 var appSettings = map[string]*settingsFile{

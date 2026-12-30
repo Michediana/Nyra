@@ -9,7 +9,7 @@ export type SiteEngine = "nginx" | "apache" | "openlitespeed" | "frankenphp";
 export type SiteRewrite = "default" | "none" | "wordpress" | "prestashop" | "spa" | "html";
 /** Con FrankenPHP: l'app resta in memoria tra una richiesta e l'altra. */
 export type SiteWorker = "none" | "laravel" | "symfony";
-export type SiteSslMode = "none" | "letsencrypt" | "manual";
+export type SiteSslMode = "none" | "letsencrypt" | "manual" | "selfsigned";
 
 export type SiteSsl = {
   mode: SiteSslMode;

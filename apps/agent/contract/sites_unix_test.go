@@ -595,6 +595,37 @@ server {
 	w.conf(t, "a.test", redirect+tls)
 }
 
+func TestSiteSelfSigned(t *testing.T) {
+	t.Parallel()
+	w := startSites(t, "NYRA_HOME="+t.TempDir())
+	if ca := w.ok(t, "viewer", "site.ca", object{}).(object)["certificate"].(string); !strings.HasPrefix(ca, "-----BEGIN CERTIFICATE-----") || strings.Contains(ca, "PRIVATE") {
+		t.Errorf("unexpected CA: %s", ca)
+	}
+	settings := object{"domain": "a.test", "kind": "static",
+		"ssl": object{"mode": "selfsigned", "certPath": "/etc/passwd", "keyPath": "/etc/passwd", "redirectHttp": true}}
+	w.warning(t, "site.create", settings, "")
+	path := filepath.Join(w.root, "sites/a.test/selfsigned.pem")
+	info, err := os.Stat(path)
+	must(t, err)
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("the key can be read by others: %v", info.Mode())
+	}
+	conf, err := os.ReadFile(filepath.Join(w.root, "sites/a.test/nginx.conf"))
+	must(t, err)
+	if !strings.Contains(string(conf), "ssl_certificate "+path+";") || !strings.Contains(string(conf), "ssl_certificate_key "+path+";") {
+		t.Errorf("unexpected configuration:\n%s", conf)
+	}
+	if site := w.site(t, "a.test"); site["certificateReady"] != true || site["certificateExpiresAt"] == nil {
+		t.Errorf("unexpected site: %v", site)
+	}
+	before, err := os.ReadFile(path)
+	must(t, err)
+	w.warning(t, "site.update", settings, "")
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Error("saving again replaced the certificate")
+	}
+}
+
 func TestSiteCertificatePathsAreSafe(t *testing.T) {
 	t.Parallel()
 	w := startSites(t)

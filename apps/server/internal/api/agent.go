@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -69,6 +70,8 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/stack/extensions": {role: "admin", operation: "stack.extensions.write", fields: []string{"app", "series", "extensions"}, result: true},
 	"GET /api/stack/settings":    {role: "viewer", operation: "stack.settings", fields: []string{"app", "series"}, result: true},
 	"POST /api/stack/settings":   {role: "admin", operation: "stack.settings.write", fields: []string{"app", "series", "values", "version"}, result: true},
+	"GET /api/stack/sessions":    {role: "viewer", operation: "stack.sessions", fields: []string{"app", "series"}, result: true},
+	"POST /api/stack/sessions":   {role: "admin", operation: "stack.sessions.write", fields: []string{"app", "series", "store", "redis"}, result: true},
 	"GET /api/stack/memory":      {role: "viewer", operation: "stack.memory", result: true},
 	"POST /api/stack/memory":     {role: "viewer", operation: "stack.memory", fields: []string{"app", "series", "values"}, result: true}, // con valori da provare: non cambia niente
 	"GET /api/stack/config":      {role: "admin", operation: "stack.config.read", fields: []string{"app", "series"}, result: true},       // redis.conf contiene la password
@@ -296,6 +299,24 @@ func (s *server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) download(w http.ResponseWriter, r *http.Request) {
 	s.stream(w, r, "fs.read", map[string]any{"path": r.URL.Query().Get("path")}, "", "application/octet-stream")
+}
+
+// downloadCA dà il file da installare sui dispositivi. Con questo tipo i telefoni
+// lo riconoscono come certificato.
+func (s *server) downloadCA(w http.ResponseWriter, r *http.Request) {
+	result, ok := s.runOperation(w, r, "site.ca", map[string]any{})
+	if !ok {
+		return
+	}
+	var ca struct {
+		Certificate string `json:"certificate"`
+	}
+	if err := json.Unmarshal(result, &ca); err != nil {
+		internalError(w, r, err)
+		return
+	}
+	attachment(w, "nyra-ca.crt", "application/x-x509-ca-cert", int64(len(ca.Certificate)))
+	io.WriteString(w, ca.Certificate)
 }
 
 // stream prende il nome dall'agent se name è vuoto.

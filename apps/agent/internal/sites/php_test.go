@@ -1,6 +1,8 @@
 package sites
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -39,6 +41,44 @@ php_flag[display_errors] = on
 	for _, value := range []string{"-1", "", "x"} {
 		if megabytes(value) != nil {
 			t.Errorf("%q is not a size", value)
+		}
+	}
+}
+
+func TestPHPOtherSettings(t *testing.T) {
+	t.Setenv("NYRA_HOME", t.TempDir())
+	t.Setenv("NYRA_SITES_ROOT", t.TempDir())
+	server := installed(t, "php", "8.5", "8.5.1")
+	if err := os.WriteFile(server.Config("php.ini"), []byte("disable_functions = exec\nsession.cookie_httponly = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &record{Domain: "a.test", PHP: &phpSettings{Other: map[string]string{"disabled": "system, exec", "cookieHttpOnly": "off",
+		"cookieSameSite": "-", "reporting": "E_ALL & ~E_DEPRECATED", "session": "7200"}}}
+	want := `php_value[session.gc_maxlifetime] = 7200
+php_flag[session.cookie_httponly] = off
+php_value[session.cookie_samesite] = ""
+php_value[error_reporting] = E_ALL & ~E_DEPRECATED
+php_admin_value[disable_functions] = exec,system
+`
+	got, err := r.phpConf(server, "")
+	if err != nil || got != want {
+		t.Errorf("%v\n%s", err, got)
+	}
+	if _, err := translatePool(got, 10, "LSPHP"); err != nil {
+		t.Error(err)
+	}
+	if got, _ := r.phpConf(server, "php_value[session.gc_maxlifetime] = 60\n"); strings.Contains(got, "gc_maxlifetime") {
+		t.Errorf("the custom directives should win: %s", got)
+	}
+	// il pannello legge sempre other, anche vuoto
+	if text, _ := json.Marshal(phpSettings{Other: map[string]string{}}); !strings.Contains(string(text), `"other":{}`) {
+		t.Errorf("missing other: %s", text)
+	}
+	// quelle di tutto il server, o valori che aggiungerebbero altre direttive
+	for key, value := range map[string]string{"opcache": "256", "inventata": "1", "disabled": "exec\nuser = root", "timezone": "UTC\nx=1", "session": "1"} {
+		r.PHP.Other = map[string]string{key: value}
+		if got, err := r.phpConf(server, ""); err == nil {
+			t.Errorf("%s=%q was accepted: %s", key, value, got)
 		}
 	}
 }

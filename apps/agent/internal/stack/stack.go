@@ -290,6 +290,16 @@ func Remove(request *protocol.Request) (any, error) {
 	if !instance.Installed && !deleteData {
 		return nil, fmt.Errorf("%s non è installato", instance.Name)
 	}
+	if instance.App == "redis" {
+		users, err := sessionsIn(instance.Series)
+		if err != nil {
+			return nil, err
+		}
+		if len(users) > 0 {
+			return nil, fmt.Errorf("%s conserva le sessioni di %s: scegli prima un altro posto, nella scheda Sessioni della sua configurazione",
+				instance.Name, strings.Join(users, ", "))
+		}
+	}
 	if sites := InUse(instance.App, instance.Series); len(sites) > 0 {
 		return nil, fmt.Errorf("%s serve ancora dei siti: %s. Spostali o eliminali prima di rimuoverlo",
 			instance.Name, strings.Join(sites, ", "))

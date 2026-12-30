@@ -743,7 +743,7 @@
                   },
                   "additionalProperties": {
                     "type": "string",
-                    "maxLength": 100
+                    "maxLength": 4000
                   }
                 },
                 "version": {
@@ -803,7 +803,7 @@
                   },
                   "additionalProperties": {
                     "type": "string",
-                    "maxLength": 100
+                    "maxLength": 4000
                   }
                 }
               }
@@ -901,6 +901,113 @@
                 "app",
                 "series",
                 "extensions"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.sessions"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "lsphp",
+                    "frankenphp",
+                    "mariadb",
+                    "mysql",
+                    "postgresql",
+                    "mongodb",
+                    "redis",
+                    "node"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                }
+              },
+              "required": [
+                "app",
+                "series"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stack.sessions.write"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "nginx",
+                    "apache",
+                    "openlitespeed",
+                    "php",
+                    "lsphp",
+                    "frankenphp",
+                    "mariadb",
+                    "mysql",
+                    "postgresql",
+                    "mongodb",
+                    "redis",
+                    "node"
+                  ]
+                },
+                "series": {
+                  "type": "string",
+                  "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                },
+                "store": {
+                  "type": "string",
+                  "enum": [
+                    "disk",
+                    "memory",
+                    "redis"
+                  ]
+                },
+                "redis": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d{1,4}(\\.\\d{1,4})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "app",
+                "series",
+                "store"
               ]
             }
           },
@@ -2239,7 +2346,8 @@
                       "enum": [
                         "none",
                         "letsencrypt",
-                        "manual"
+                        "manual",
+                        "selfsigned"
                       ]
                     },
                     "certPath": {
@@ -2436,7 +2544,8 @@
                       "enum": [
                         "none",
                         "letsencrypt",
-                        "manual"
+                        "manual",
+                        "selfsigned"
                       ]
                     },
                     "certPath": {
@@ -3158,6 +3267,18 @@
                         "boolean",
                         "null"
                       ]
+                    },
+                    "other": {
+                      "default": {},
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z]{1,30}$"
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 4000
+                      }
                     }
                   }
                 }
@@ -4460,6 +4581,23 @@
               "required": [
                 "domain"
               ]
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "site.ca"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
             }
           },
           "required": [

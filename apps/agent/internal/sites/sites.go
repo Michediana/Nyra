@@ -373,6 +373,11 @@ func Delete(request *protocol.Request) (any, error) {
 		if err := os.RemoveAll(siteData(siteUser(domain))); err != nil {
 			return nil, err
 		}
+		// solo ora: finché il sito era in elenco, le sue sessioni servivano
+		if _, err := prepareSessions(); err != nil {
+			log.Printf("cleaning old sessions: %v", err)
+		}
+		logDropSessions()
 	}
 	return result(warning), nil
 }

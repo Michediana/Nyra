@@ -8,6 +8,7 @@ import {
   configDescription,
   useConfigEditors,
 } from "~/components/stack-config-dialog";
+import { PhpSessionsForm } from "~/components/php-sessions";
 import { StackSettingsForm } from "~/components/stack-settings";
 import {
   AlertDialog,
@@ -394,6 +395,9 @@ export function ServiceDialog({
           <TabsList>
             <TabsTrigger value="overview">Panoramica</TabsTrigger>
             <TabsTrigger value="settings">Impostazioni{editor.settings.dirty ? " •" : ""}</TabsTrigger>
+            {app.category === "php" ? (
+              <TabsTrigger value="sessions">Sessioni{editor.sessions.dirty ? " •" : ""}</TabsTrigger>
+            ) : null}
             {isAdmin ? (
               <TabsTrigger value="config">File{editor.files.dirty ? " •" : ""}</TabsTrigger>
             ) : null}
@@ -420,6 +424,20 @@ export function ServiceDialog({
                   editor.settingsSaved();
                   void onChanged();
                 }}
+              />
+            </TabsContent>
+          ) : null}
+          {app.category === "php" && visited.includes("sessions") ? (
+            <TabsContent
+              value="sessions"
+              forceMount
+              className="flex min-h-0 flex-col gap-4 data-[state=inactive]:hidden"
+            >
+              <PhpSessionsForm
+                instance={instance}
+                isAdmin={isAdmin}
+                onStateChange={editor.setSessions}
+                onSaved={() => void onChanged()}
               />
             </TabsContent>
           ) : null}

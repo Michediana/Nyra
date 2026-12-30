@@ -40,6 +40,7 @@ import {
 } from "~/components/site-backend-fields";
 import { SiteApp } from "~/components/site-app";
 import { SiteBackups } from "~/components/site-backups";
+import { SiteCaGuide } from "~/components/site-ca-guide";
 import { SiteCache } from "~/components/site-cache";
 import { SiteConfig } from "~/components/site-config";
 import { SiteDatabases } from "~/components/site-databases";
@@ -321,11 +322,13 @@ function SslCard({
                 dateStyle: "long",
               })}
               .{" "}
-              {site.ssl.mode !== "letsencrypt"
-                ? "Va rinnovato a mano: quando sostituisci i file Nyra li ricarica entro un'ora."
-                : site.enabled
-                  ? "Nyra lo rinnova da sé circa un mese prima."
-                  : "Finché il sito è spento non si rinnova."}
+              {site.ssl.mode === "selfsigned"
+                ? "Nyra lo rinnova da sé un mese prima."
+                : site.ssl.mode !== "letsencrypt"
+                  ? "Va rinnovato a mano: quando sostituisci i file Nyra li ricarica entro un'ora."
+                  : site.enabled
+                    ? "Nyra lo rinnova da sé circa un mese prima."
+                    : "Finché il sito è spento non si rinnova."}
             </CardDescription>
           ) : null}
         </CardHeader>
@@ -348,6 +351,7 @@ function SslCard({
                     <SelectItem value="none">Nessuno (solo HTTP)</SelectItem>
                     <SelectItem value="letsencrypt">Let&apos;s Encrypt (gratuito)</SelectItem>
                     <SelectItem value="manual">Già su questo server</SelectItem>
+                    <SelectItem value="selfsigned">Autofirmato (sconsigliato)</SelectItem>
                   </SelectGroup>
                 </SelectContent>
               </Select>
@@ -407,6 +411,27 @@ function SslCard({
                     onChange={(event) => setKeyPath(event.target.value)}
                   />
                 </div>
+              </>
+            ) : null}
+
+            {mode === "selfsigned" ? (
+              <>
+                <div className="flex flex-col gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+                  <p className="font-medium">Sconsigliato per i siti pubblici</p>
+                  <p>
+                    Il certificato lo firma questo server e non un&apos;autorità riconosciuta: la
+                    connessione è cifrata, ma i browser mostrano un avviso di sicurezza e alcune app e
+                    API rifiutano di collegarsi. Se il sito è raggiungibile da Internet usa Let&apos;s
+                    Encrypt.
+                  </p>
+                  <p>
+                    Può servire comunque se il server è raggiungibile solo dalla rete locale (LAN),
+                    dove Let&apos;s Encrypt non può verificare il dominio. In questo caso l&apos;avviso si
+                    può togliere: basta installare questo server come autorità di certificazione (CA)
+                    sui dispositivi da cui apri il sito.
+                  </p>
+                </div>
+                <SiteCaGuide domain={site.domain} />
               </>
             ) : null}
 

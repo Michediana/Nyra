@@ -48,7 +48,7 @@ import {
   FirewallSource,
   PanelPorts,
 } from "./firewall.js";
-import { ConfigContent, PhpExtensionName, StackAppId, StackLogSource, StackSeries, StackServiceAction, StackSettingValues, StackVersionId } from "./stack.js";
+import { ConfigContent, PhpExtensionName, PhpSessionStore, StackAppId, StackLogSource, StackSeries, StackServiceAction, StackSettingValues, StackVersionId } from "./stack.js";
 
 /** Byte (decodificati) che entrano in un singolo frame: il framing ha un massimo
  * di 8 MiB e base64 gonfia di 4/3. È il limite di fs.write, usata dall'editor;
@@ -606,6 +606,24 @@ const StackExtensionsWriteOperation = z.object({
     app: StackAppId,
     series: StackSeries,
     extensions: z.array(PhpExtensionName).max(100),
+  }),
+});
+
+/** Dove una versione di PHP tiene le sessioni dei suoi siti. */
+const StackSessionsOperation = z.object({
+  type: z.literal("stack.sessions"),
+  payload: z.object({ app: StackAppId, series: StackSeries }),
+});
+
+/** Le sessioni aperte non si spostano: i visitatori accedono di nuovo. redis è la
+ * serie, solo con store "redis". Job (stack.job). */
+const StackSessionsWriteOperation = z.object({
+  type: z.literal("stack.sessions.write"),
+  payload: z.object({
+    app: StackAppId,
+    series: StackSeries,
+    store: PhpSessionStore,
+    redis: StackSeries.nullable().default(null),
   }),
 });
 
@@ -1213,6 +1231,12 @@ const SiteSslIssueOperation = z.object({
   }),
 });
 
+/** Il certificato della CA che firma quelli autofirmati, da installare sui dispositivi. */
+const SiteCaOperation = z.object({
+  type: z.literal("site.ca"),
+  payload: z.object({}),
+});
+
 const SiteJobOperation = z.object({
   type: z.literal("site.job"),
   payload: z.object({
@@ -1249,6 +1273,8 @@ export const Operation = z.discriminatedUnion("type", [
   StackMemoryOperation,
   StackExtensionsOperation,
   StackExtensionsWriteOperation,
+  StackSessionsOperation,
+  StackSessionsWriteOperation,
   StackCheckOperation,
   DbInstancesOperation,
   DbDatabaseCreateOperation,
@@ -1336,6 +1362,7 @@ export const Operation = z.discriminatedUnion("type", [
   SiteGitWebhookResetOperation,
   SiteGitWebhookOperation,
   SiteSslIssueOperation,
+  SiteCaOperation,
   SiteJobOperation,
   UserCreateOperation,
   FirewallStatusOperation,
@@ -1383,6 +1410,8 @@ export type PkgStatusOperation = z.infer<typeof PkgStatusOperation>;
 export type PkgApplyOperation = z.infer<typeof PkgApplyOperation>;
 export type PkgJobOperation = z.infer<typeof PkgJobOperation>;
 export type PkgServiceRestartOperation = z.infer<typeof PkgServiceRestartOperation>;
+export type StackSessionsOperation = z.infer<typeof StackSessionsOperation>;
+export type StackSessionsWriteOperation = z.infer<typeof StackSessionsWriteOperation>;
 export type DbInstancesOperation = z.infer<typeof DbInstancesOperation>;
 export type DockerInfoOperation = z.infer<typeof DockerInfoOperation>;
 export type DockerContainerListOperation = z.infer<typeof DockerContainerListOperation>;
@@ -1424,6 +1453,7 @@ export type SiteSshGetOperation = z.infer<typeof SiteSshGetOperation>;
 export type SiteSshKeyAddOperation = z.infer<typeof SiteSshKeyAddOperation>;
 export type SiteSshKeyRemoveOperation = z.infer<typeof SiteSshKeyRemoveOperation>;
 export type SiteSslIssueOperation = z.infer<typeof SiteSslIssueOperation>;
+export type SiteCaOperation = z.infer<typeof SiteCaOperation>;
 export type SiteJobOperation = z.infer<typeof SiteJobOperation>;
 export type UserCreateOperation = z.infer<typeof UserCreateOperation>;
 export type FirewallStatusOperation = z.infer<typeof FirewallStatusOperation>;

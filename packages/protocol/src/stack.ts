@@ -133,7 +133,7 @@ export type StackConfigResult = z.infer<typeof StackConfigResult>;
 
 /** Valori delle impostazioni per chiave: numeri (le dimensioni in MB), "on", "off"
  * o una delle opzioni. Quali siano ammessi lo sa l'agent. */
-export const StackSettingValues = z.record(z.string().regex(/^[a-zA-Z]{1,30}$/, "invalid setting"), z.string().max(100));
+export const StackSettingValues = z.record(z.string().regex(/^[a-zA-Z]{1,30}$/, "invalid setting"), z.string().max(4000));
 
 export const StackSetting = z.object({
   key: z.string(),
@@ -141,7 +141,7 @@ export const StackSetting = z.object({
   label: z.string(),
   hint: z.string(),
   /** size è in MB. */
-  kind: z.enum(["size", "number", "switch", "choice", "timezone"]),
+  kind: z.enum(["size", "number", "switch", "choice", "timezone", "functions"]),
   unit: z.string(),
   min: z.number().int(),
   max: z.number().int(),
@@ -251,6 +251,24 @@ export const StackExtensionsResult = z.object({
   update: StackVersionId.nullable(),
 });
 export type StackExtensionsResult = z.infer<typeof StackExtensionsResult>;
+
+/** In "memory" le sessioni stanno in RAM e un riavvio del server le cancella. */
+export const PhpSessionStore = z.enum(["disk", "memory", "redis"]);
+export type PhpSessionStore = z.infer<typeof PhpSessionStore>;
+
+export const StackSessionsResult = z.object({
+  store: PhpSessionStore,
+  redis: z.string().nullable(),
+  /** I siti che seguono questa scelta. */
+  sites: z.array(z.string()),
+  /** Quelli che ne hanno una loro, scritta a mano nella configurazione. */
+  custom: z.array(z.string()),
+  /** Le versioni di Redis installate. */
+  choices: z.array(z.object({ series: z.string(), name: z.string(), active: z.boolean() })),
+  /** Dimensione massima di tutte le sessioni in RAM. */
+  memoryMb: z.number().int(),
+});
+export type StackSessionsResult = z.infer<typeof StackSessionsResult>;
 
 export const StackAction = z.enum(["install", "upgrade", "remove", "backup", "restore", "drop", "config", "extensions"]);
 export type StackAction = z.infer<typeof StackAction>;

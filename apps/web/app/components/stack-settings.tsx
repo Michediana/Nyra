@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
+import { Textarea } from "~/components/ui/textarea";
 import { jobLog, type ConfigEditorState } from "~/components/stack-config-dialog";
 import { apiFetch } from "~/lib/api";
 import { waitJob } from "~/lib/databases";
@@ -23,12 +24,12 @@ import type { StackApp, StackInstance } from "~/lib/stack";
 import { cn } from "~/lib/utils";
 
 /** StackSetting in @nyra/protocol. */
-type Setting = {
+export type Setting = {
   key: string;
   group: string;
   label: string;
   hint: string;
-  kind: "size" | "number" | "switch" | "choice" | "timezone";
+  kind: "size" | "number" | "switch" | "choice" | "timezone" | "functions";
   unit: string;
   min: number;
   max: number;
@@ -43,9 +44,23 @@ type Setting = {
 
 type Settings = { file: string; version: string; settings: Setting[] };
 
+/** Eseguono comandi del sistema: un sito violato le usa per prime. */
+export const RISKY = ["exec", "passthru", "popen", "proc_open", "shell_exec", "system"];
+
+export const functionList = (value: string) =>
+  value
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+
 /** Perché il valore non va bene, null se va bene. */
-function problemOf(setting: Setting, value: string): string | null {
+export function problemOf(setting: Setting, value: string): string | null {
   if (setting.kind === "timezone") return value.trim() ? null : "Scrivi un fuso orario.";
+  if (setting.kind === "functions") {
+    return functionList(value).every((name) => /^[A-Za-z_]\w*$/.test(name))
+      ? null
+      : "Scrivi solo nomi di funzioni separati da virgole.";
+  }
   if (setting.kind !== "size" && setting.kind !== "number") return null;
   const number = Number(value);
   if (value.trim() !== "" && Number.isInteger(number)) {
@@ -56,12 +71,24 @@ function problemOf(setting: Setting, value: string): string | null {
   return setting.zero ? `${range}, oppure 0: ${setting.zero}.` : `${range}.`;
 }
 
-function defaultText(setting: Setting): string {
-  if (setting.kind === "switch") return setting.default === "on" ? "acceso" : "spento";
-  const option = setting.options.find((item) => item.value === setting.default);
+/** Un valore come si legge nel modulo. */
+export function valueText(setting: Setting, value: string): string {
+  if (setting.kind === "switch") return value === "on" ? "acceso" : "spento";
+  const option = setting.options.find((item) => item.value === value);
   if (option) return option.label;
-  if (setting.default === "0" && setting.zero) return setting.zero;
-  return `${setting.default} ${setting.unit}`.trim();
+  if (value === "0" && setting.zero) return setting.zero;
+  if (value === "") return "nessuna";
+  return `${value} ${setting.unit}`.trim();
+}
+
+export function TimezoneList({ id }: { id: string }) {
+  return (
+    <datalist id={id}>
+      {["UTC", ...Intl.supportedValuesOf("timeZone")].map((zone) => (
+        <option key={zone} value={zone} />
+      ))}
+    </datalist>
+  );
 }
 
 function SettingField({
@@ -106,6 +133,33 @@ function SettingField({
         </SelectContent>
       </Select>
     );
+  } else if (setting.kind === "functions") {
+    const chosen = functionList(value ?? "");
+    const missing = RISKY.filter((name) => !chosen.includes(name));
+    control = (
+      <div className="flex flex-col items-start gap-2">
+        <Textarea
+          {...described}
+          className="min-h-16 font-mono"
+          spellCheck={false}
+          autoComplete="off"
+          placeholder={setting.raw || "Nessuna"}
+          value={value ?? ""}
+          aria-invalid={problem !== null}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        {missing.length > 0 && !disabled ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onChange([...chosen, ...missing].join(","))}
+          >
+            Aggiungi quelle che eseguono comandi
+          </Button>
+        ) : null}
+      </div>
+    );
   } else {
     const timezone = setting.kind === "timezone";
     control = (
@@ -125,17 +179,13 @@ function SettingField({
           {value === "0" && setting.zero ? setting.zero : setting.unit}
         </span>
         {timezone ? (
-          <datalist id={`${id}-list`}>
-            {["UTC", ...Intl.supportedValuesOf("timeZone")].map((zone) => (
-              <option key={zone} value={zone} />
-            ))}
-          </datalist>
+          <TimezoneList id={`${id}-list`} />
         ) : null}
       </div>
     );
   }
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className={cn("flex min-w-0 flex-col gap-2", setting.kind === "functions" && "sm:col-span-2")}>
       <Label htmlFor={id}>{setting.label}</Label>
       {control}
       <p
@@ -146,7 +196,7 @@ function SettingField({
       </p>
       <p className="text-xs text-muted-foreground">
         <code>{setting.directive}</code>
-        {setting.raw === null ? " · non è nel file, " : " · "}predefinito: {defaultText(setting)}
+        {setting.raw === null ? " · non è nel file, " : " · "}predefinito: {valueText(setting, setting.default)}
       </p>
       {value === null && setting.raw !== null ? (
         <p className="text-xs text-amber-700 dark:text-amber-400">
@@ -211,6 +261,7 @@ export function StackSettingsForm({
   const [data, setData] = useState<Settings | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>(initial ?? {});
+  const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   const [estimate, setEstimate] = useState<MemoryEstimate | null>(null);
@@ -319,7 +370,14 @@ export function StackSettingsForm({
       </>
     );
   }
-  const groups = [...new Set(data.settings.map((setting) => setting.group))];
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = data.settings.filter((setting) => {
+    // un valore sbagliato resta in vista: blocca il salvataggio
+    if (problems[setting.key]) return true;
+    const text = [setting.group, setting.label, setting.directive, setting.hint].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  const groups = [...new Set(shown.map((setting) => setting.group))];
   return (
     <>
       <form
@@ -333,7 +391,25 @@ export function StackSettingsForm({
         {app.category === "php" ? (
           <p className="text-sm text-muted-foreground">
             Valgono per tutti i siti con {instance.name} che non hanno un limite loro, nella scheda
-            PHP del sito.
+            PHP del sito. Le direttive che non trovi qui si scrivono nella scheda File.
+          </p>
+        ) : null}
+        {data.settings.length > 15 ? (
+          <Input
+            type="search"
+            aria-label="Cerca un'impostazione"
+            placeholder="Cerca per nome o direttiva, ad esempio opcache"
+            className="shrink-0"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.preventDefault(); // non deve salvare
+            }}
+          />
+        ) : null}
+        {shown.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Nessuna impostazione trovata. Puoi scrivere la direttiva nella scheda File.
           </p>
         ) : null}
         {failure ? (
@@ -345,7 +421,7 @@ export function StackSettingsForm({
           <section key={group} className="flex flex-col gap-4">
             <h3 className="text-sm font-medium">{group}</h3>
             <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-              {data.settings
+              {shown
                 .filter((setting) => setting.group === group)
                 .map((setting) => (
                   <SettingField

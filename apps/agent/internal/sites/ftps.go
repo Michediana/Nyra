@@ -1,18 +1,12 @@
 package sites
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
-	"math/big"
 	"net"
 	"os"
 	"path/filepath"
@@ -331,29 +325,14 @@ func ensureFTPSCertificate() error {
 	if exists(ftpsFile("cert.pem")) && exists(ftpsFile("key.pem")) {
 		return nil
 	}
-	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return err
-	}
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
-	if err != nil {
-		return err
-	}
 	name, _ := os.Hostname()
-	template := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Nyra FTPS " + name},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(10, 0, 0),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true}
-	certificate, err := x509.CreateCertificate(rand.Reader, template, template, &private.PublicKey, private)
-	if err != nil {
-		return err
-	}
-	key, err := x509.MarshalPKCS8PrivateKey(private)
+	certificate, key, err := newCertificate(serverCertificate("Nyra FTPS "+name, nil), 3650, nil)
 	if err != nil {
 		return err
 	}
 	return errors.Join(
-		system.WriteAtomic(ftpsFile("key.pem"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0o600),
-		system.WriteAtomic(ftpsFile("cert.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate}), 0o644))
+		system.WriteAtomic(ftpsFile("key.pem"), key, 0o600),
+		system.WriteAtomic(ftpsFile("cert.pem"), certificate, 0o644))
 }
 
 // fingerprintOf è l'impronta come la mostrano i client.

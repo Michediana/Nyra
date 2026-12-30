@@ -82,6 +82,7 @@ var handlers = map[string]handler{
 	"site.update":      {"admin", sites.Update},
 	"site.delete":      {"admin", sites.Delete},
 	"site.ssl.issue":   {"admin", sites.IssueCertificate},
+	"site.ca":          {"viewer", sites.Authority}, // solo il certificato, che è pubblico
 
 	"site.logs":             {"viewer", sites.Logs},
 	"site.config.read":      {"admin", sites.ReadConfig},
@@ -198,6 +199,8 @@ var handlers = map[string]handler{
 	"stack.config.write":     {"admin", stack.WriteConfig},
 	"stack.settings":         {"viewer", stack.Settings},
 	"stack.settings.write":   {"admin", stack.WriteSettings},
+	"stack.sessions":         {"viewer", sites.Sessions},
+	"stack.sessions.write":   {"admin", sites.WriteSessions},
 	"stack.memory":           {"viewer", memory.Estimate},
 	"stack.extensions":       {"viewer", stack.Extensions},
 	"stack.extensions.write": {"admin", stack.SetExtensions},

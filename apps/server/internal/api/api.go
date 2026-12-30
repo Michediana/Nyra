@@ -59,6 +59,7 @@ func New(st *store.Store, webDir string, panelPorts []int) http.Handler {
 	api.HandleFunc("GET /api/files/favorites", s.require("viewer", s.favorites))
 	api.HandleFunc("PUT /api/files/favorites", s.require("viewer", s.setFavorites))
 	api.HandleFunc("GET /api/db/backups/download", s.require("admin", s.downloadBackup))
+	api.HandleFunc("GET /api/sites/ca", s.require("viewer", s.downloadCA))
 	api.HandleFunc("GET /api/docker/hub/search", s.require("viewer", s.hubSearch))
 	api.HandleFunc("GET /api/docker/hub/tags", s.require("viewer", s.hubTags))
 	api.HandleFunc("POST /api/git/webhook/{token}", s.gitWebhook) // senza sessione: conta il codice segreto

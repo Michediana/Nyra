@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { PhpExtensionsDialog } from "~/components/php-extensions-dialog";
+import {
+  functionList,
+  problemOf,
+  RISKY,
+  TimezoneList,
+  valueText,
+  type Setting,
+} from "~/components/stack-settings";
 import { Button } from "~/components/ui/button";
 import {
   Card,
@@ -19,17 +27,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
+import { Textarea } from "~/components/ui/textarea";
 import { apiFetch } from "~/lib/api";
 import { ownPhp, post, type PostResult, type Site } from "~/lib/sites";
+import { cn } from "~/lib/utils";
 
 /** SitePhpSettings e SitePhpResult in @nyra/protocol. */
 type NumberField = "memoryMb" | "executionSeconds" | "uploadMb" | "inputVars" | "processes";
 type Settings = Record<NumberField, number | null> & { displayErrors: boolean | null };
+type Other = Record<string, string>;
 type SitePhpData = {
   supported: boolean;
-  settings: Settings;
+  settings: Settings & { other: Other };
   defaults: Settings;
   overridden: string[];
+  /** le altre impostazioni, con il valore che vale per tutti i siti */
+  catalog: Setting[];
 };
 
 const FIELDS: Array<{
@@ -75,6 +88,118 @@ const toForm = (settings: Settings): Form => ({
   displayErrors: settings.displayErrors === null ? "default" : settings.displayErrors ? "on" : "off",
 });
 
+const COMMON = "common"; // un menu non può avere una voce senza valore
+
+/** Un'impostazione del catalogo per questo sito; "" lascia il valore comune. */
+function OtherField({ setting, value, problem, overridden, disabled, onChange }: {
+  setting: Setting;
+  value: string;
+  problem: string | null;
+  overridden: ReactNode;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const id = `php-${setting.key}`;
+  const common = setting.value === null ? (setting.raw ?? "") : valueText(setting, setting.value);
+  const described = { id, disabled, "aria-describedby": `${id}-hint` };
+  const functions = setting.kind === "functions";
+  let control: ReactNode;
+  if (setting.kind === "switch" || setting.kind === "choice") {
+    const options =
+      setting.kind === "choice"
+        ? setting.options
+        : [{ value: "on", label: "Acceso" }, { value: "off", label: "Spento" }];
+    control = (
+      <Select
+        value={value || COMMON}
+        disabled={disabled}
+        onValueChange={(next) => onChange(next === COMMON ? "" : next)}
+      >
+        <SelectTrigger id={id} aria-describedby={`${id}-hint`} className="w-full max-w-80">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            <SelectItem value={COMMON}>Predefinito ({common})</SelectItem>
+            {options.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    );
+  } else if (functions) {
+    const everywhere = functionList(setting.value ?? "");
+    const chosen = functionList(value);
+    const missing = RISKY.filter((name) => !everywhere.includes(name) && !chosen.includes(name));
+    control = (
+      <div className="flex flex-col items-start gap-2">
+        <Textarea
+          {...described}
+          className="min-h-16 font-mono"
+          spellCheck={false}
+          autoComplete="off"
+          placeholder="Nessuna in più"
+          value={value}
+          aria-invalid={problem !== null}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        {missing.length > 0 && !disabled ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onChange([...chosen, ...missing].join(","))}
+          >
+            Aggiungi quelle che eseguono comandi
+          </Button>
+        ) : null}
+      </div>
+    );
+  } else {
+    const timezone = setting.kind === "timezone";
+    control = (
+      <div className="flex items-center gap-2">
+        <Input
+          {...described}
+          className={timezone ? "max-w-64" : "max-w-40"}
+          inputMode={timezone ? undefined : "numeric"}
+          list={timezone ? `${id}-list` : undefined}
+          autoComplete="off"
+          placeholder={setting.value ?? setting.raw ?? undefined}
+          value={value}
+          aria-invalid={problem !== null}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <span className="text-sm text-muted-foreground">
+          {(value || setting.value) === "0" && setting.zero ? setting.zero : setting.unit}
+        </span>
+        {timezone ? <TimezoneList id={`${id}-list`} /> : null}
+      </div>
+    );
+  }
+  return (
+    <div className={cn("flex min-w-0 flex-col gap-2", functions && "sm:col-span-2")}>
+      <Label htmlFor={id}>{setting.label}</Label>
+      {control}
+      <p
+        id={`${id}-hint`}
+        className={cn("text-xs", problem ? "text-destructive" : "text-muted-foreground")}
+      >
+        {problem ?? `${setting.directive}: ${setting.hint}`}
+      </p>
+      {functions && setting.value ? (
+        <p className="text-xs text-muted-foreground">
+          Già disattivate per tutti: <code>{functionList(setting.value).join(", ")}</code>
+        </p>
+      ) : null}
+      {overridden}
+    </div>
+  );
+}
+
 function PhpForm({ site, data, isAdmin, onSaved }: {
   site: Site;
   data: SitePhpData;
@@ -83,6 +208,14 @@ function PhpForm({ site, data, isAdmin, onSaved }: {
 }) {
   const saved = toForm(data.settings);
   const [form, setForm] = useState(saved);
+  const savedOther: Other = Object.fromEntries(
+    data.catalog.map(({ key }) => [key, data.settings.other[key] ?? ""]),
+  );
+  const [other, setOther] = useState(savedOther);
+  const wrongOther = (setting: Setting) => {
+    const value = other[setting.key]?.trim() ?? "";
+    return value === "" ? null : problemOf(setting, value);
+  };
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
@@ -94,16 +227,24 @@ function PhpForm({ site, data, isAdmin, onSaved }: {
       ? null
       : `Un numero intero da ${min} a ${max.toLocaleString("it-IT")}.`;
   };
-  const changed = JSON.stringify(form) !== JSON.stringify(saved);
-  const invalid = FIELDS.some((field) => problem(field) !== null);
+  const changed =
+    JSON.stringify(form) !== JSON.stringify(saved) ||
+    JSON.stringify(other) !== JSON.stringify(savedOther);
+  const invalid =
+    FIELDS.some((field) => problem(field) !== null) ||
+    data.catalog.some((setting) => wrongOther(setting) !== null);
+  const groups = [...new Set(data.catalog.map((setting) => setting.group))];
 
   const save = async () => {
     setBusy(true);
-    const settings: Settings = {
+    const settings: SitePhpData["settings"] = {
       ...(Object.fromEntries(
         FIELDS.map(({ name }) => [name, form[name].trim() === "" ? null : Number(form[name])]),
       ) as Record<NumberField, number | null>),
       displayErrors: form.displayErrors === "default" ? null : form.displayErrors === "on",
+      other: Object.fromEntries(
+        Object.entries(other).flatMap(([key, value]) => (value.trim() ? [[key, value.trim()]] : [])),
+      ),
     };
     const next = await post("/api/sites/php", { domain: site.domain, settings });
     setResult(next);
@@ -121,7 +262,7 @@ function PhpForm({ site, data, isAdmin, onSaved }: {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Limiti di PHP {site.phpVersion}</CardTitle>
+        <CardTitle>Impostazioni di PHP {site.phpVersion}</CardTitle>
         <CardDescription>
           Valgono solo per questo sito. Un campo vuoto usa il valore del php.ini, mostrato in grigio.
         </CardDescription>
@@ -129,68 +270,90 @@ function PhpForm({ site, data, isAdmin, onSaved }: {
       <CardContent>
         <form
           id="php-limits"
-          className="grid gap-5 sm:grid-cols-2"
+          className="flex flex-col gap-6"
           onSubmit={(event) => {
             event.preventDefault();
             void save();
           }}
         >
-          {FIELDS.map((field) => {
-            const { name, label, unit, hint } = field;
-            const wrong = problem(field);
-            return (
-              <div key={name} className="flex flex-col gap-2">
-                <Label htmlFor={`php-${name}`}>{label}</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id={`php-${name}`}
-                    className="max-w-40"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    placeholder={data.defaults[name]?.toString() ?? "senza limite"}
-                    value={form[name]}
-                    disabled={!isAdmin || busy}
-                    aria-invalid={wrong !== null}
-                    aria-describedby={`php-${name}-hint`}
-                    onChange={(event) => setForm({ ...form, [name]: event.target.value })}
-                  />
-                  <span className="text-sm text-muted-foreground">{unit}</span>
+          <div className="grid gap-5 sm:grid-cols-2">
+            {FIELDS.map((field) => {
+              const { name, label, unit, hint } = field;
+              const wrong = problem(field);
+              return (
+                <div key={name} className="flex flex-col gap-2">
+                  <Label htmlFor={`php-${name}`}>{label}</Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id={`php-${name}`}
+                      className="max-w-40"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      placeholder={data.defaults[name]?.toString() ?? "senza limite"}
+                      value={form[name]}
+                      disabled={!isAdmin || busy}
+                      aria-invalid={wrong !== null}
+                      aria-describedby={`php-${name}-hint`}
+                      onChange={(event) => setForm({ ...form, [name]: event.target.value })}
+                    />
+                    <span className="text-sm text-muted-foreground">{unit}</span>
+                  </div>
+                  <p
+                    id={`php-${name}-hint`}
+                    className={`text-xs ${wrong ? "text-destructive" : "text-muted-foreground"}`}
+                  >
+                    {wrong ?? hint}
+                  </p>
+                  {overridden(name)}
                 </div>
-                <p
-                  id={`php-${name}-hint`}
-                  className={`text-xs ${wrong ? "text-destructive" : "text-muted-foreground"}`}
-                >
-                  {wrong ?? hint}
-                </p>
-                {overridden(name)}
-              </div>
-            );
-          })}
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="php-displayErrors">Errori nella pagina</Label>
-            <Select
-              value={form.displayErrors}
-              disabled={!isAdmin || busy}
-              onValueChange={(value) => setForm({ ...form, displayErrors: value as Form["displayErrors"] })}
-            >
-              <SelectTrigger id="php-displayErrors" className="w-full max-w-60">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="default">
-                    Predefinito ({data.defaults.displayErrors ? "mostrati" : "nascosti"})
-                  </SelectItem>
-                  <SelectItem value="off">Nascosti</SelectItem>
-                  <SelectItem value="on">Mostrati</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              display_errors: mostrali solo mentre cerchi un problema, li vedono anche i visitatori.
-            </p>
-            {overridden("displayErrors")}
+              );
+            })}
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="php-displayErrors">Errori nella pagina</Label>
+              <Select
+                value={form.displayErrors}
+                disabled={!isAdmin || busy}
+                onValueChange={(value) => setForm({ ...form, displayErrors: value as Form["displayErrors"] })}
+              >
+                <SelectTrigger id="php-displayErrors" className="w-full max-w-60">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="default">
+                      Predefinito ({data.defaults.displayErrors ? "mostrati" : "nascosti"})
+                    </SelectItem>
+                    <SelectItem value="off">Nascosti</SelectItem>
+                    <SelectItem value="on">Mostrati</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                display_errors: mostrali solo mentre cerchi un problema, li vedono anche i visitatori.
+              </p>
+              {overridden("displayErrors")}
+            </div>
           </div>
+          {groups.map((group) => (
+            <section key={group} className="flex flex-col gap-4 border-t pt-5">
+              <h3 className="text-sm font-medium">{group === "Limiti" ? "Altri limiti" : group}</h3>
+              <div className="grid gap-5 sm:grid-cols-2">
+                {data.catalog
+                  .filter((setting) => setting.group === group)
+                  .map((setting) => (
+                    <OtherField
+                      key={setting.key}
+                      setting={setting}
+                      value={other[setting.key] ?? ""}
+                      problem={wrongOther(setting)}
+                      overridden={overridden(setting.key)}
+                      disabled={!isAdmin || busy}
+                      onChange={(value) => setOther((current) => ({ ...current, [setting.key]: value }))}
+                    />
+                  ))}
+              </div>
+            </section>
+          ))}
         </form>
       </CardContent>
       <CardFooter className="flex flex-wrap items-center gap-3">

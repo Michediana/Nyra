@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CodeEditor } from "~/components/code-editor";
+import { PhpSessionsForm } from "~/components/php-sessions";
 import { StackSettingsForm } from "~/components/stack-settings";
 import { Button } from "~/components/ui/button";
 import {
@@ -52,6 +53,7 @@ const CLEAN: ConfigEditorState = { dirty: false, busy: false };
 export function useConfigEditors() {
   const [settings, setSettings] = useState(CLEAN);
   const [files, setFiles] = useState(CLEAN);
+  const [sessions, setSessions] = useState(CLEAN); // solo per PHP, in un file suo
   const [revisions, setRevisions] = useState({ settings: 0, files: 0 });
   const refresh = (editor: "settings" | "files") =>
     setRevisions((current) => ({ ...current, [editor]: current[editor] + 1 }));
@@ -60,9 +62,11 @@ export function useConfigEditors() {
     setSettings,
     files,
     setFiles,
+    sessions,
+    setSessions,
     revisions,
-    dirty: settings.dirty || files.dirty,
-    busy: settings.busy || files.busy,
+    dirty: settings.dirty || files.dirty || sessions.dirty,
+    busy: settings.busy || files.busy || sessions.busy,
     settingsSaved: () => {
       if (!files.dirty) refresh("files");
     },
@@ -267,6 +271,9 @@ export function StackConfigDialog({
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-4">
           <TabsList>
             <TabsTrigger value="settings">Impostazioni{editors.settings.dirty ? " •" : ""}</TabsTrigger>
+            {app.category === "php" ? (
+              <TabsTrigger value="sessions">Sessioni{editors.sessions.dirty ? " •" : ""}</TabsTrigger>
+            ) : null}
             <TabsTrigger value="files">File{editors.files.dirty ? " •" : ""}</TabsTrigger>
           </TabsList>
           {/* restano montati, per non perdere le modifiche cambiando scheda */}
@@ -286,6 +293,20 @@ export function StackConfigDialog({
               actions={actions}
             />
           </TabsContent>
+          {app.category === "php" ? (
+            <TabsContent
+              value="sessions"
+              forceMount
+              className="flex min-h-0 flex-col gap-4 data-[state=inactive]:hidden"
+            >
+              <PhpSessionsForm
+                instance={instance}
+                isAdmin
+                onStateChange={editors.setSessions}
+                actions={actions}
+              />
+            </TabsContent>
+          ) : null}
           <TabsContent
             value="files"
             forceMount

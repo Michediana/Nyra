@@ -67,14 +67,21 @@ func (r *record) siteINI(server *stack.Instance, options *poolOptions) (string, 
 	if err != nil {
 		return "", err
 	}
+	values, err := r.sessionINI()
+	if err != nil {
+		return "", err
+	}
+	sessions := ""
+	for _, v := range values {
+		sessions += fmt.Sprintf("%s = \"%s\"\n", v.name, v.value)
+	}
 	return fmt.Sprintf(`; Generato da Nyra: non modificare a mano, viene riscritto dal pannello.
 %s
 ; --- %s
 [PHP]
 sys_temp_dir = %[3]s/tmp
 upload_tmp_dir = %[3]s/tmp
-session.save_path = %[3]s/sessions
-%[4]s`, base, r.Domain, siteData(r.User), options.ini.String()), nil
+%[4]s`, base, r.Domain, siteData(r.User), sessions+options.ini.String()), nil
 }
 
 // start allinea il PHP del sito; se è in funzione lo riavvia solo quando cambia

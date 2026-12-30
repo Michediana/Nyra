@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/system"
@@ -140,8 +141,8 @@ func parseSettings(payload protocol.Object) (*record, error) {
 		if mode := ssl.OptionalString("mode"); mode != nil {
 			r.SSL.Mode = *mode
 		}
-		// il client può indicare i percorsi solo con SSL manuale: quelli di
-		// Let's Encrypt li decide l'agent
+		// il client può indicare i percorsi solo con SSL manuale: gli altri li
+		// decide l'agent
 		if r.SSL.Mode == "manual" {
 			r.SSL.CertPath = ssl.OptionalString("certPath")
 			r.SSL.KeyPath = ssl.OptionalString("keyPath")
@@ -213,6 +214,9 @@ func records() []*record {
 }
 
 func (r *record) save() error {
+	if err := r.ensureSelfSigned(time.Now()); err != nil {
+		return err
+	}
 	conf, err := r.nginxConf()
 	if err != nil {
 		return err

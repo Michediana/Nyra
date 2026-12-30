@@ -34,16 +34,20 @@ func TestSettingsInInitialConfig(t *testing.T) {
 			if value, ok := s.parse(s.Default); !ok && s.Kind != "size" {
 				t.Errorf("%s: wrong default for %s: %q", app.ID, s.Directive, value)
 			}
-			values := []string{"300", "301"}
+			values := []string{strconv.Itoa(max(300, s.Min)), strconv.Itoa(max(301, s.Min+1))}
 			switch s.Kind {
 			case "size", "number":
-				if s.Max < 301 {
+				if s.Key == "opcacheStrings" { // stanno nella memoria di OPcache
+					values = []string{"32", "64"}
+				} else if s.Max < 301 {
 					values = []string{strconv.Itoa(s.Max - 1), strconv.Itoa(s.Max)}
 				}
 			case "switch":
 				values = []string{"on", "off", "on"}
 			case "choice":
 				values = []string{s.Options[0].Value, s.Options[1].Value}
+			case "functions":
+				values = []string{"exec, system,,exec", "", "passthru"}
 			case "timezone":
 				values = []string{"Europe/Rome", "UTC"}
 			}
@@ -86,6 +90,11 @@ func TestSettingsSyntax(t *testing.T) {
 		{"php", "memory", "256", "[HOST=a.it]\nmemory_limit = 1G", "128", "[HOST=a.it]\nmemory_limit = 1G\n[PHP]\nmemory_limit = 256M\n"},
 		{"php", "upload", "64", "upload_max_filesize = 100M\npost_max_size = 8M\n", "8", "upload_max_filesize = 64M\npost_max_size = 72M\n"},
 		{"php", "upload", "64", "upload_max_filesize = 100M\npost_max_size = 0\n", "100", "upload_max_filesize = 64M\npost_max_size = 72M\n"},
+		{"php", "disabled", "exec, system", "disable_functions = \"popen, exec\" ; nota\n", "popen,exec", "disable_functions = exec,system ; nota\n"},
+		{"php", "disabled", "exec", "disable_functions =\n", "", "disable_functions =exec\n"},
+		{"php", "cookieSameSite", "-", "session.cookie_samesite = Lax\n", "Lax", "session.cookie_samesite = \"\"\n"},
+		{"php", "cookieSameSite", "Strict", "session.cookie_samesite =\n", "-", "session.cookie_samesite =Strict\n"},
+		{"php", "reporting", "E_ALL", "error_reporting = E_ALL & ~E_DEPRECATED\n", "E_ALL & ~E_DEPRECATED", "error_reporting = E_ALL\n"},
 		{"postgresql", "cache", "256", "shared_buffers = 16384 # otto kB l'uno\n", "128", "shared_buffers = 256MB # otto kB l'uno\n"},
 		{"postgresql", "work", "8", "WORK_MEM '64kB'\n", "0.063", "WORK_MEM 8MB\n"},
 		{"redis", "cache", "128", "MaxMemory 1gb\n", "1024", "MaxMemory 128mb\n"},
@@ -127,6 +136,8 @@ func TestSettingsRefused(t *testing.T) {
 	for _, test := range []struct{ app, content, key, value string }{
 		{"php", "", "memory", "8"}, {"php", "", "memory", "1\nextension=x"}, {"php", "", "memory", "0"},
 		{"php", "", "timezone", "UTC\nx=1"}, {"php", "", "errors", "boh"}, {"php", "", "inventata", "1"},
+		{"php", "", "disabled", "exec\nextension=x"}, {"php", "", "disabled", "exec;system"},
+		{"php", "", "opcacheStrings", "100"}, {"php", "opcache.memory_consumption=64\n", "opcacheFiles", "1000000"}, {"php", "opcache.interned_strings_buffer=32\n", "opcache", "32"}, // PHP non partirebbe
 		{"redis", "", "policy", "noeviction\nrequirepass x"},
 		{"nginx", "events {}\n", "gzip", "on"},           // manca http
 		{"mongodb", "storage: {}\n", "cache", "512"},     // il modulo non sa scriverci dentro

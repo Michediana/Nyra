@@ -182,6 +182,9 @@ func (it *item) add(p stack.MemoryPart) {
 func (it *item) unlimited(reason string) { it.Unlimited = &reason }
 
 func (it *item) opcache(values map[string]string) {
+	if values["opcacheEnabled"] == "off" {
+		return
+	}
 	size := float(values["opcache"])
 	it.add(stack.MemoryPart{Label: "script compilati (OPcache)", Steady: size, Peak: size})
 }
