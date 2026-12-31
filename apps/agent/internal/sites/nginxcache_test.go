@@ -98,13 +98,14 @@ func testNginxCache(t *testing.T, binary, module string, port int) {
 	if module == "fastcgi" {
 		location = "    location / {\n        try_files $uri /index.php;\n    }\n    location ~ \\.php$ {\n"
 	}
+	format, definition := r.logFormat(cacheLogFields(r.Domain))
 	text := fmt.Sprintf(`pid %[1]s/nginx.pid;
 error_log %[1]s/error.log;
 events {}
 http {
-    access_log off;
     client_body_temp_path %[1]s/t1; proxy_temp_path %[1]s/t2; fastcgi_temp_path %[1]s/t3; uwsgi_temp_path %[1]s/t4; scgi_temp_path %[1]s/t5;
-%[2]sserver {
+%[2]s%[9]s    access_log %[1]s/access.log %[10]s;
+server {
     listen 127.0.0.1:%[3]d;
     add_header X-Custom kept;
     error_page 404 500 /error.txt;
@@ -112,7 +113,7 @@ http {
 %[8]s%[5]s%[6]s    }
 %[7]s}
 }
-`, dir, cache.outside+static, port, cache.inside+expires, cache.gate, pass, cache.pages, location)
+`, dir, cache.outside+static, port, cache.inside+expires, cache.gate, pass, cache.pages, location, definition, format)
 	conf := filepath.Join(dir, "nginx.conf")
 	if err := os.WriteFile(conf, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
@@ -178,6 +179,32 @@ http {
 		"/blog/cookie", "/blog/private", "/blog/no-store", "/blog/missing", "/blog/video.mp4"} {
 		cached(false, "GET", path)
 	}
+	// ogni esito finisce nel gruppo giusto delle statistiche
+	counted := func(want cacheCounts, method, path string, headers ...string) {
+		t.Helper()
+		access := filepath.Join(dir, "access.log")
+		before, _ := os.Stat(access)
+		ask(method, path, headers...)
+		time.Sleep(20 * time.Millisecond)
+		content, _ := os.ReadFile(access)
+		var l statsLine
+		readHits(strings.NewReader(string(content)), before.Size(), int64(len(content)), func(h hit) { l.add(h) })
+		l.Cache.HitMillis, l.Cache.SiteMillis = 0, 0
+		if l.Cache != want {
+			t.Errorf("%s %s %v: counted as %+v, want %+v\n%s", method, path, headers, l.Cache, want, content[before.Size():])
+		}
+	}
+	counted(cacheCounts{Miss: 1}, "GET", "/blog/counted")
+	counted(cacheCounts{Hit: 1}, "GET", "/blog/counted")
+	counted(cacheCounts{Visitor: 1}, "GET", "/blog/counted", "Cookie", "PHPSESSID=1")
+	counted(cacheCounts{Other: 1}, "POST", "/blog/counted")
+	counted(cacheCounts{Uncovered: 1}, "GET", "/altro")
+	counted(cacheCounts{Uncovered: 1}, "GET", "/blog/admin")
+	for _, path := range []string{"/blog/cookie", "/blog/private", "/blog/no-store", "/blog/missing"} {
+		counted(cacheCounts{Refused: 1}, "GET", path)
+	}
+	counted(cacheCounts{}, "GET", "/blog/video.mp4")
+
 	// indirizzi e lingue diversi, copie diverse
 	_, first, _ := ask("GET", "/blog/vary", "Accept-Language", "it")
 	_, second, _ := ask("GET", "/blog/vary", "Accept-Language", "en")

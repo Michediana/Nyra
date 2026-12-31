@@ -104,6 +104,9 @@ func (r *record) nginxCacheText(folder, pass string) nginxCache {
 		headers, id, strings.Repeat("|", len(uncacheable)))
 	// nginx non prova le espressioni su un valore vuoto: chi non ha cookie va scritto a parte
 	fmt.Fprintf(&out, "map $http_cookie $nyra_anonymous_%s {\n    default \"\";\n    \"\" 1;\n    %s 1;\n}\n", id, nginxQuote("~"+rules.harmlessCookie()))
+	// solo per le statistiche: perché nginx non salva una risposta ammessa
+	fmt.Fprintf(&out, "map \"$upstream_http_cache_control|$upstream_http_set_cookie\" $nyra_refused_%s {\n    default \"\";\n    %s 1;\n    %s 1;\n}\n",
+		id, nginxQuote(`~*^[^|]*(?:private|no-store|no-cache|max-age=0)`), nginxQuote(`~^[^|]*\|.`))
 	// vince la prima che corrisponde
 	fmt.Fprintf(&out, "map \"$nyra_plain_%[1]s$nyra_anonymous_%[1]s|$request_uri\" $nyra_cache_%[1]s {\n    default \"\";\n", id)
 	line := func(flags, expression, value string) {

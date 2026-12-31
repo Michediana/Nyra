@@ -780,6 +780,28 @@ export const SiteStatsUsageResult = z.object({
 });
 export type SiteStatsUsageResult = z.infer<typeof SiteStatsUsageResult>;
 
+/** Pagine servite dal sito o dalla cache di nginx, senza immagini e altri file. */
+export const SiteCacheStatsResult = z.object({
+  step: z.number().int(),
+  points: z.array(z.object({ at: z.number(), cached: z.number().int(), site: z.number().int() })),
+  hit: z.number().int(),
+  /** Tra le hit, le copie scadute: il sito era in errore o la copia si stava aggiornando. */
+  stale: z.number().int(),
+  miss: z.number().int(),
+  /** Ammesse dalle regole, ma il sito non le lascia salvare. */
+  refused: z.number().int(),
+  /** Il visitatore ha un cookie. */
+  visitor: z.number().int(),
+  /** Senza una regola, o escluse. */
+  uncovered: z.number().int(),
+  /** Moduli, richieste di script, accessi con password. */
+  other: z.number().int(),
+  hitMs: z.number().nullable(),
+  /** Le pagine di miss e refused. */
+  siteMs: z.number().nullable(),
+});
+export type SiteCacheStatsResult = z.infer<typeof SiteCacheStatsResult>;
+
 export const SiteStatsHistoryResult = z.object({
   ...SiteStatsServer,
   step: z.number().int(),

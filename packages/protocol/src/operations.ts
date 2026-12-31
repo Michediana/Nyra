@@ -1231,6 +1231,12 @@ const SiteCacheWriteOperation = z.object({
   payload: z.object({ domain: SiteDomain, enabled: z.boolean() }),
 });
 
+/** Quante pagine serve la cache di nginx, e perché le altre no. */
+const SiteCacheStatsOperation = z.object({
+  type: z.literal("site.cache.stats"),
+  payload: z.object({ domain: SiteDomain, range: SiteStatsRange }),
+});
+
 /** Per quanto il browser tiene immagini, stili e script. */
 const SiteCacheBrowserOperation = z.object({
   type: z.literal("site.cache.browser"),
@@ -1544,6 +1550,7 @@ export const Operation = z.discriminatedUnion("type", [
   SiteWafWriteOperation,
   SiteCacheReadOperation,
   SiteCacheWriteOperation,
+  SiteCacheStatsOperation,
   SiteCacheBrowserOperation,
   SiteCacheRulesOperation,
   SiteCacheClearOperation,

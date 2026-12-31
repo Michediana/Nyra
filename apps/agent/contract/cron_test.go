@@ -26,6 +26,7 @@ func TestCronAndStatsRequests(t *testing.T) {
 	if got := f.ok(t, "viewer", "site.stats.usage", object{}).(object); len(got["sites"].([]any)) != 0 {
 		t.Errorf("unexpected usage: %v", got)
 	}
+	f.fails(t, "viewer", "site.cache.stats", object{"domain": "x.test", "range": "24h"}, "sito non trovato")
 	f.fails(t, "viewer", "site.stats.live", object{"domain": "x.test"}, "sito non trovato")
 	f.fails(t, "viewer", "site.stats.history", object{"domain": "x.test", "range": "24h"}, "sito non trovato")
 	f.fails(t, "viewer", "site.stats.history", object{"domain": "x.test", "range": "1y"}, "invalid request")

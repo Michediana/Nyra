@@ -48,17 +48,18 @@ const (
 
 // statsLine è una riga di stats.jsonl.
 type statsLine struct {
-	At       int64   `json:"t"`
-	Requests int     `json:"r,omitempty"`
-	Bytes    int64   `json:"b,omitempty"`
-	Client   int     `json:"e4,omitempty"`
-	Server   int     `json:"e5,omitempty"`
-	Millis   float64 `json:"ms,omitempty"`  // somma delle durate
-	Timed    int     `json:"n,omitempty"`   // quante richieste hanno una durata
-	CPU      float64 `json:"cpu,omitempty"` // secondi
-	Memory   int64   `json:"mem,omitempty"` // media, in byte
-	PHP      int     `json:"php,omitempty"` // massimo dei processi
-	Limited  int     `json:"lim,omitempty"` // secondi al limite dei processi
+	At       int64       `json:"t"`
+	Requests int         `json:"r,omitempty"`
+	Bytes    int64       `json:"b,omitempty"`
+	Client   int         `json:"e4,omitempty"`
+	Server   int         `json:"e5,omitempty"`
+	Millis   float64     `json:"ms,omitempty"`   // somma delle durate
+	Timed    int         `json:"n,omitempty"`    // quante richieste hanno una durata
+	CPU      float64     `json:"cpu,omitempty"`  // secondi
+	Memory   int64       `json:"mem,omitempty"`  // media, in byte
+	PHP      int         `json:"php,omitempty"`  // massimo dei processi
+	Limited  int         `json:"lim,omitempty"`  // secondi al limite dei processi
+	Cache    cacheCounts `json:"cache,omitzero"` // solo con la cache di nginx
 }
 
 type siteStats struct {
@@ -157,9 +158,10 @@ var stats = struct {
 
 // logFormat è il formato "combined" con in fondo la durata della richiesta, in
 // secondi. Il nome cambia per ogni sito perché per nginx è globale.
-func (r *record) logFormat() (name, definition string) {
+// extra sono i campi in più della cache.
+func (r *record) logFormat(extra string) (name, definition string) {
 	name = "nyra_" + siteHash(r.Domain)
-	return name, "log_format " + name + ` '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" $request_time';` + "\n"
+	return name, "log_format " + name + ` '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" $request_time` + extra + "';\n"
 }
 
 // hit è una riga del log degli accessi. Gli altri campi servono solo in tempo
@@ -170,6 +172,7 @@ type hit struct {
 	millis float64 // -1 se la riga non lo dice: è di prima del formato di Nyra
 	head   []byte  // fino all'orario compreso
 	target []byte  // "GET /pagina HTTP/1.1"
+	cache  string  // vedi cacheLogFields, vuoto se il sito non usa la cache di nginx
 }
 
 // parseHit: nginx scrive le virgolette dei visitatori come \x22, quindi quelle che si
@@ -192,7 +195,9 @@ func parseHit(line []byte) (h hit, ok bool) {
 	h = hit{status: status, millis: -1, head: head, target: target}
 	h.bytes, _ = strconv.ParseInt(string(size), 10, 64)
 	if last := bytes.LastIndexByte(rest, '"'); last >= 0 {
-		if seconds, err := strconv.ParseFloat(string(bytes.TrimSpace(rest[last+1:])), 64); err == nil {
+		duration, cache, _ := strings.Cut(string(bytes.TrimSpace(rest[last+1:])), " ")
+		h.cache = cache
+		if seconds, err := strconv.ParseFloat(duration, 64); err == nil {
 			h.millis = seconds * 1000
 		}
 	}
@@ -299,6 +304,9 @@ func (s *siteStats) read(r *record) error {
 }
 
 func (l *statsLine) add(h hit) {
+	if h.cache != "" {
+		l.Cache.add(h)
+	}
 	l.Requests++
 	l.Bytes += h.bytes
 	switch {

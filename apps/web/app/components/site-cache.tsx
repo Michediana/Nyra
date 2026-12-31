@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { SiteCacheRules, type CacheRules } from "~/components/site-cache-rules";
+import { SiteCacheStats } from "~/components/site-cache-stats";
 import { Button } from "~/components/ui/button";
 import {
   Card,
@@ -185,7 +186,7 @@ export function SiteCache({ site, isAdmin, canOperate }: {
                 </p>
               ) : nginx ? (
                 <p className="text-xs text-muted-foreground">
-                  Per controllare: l&apos;intestazione X-Nyra-Cache della pagina dice HIT se arriva dalla cache.
+                  Per controllare: l&apos;intestazione X-Nyra-Cache della pagina dice HIT se arriva dalla cache. Dopo un deploy da Git si svuota da sola.
                 </p>
               ) : (
                 <p className="text-xs text-muted-foreground">
@@ -195,6 +196,7 @@ export function SiteCache({ site, isAdmin, canOperate }: {
               )}
             </CardFooter>
           </Card>
+          {nginx && saving ? <SiteCacheStats site={site} /> : null}
           <SiteCacheRules
             site={site}
             nginx={nginx}

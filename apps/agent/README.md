@@ -77,6 +77,8 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - OpenLiteSpeed salva una copia sola per HTTP e HTTPS. Un sito che risponde in entrambi non può quindi usare la cache: serve il redirect a HTTPS.
 - Per tutti gli altri siti non statici la cache delle pagine la tiene nginx (`sites/nginxcache.go`), con le stesse regole. Le richieste ammesse passano a una location apposta; le altre non cambiano strada. Qui l'applicazione ha l'ultima parola: `Cache-Control: no-store`, `no-cache` o `private`, `Set-Cookie`, `Vary` e la durata che indica valgono sempre. Le richieste con intestazioni come `X-Forwarded-Host` non sono ammesse: un visitatore potrebbe far finire un indirizzo suo in una pagina che vedono tutti.
 - Al massimo 256 MB per sito, in `/nyra/data/nginx/cachedata`, e meno se il disco è quasi pieno. `X-Nyra-Cache` nella risposta dice se la pagina viene dalla cache. Svuotarla non richiede il reload.
+- Le statistiche della cache (`site.cache.stats`, `sites/cachestats.go`) contano le pagine dal log degli accessi, che nei siti con la cache di nginx ha in fondo anche l'esito e il motivo. Stanno nelle stesse righe di `stats.jsonl`.
+- Dopo un deploy da Git riuscito la cache si svuota da sola, anche quella di OpenLiteSpeed.
 - La cache del browser (`site.cache.browser`) usa `expires`: un anno per i file con la versione nell'indirizzo, un giorno per immagini e caratteri, un'ora per CSS e JavaScript. Se il sito indica una durata, vale la sua; per i siti Node.js e proxy decide sempre l'app.
 - Il test vero è `TestNginxCache`, con `NYRA_TEST_NGINX`.
 - Il modulo LiteSpeed Cache di PrestaShop (provato 1.6.2) conta su ESI, che OpenLiteSpeed non ha: un cliente riceve le pagine con il nome di un altro. Il pannello lo segnala.

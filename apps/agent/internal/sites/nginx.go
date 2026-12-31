@@ -265,7 +265,11 @@ func (r *record) nginxConf() (string, error) {
 	backend = inside + backend
 	names := strings.Join(append([]string{r.Domain}, r.Aliases...), " ")
 	logs := filepath.Join(siteDir(r.Domain), "logs")
-	format, definition := r.logFormat()
+	extra := ""
+	if cache.outside != "" {
+		extra = cacheLogFields(r.Domain)
+	}
+	format, definition := r.logFormat(extra)
 	expiresOutside, expires := r.browserCacheConf()
 	backend = expires + backend
 	outside = definition + outside + cache.outside + expiresOutside

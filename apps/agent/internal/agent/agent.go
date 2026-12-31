@@ -93,6 +93,7 @@ var handlers = map[string]handler{
 	"site.waf.write":        {"admin", sites.WriteWAF},
 	"site.cache.read":       {"viewer", sites.ReadCache},
 	"site.cache.write":      {"admin", sites.WriteCache},
+	"site.cache.stats":      {"viewer", sites.CacheStats},
 	"site.cache.browser":    {"admin", sites.WriteBrowserCache},
 	"site.cache.rules":      {"admin", sites.WriteCacheRules},
 	"site.cache.clear":      {"operator", sites.ClearCache},
@@ -358,7 +359,8 @@ func (a *Agent) handle(request *protocol.Request) (response protocol.Response) {
 		failure = err.Error()
 	}
 	// il pannello le ripete di continuo: riempirebbero il registro
-	repeated := request.Operation.Type == "site.stats.live" || request.Operation.Type == "site.stats.usage"
+	repeated := request.Operation.Type == "site.stats.live" || request.Operation.Type == "site.stats.usage" ||
+		request.Operation.Type == "site.cache.stats"
 	if err != nil || !repeated {
 		if auditErr := a.audit.Record(request, failure); auditErr != nil {
 			log.Printf("cannot write audit log: %v", auditErr)

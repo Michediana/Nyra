@@ -290,6 +290,32 @@ func changeCache(request *protocol.Request, change func(r *record) error) (any, 
 	return result(warning), nil
 }
 
+// clearCache svuota la cache del sito, se la usa.
+func (r *record) clearCache() (warning string, err error) {
+	server, err := stack.Installed(r.cacheServer(), "")
+	if err != nil {
+		return "", err
+	}
+	if server == nil {
+		return "", fmt.Errorf("%s non è installato: installalo dall'App Store", r.cacheServer())
+	}
+	if err := r.emptyCache(*server); err != nil {
+		return "", fmt.Errorf("la cache non è stata svuotata del tutto: %w", err)
+	}
+	if !r.usesLSPHP() {
+		return "", nil
+	}
+	if err := server.Reload(); err != nil {
+		log.Printf("cache of %s: %v", r.Domain, err)
+		return fmt.Sprintf("OpenLiteSpeed non si è ricaricato (è in esecuzione?) e può mostrare ancora pagine vecchie: %v", err), nil
+	}
+	return "", nil
+}
+
+func (r *record) cacheActive() bool {
+	return (r.usesCache() || r.usesNginxCache()) && isEnabled(r.Domain)
+}
+
 func ClearCache(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -297,25 +323,12 @@ func ClearCache(request *protocol.Request) (any, error) {
 	if r == nil {
 		return nil, errNotFound
 	}
-	if !r.usesCache() && !r.usesNginxCache() || !isEnabled(r.Domain) {
+	if !r.cacheActive() {
 		return nil, errors.New("la cache di questo sito non è attiva")
 	}
-	server, err := stack.Installed(r.cacheServer(), "")
+	warning, err := r.clearCache()
 	if err != nil {
 		return nil, err
 	}
-	if server == nil {
-		return nil, fmt.Errorf("%s non è installato: installalo dall'App Store", r.cacheServer())
-	}
-	if err := r.emptyCache(*server); err != nil {
-		return nil, fmt.Errorf("la cache non è stata svuotata del tutto: %w", err)
-	}
-	if !r.usesLSPHP() {
-		return result(""), nil
-	}
-	if err := server.Reload(); err != nil {
-		log.Printf("cache of %s: %v", r.Domain, err)
-		return result(fmt.Sprintf("OpenLiteSpeed non si è ricaricato (è in esecuzione?) e può mostrare ancora pagine vecchie: %v", err)), nil
-	}
-	return result(""), nil
+	return result(warning), nil
 }

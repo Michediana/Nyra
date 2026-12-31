@@ -382,6 +382,7 @@ func (t *gitTask) run() (err error) {
 		return err
 	}
 	t.restartApp()
+	t.clearCache()
 	return nil
 }
 
@@ -565,6 +566,34 @@ func (r *record) prepareTools() error {
 	defer mu.Unlock()
 	// il punto in cui il servizio li monta
 	return errors.Join(os.MkdirAll(filepath.Join(system.Home(), "cli"), 0o755), r.writeCLI())
+}
+
+// clearCache viene dopo il riavvio: prima si salverebbero ancora pagine della versione
+// vecchia. Un problema qui non annulla il deploy, che è riuscito.
+func (t *gitTask) clearCache() {
+	mu.Lock()
+	r := readRecord(t.domain)
+	active := r != nil && r.cacheActive()
+	mu.Unlock()
+	if !active {
+		return
+	}
+	t.say("\n==> Svuoto la cache")
+	if r.Kind == "php" { // OPcache si accorge dei file cambiati ogni due secondi
+		time.Sleep(3 * time.Second)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if r = readRecord(t.domain); r == nil || !r.cacheActive() {
+		return
+	}
+	warning, err := r.clearCache()
+	if err != nil {
+		warning = err.Error()
+	}
+	if warning != "" {
+		t.say("attenzione: %s", warning)
+	}
 }
 
 func (t *gitTask) restartApp() {
