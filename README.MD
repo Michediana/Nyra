@@ -75,6 +75,19 @@ Responsabilità:
 
 #### Compatibilità tra sistemi operativi
 
+| Sistema | x86_64 | ARM64 |
+|---|---|---|
+| Ubuntu 26.04 LTS | Supportato | Non provato, senza MySQL |
+| Ubuntu 24.04 LTS | Supportato | Non provato, senza MySQL |
+| Ubuntu 22.04 LTS | Provato in parte | Non provato, senza MySQL |
+| Debian 13 | Supportato | Non provato, senza MySQL e MongoDB |
+| Debian 12 | Supportato | Non provato, senza MySQL e MongoDB |
+
+- **Requisiti**: apt e systemd. Le derivate, come Linux Mint e Pop!_OS, non sono supportate.
+- **Versioni delle app**: sono quelle che i repository ufficiali pubblicano per ogni sistema. Per esempio, su Ubuntu 26.04 e Debian 13 c'è solo MongoDB 9.0.
+- **Non supportati**: Ubuntu 20.04 e le versioni non LTS, Debian 11 e la famiglia RHEL (AlmaLinux, Rocky Linux, Fedora).
+- **Solo per lo sviluppo**: Windows, dove le installazioni sono simulate, e macOS.
+
 Le differenze tra piattaforme stanno in file separati, scelti in compilazione: `*_unix.go` (`systemctl`, Unix socket) e `*_windows.go` (PowerShell, named pipe). Il gestore pacchetti è apt su Linux, Homebrew su macOS e simulato su Windows.
 
 Permessi, comandi e istruzioni per aggiungere un'operazione sono in [apps/agent/README.md](apps/agent/README.md).
