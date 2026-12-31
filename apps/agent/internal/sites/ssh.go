@@ -398,12 +398,11 @@ func closeJailSessions(jail string) error {
 
 // ------------------------------------------------------------- server SSH
 
-// writeSSHDConf aggiunge il blocco dei siti alla configurazione di sshd. Un
-// errore qui può chiudere fuori chi amministra il server: si controlla che la
-// configurazione sia valida e che per root non cambi niente, altrimenti si torna
-// indietro prima di ricaricare.
-func writeSSHDConf() error {
-	content := fmt.Sprintf(`# Creato da Nyra per l'accesso SSH ai siti: viene riscritto dal pannello.
+// sshdConfig: in AuthenticationMethods niente "any", che fino a OpenSSH 9.6 è un
+// errore se un altro blocco Match imposta la stessa opzione. sshd -t non lo
+// segnala: succede solo quando entra un utente del primo blocco.
+func sshdConfig() string {
+	return fmt.Sprintf(`# Creato da Nyra per l'accesso SSH ai siti: viene riscritto dal pannello.
 # Vale solo per gli utenti dei siti, nel gruppo %[1]s.
 Match Group %[1]s
     ChrootDirectory %[2]s
@@ -425,7 +424,7 @@ Match Group %[4]s
     PasswordAuthentication yes
     KbdInteractiveAuthentication no
     PermitEmptyPasswords no
-    AuthenticationMethods any
+    AuthenticationMethods publickey password
     ForceCommand internal-sftp -d /www -u 022
     DisableForwarding yes
     PermitTunnel no
@@ -433,6 +432,14 @@ Match Group %[4]s
     PermitUserRC no
 Match all
 `, sshGroup, jailDir("%u"), sshKeysFile("%u"), sftpGroup, sftpKeysFile("%u"))
+}
+
+// writeSSHDConf aggiunge il blocco dei siti alla configurazione di sshd. Un
+// errore qui può chiudere fuori chi amministra il server: si controlla che la
+// configurazione sia valida e che per root non cambi niente, altrimenti si torna
+// indietro prima di ricaricare.
+func writeSSHDConf() error {
+	content := sshdConfig()
 	previous, err := os.ReadFile(sshdConf)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

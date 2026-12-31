@@ -2,6 +2,9 @@ package sites
 
 import (
 	"crypto/x509"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +48,45 @@ func TestRenewDue(t *testing.T) {
 		certificate := &x509.Certificate{NotBefore: start, NotAfter: start.AddDate(0, 0, test.days)}
 		if got := renewDue(certificate, now); got != test.want {
 			t.Errorf("%d of %d days: got %v", test.age, test.days, got)
+		}
+	}
+}
+
+// TestSSHDConfig legge la configurazione come farebbe sshd quando entra un utente
+// di un sito o un account SFTP: gli errori di un blocco Match si vedono solo così.
+func TestSSHDConfig(t *testing.T) {
+	config := sshdConfig()
+	if strings.Contains(config, "AuthenticationMethods any") {
+		t.Error("OpenSSH up to 9.6 rejects \"any\" after another Match block")
+	}
+	const sshd = "/usr/sbin/sshd"
+	if _, err := os.Stat(sshd); err != nil {
+		t.Skip("needs sshd")
+	}
+	dir := t.TempDir()
+	key, file := filepath.Join(dir, "key"), filepath.Join(dir, "sshd_config")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	// per nome invece che per gruppo: gli utenti non devono esistere
+	config = strings.NewReplacer("Match Group "+sshGroup+"\n", "Match User site\n", "Match Group "+sftpGroup+"\n", "Match User files\n").Replace(config)
+	if err := os.WriteFile(file, []byte("HostKey "+key+"\n"+config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for user, want := range map[string][]string{
+		"site":  {"authenticationmethods publickey", "passwordauthentication no", "forcecommand none"},
+		"files": {"authenticationmethods publickey password", "passwordauthentication yes", "forcecommand internal-sftp -d /www -u 022"},
+		"other": {"authenticationmethods any", "chrootdirectory none"},
+	} {
+		out, err := exec.Command(sshd, "-T", "-f", file, "-C", "user="+user+",host=x,addr=127.0.0.1").CombinedOutput()
+		if err != nil {
+			t.Errorf("%s: %v: %s", user, err, out)
+			continue
+		}
+		for _, line := range want {
+			if !strings.Contains("\n"+string(out), "\n"+line+"\n") {
+				t.Errorf("%s: missing %q", user, line)
+			}
 		}
 	}
 }
