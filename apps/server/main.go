@@ -58,6 +58,7 @@ func main() {
 	}()
 
 	go api.ProtectPanel(ctx, panelPorts)
+	go api.WatchResources(ctx, db)
 	log.Printf("in ascolto su http://%s", server.Addr)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)

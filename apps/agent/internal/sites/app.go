@@ -160,6 +160,9 @@ func syncApps() string {
 		if err := r.syncLaravel(); err != nil {
 			warnings = append(warnings, r.Domain+", attività e code di Laravel: "+err.Error())
 		}
+		if err := r.syncCron(); err != nil {
+			warnings = append(warnings, r.Domain+", cron: "+err.Error())
+		}
 	}
 	return strings.Join(warnings, "\n")
 }

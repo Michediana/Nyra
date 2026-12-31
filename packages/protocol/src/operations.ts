@@ -18,6 +18,11 @@ import {
   SiteDomain,
   SiteLetsencryptEmail,
   SiteComposerAction,
+  SiteCronCommand,
+  SiteCronId,
+  SiteCronName,
+  SiteCronSchedule,
+  SiteStatsRange,
   SiteLaravelCommand,
   SiteLaravelEnvContent,
   SiteLaravelQueue,
@@ -1132,6 +1137,52 @@ const SiteLaravelLogsOperation = z.object({
   }),
 });
 
+/** Le attività pianificate di un sito, scritte come in un crontab. */
+const SiteCronListOperation = z.object({
+  type: z.literal("site.cron.list"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+/** Senza id ne crea una. */
+const SiteCronSaveOperation = z.object({
+  type: z.literal("site.cron.save"),
+  payload: z.object({
+    domain: SiteDomain,
+    id: SiteCronId.optional(),
+    name: SiteCronName,
+    schedule: SiteCronSchedule,
+    command: SiteCronCommand,
+    enabled: z.boolean(),
+  }),
+});
+
+const SiteCronDeleteOperation = z.object({
+  type: z.literal("site.cron.delete"),
+  payload: z.object({ domain: SiteDomain, id: SiteCronId }),
+});
+
+/** La avvia subito, o la interrompe. */
+const SiteCronRunOperation = z.object({
+  type: z.literal("site.cron.run"),
+  payload: z.object({ domain: SiteDomain, id: SiteCronId, running: z.boolean() }),
+});
+
+const SiteCronLogsOperation = z.object({
+  type: z.literal("site.cron.logs"),
+  payload: z.object({ domain: SiteDomain, id: SiteCronId, tail: z.number().int().min(1).max(5000).default(200) }),
+});
+
+/** Gli ultimi minuti di traffico e risorse. Il pannello la ripete ogni due secondi. */
+const SiteStatsLiveOperation = z.object({
+  type: z.literal("site.stats.live"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SiteStatsHistoryOperation = z.object({
+  type: z.literal("site.stats.history"),
+  payload: z.object({ domain: SiteDomain, range: SiteStatsRange }),
+});
+
 /** Le direttive aggiunte a mano e la configurazione che Nyra genera. */
 const SiteConfigReadOperation = z.object({
   type: z.literal("site.config.read"),
@@ -1465,6 +1516,13 @@ export const Operation = z.discriminatedUnion("type", [
   SiteLaravelEnvWriteOperation,
   SiteLaravelWriteOperation,
   SiteLaravelLogsOperation,
+  SiteCronListOperation,
+  SiteCronSaveOperation,
+  SiteCronDeleteOperation,
+  SiteCronRunOperation,
+  SiteCronLogsOperation,
+  SiteStatsLiveOperation,
+  SiteStatsHistoryOperation,
   SiteConfigReadOperation,
   SiteConfigWriteOperation,
   SitePhpReadOperation,

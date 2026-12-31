@@ -91,6 +91,24 @@ La scheda App di un sito Node.js (`site.app.*`; `internal/sites/app.go`, `restar
 - **Prepara e avvia** legge il `package.json`, propone i comandi, installa, compila e riavvia con l'utente del sito. Riconosce npm, pnpm e yarn. Usa `npm install` e non `npm ci`, che cancellerebbe `node_modules` mentre l'app lo usa.
 - "Ferma" lascia attivo il sito, che risponde 502, e vale anche dopo un riavvio del server.
 
+### Cron
+
+La scheda Cron di un sito (`site.cron.*`, `internal/sites/cron.go`, `cronschedule.go`).
+
+- L'orario è quello di un crontab, ma ogni attività è un timer e un servizio di systemd, con l'utente del sito e le protezioni degli altri servizi. Si vedono così esito, log e prossima esecuzione, e un'attività ancora in corso non parte due volte. Dopo 24 ore viene interrotta.
+- I comandi possono contenere password: stanno in file leggibili solo da root, arrivano alla shell dallo standard input e il pannello li mostra solo agli admin.
+- Con il sito spento le attività sono ferme. Al massimo 50 per sito; i siti proxy non ne hanno.
+- Il test vero è `TestCronReal`, con `NYRA_TEST_CRON=1`.
+
+### Statistiche
+
+La scheda Statistiche (`site.stats.*`, `internal/sites/stats.go`, `statsprocs.go`).
+
+- Il traffico viene dal log degli accessi di nginx, che per ogni sito ha un formato suo: quello "combined" con in fondo il tempo di risposta. Dopo un aggiornamento dell'agent le configurazioni vecchie si rigenerano all'avvio.
+- CPU e RAM sono quelle dei processi dell'utente del sito, letti da `/proc`: il database non c'è, e un processo più breve di una lettura può sfuggire.
+- I processi PHP contati sono quelli che stanno eseguendo una pagina, non quelli accesi in attesa: lo dice `/proc/<pid>/syscall`. I thread di FrankenPHP da fuori non si contano.
+- Lo storico ha una riga ogni 5 minuti, per 30 giorni. Il dettaglio in tempo reale si raccoglie solo mentre qualcuno guarda; `site.stats.live`, chiesta ogni 2 secondi, finisce nell'audit log solo se fallisce.
+
 ## Docker
 
 - I viewer non possono leggere i file compose.
@@ -381,6 +399,7 @@ NYRA_TEST_SSH=1 go test -run TestSiteSFTPReal ./contract   # come root, dove l'n
 NYRA_TEST_SSH=1 go test -run TestSiteFTPSReal ./contract   # come sopra: FTPS, installa vsftpd
 NYRA_TEST_NGINX=/nyra/server/nginx/current/usr/sbin/nginx go test -run WAF ./internal/sites   # regole del WAF; NYRA_TEST_WAF_URLS=<file> prova anche indirizzi veri, che non devono essere bloccati
 NYRA_TEST_LARAVEL=8.5 go test -run TestLaravelReal ./contract   # come root, dove nginx e PHP di Nyra ci sono già: un progetto Laravel da GitHub, con attività e code
+NYRA_TEST_CRON=1 go test -run TestCronReal ./contract   # come root, dove l'nginx di Nyra c'è già: cron e statistiche di un sito
 NYRA_TEST_GIT=1 go test -run TestGitReal ./contract   # come sopra: deploy da Git, webhook, script e coda, con nginx, PHP e Node.js
 NYRA_TEST_GIT=1 go test -run TestGitAccessReal ./contract   # come sopra: deploy key, token, sottomoduli e git push
 NYRA_TEST_FRANKENPHP=8.5 go test -run TestFrankenPHPReal ./contract   # come root, dove l'nginx di Nyra c'è già: un sito con FrankenPHP, classico e worker

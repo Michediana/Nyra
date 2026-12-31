@@ -5,7 +5,9 @@ package contract
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"math/big"
@@ -84,7 +86,8 @@ func (w webserver) warning(t *testing.T, opType string, payload object, want str
 
 func (w webserver) conf(t *testing.T, domain, want string) {
 	t.Helper()
-	w.content(t, "sites/"+domain+"/nginx.conf", strings.NewReplacer("ROOT", w.root).Replace(want))
+	sum := sha256.Sum256([]byte(domain))
+	w.content(t, "sites/"+domain+"/nginx.conf", strings.NewReplacer("ROOT", w.root, "FORMAT", "nyra_"+hex.EncodeToString(sum[:5])).Replace(want))
 }
 
 func (w webserver) missing(t *testing.T, name string) {
@@ -96,10 +99,11 @@ func (w webserver) missing(t *testing.T, name string) {
 
 const header = `# Generato da Nyra per %[1]s: non modificare a mano, viene
 # sovrascritto a ogni salvataggio dal pannello.
+log_format FORMAT '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" $request_time';
 server {
     listen 80;
     server_name %[2]s;
-    access_log ROOT/sites/%[1]s/logs/access.log;
+    access_log ROOT/sites/%[1]s/logs/access.log FORMAT;
     error_log ROOT/sites/%[1]s/logs/error.log;
     location ^~ /.well-known/acme-challenge/ {
         root ROOT/www/%[1]s;
@@ -136,7 +140,7 @@ func TestSiteLifecycle(t *testing.T) {
 	delete(got, "createdAt")
 	want := object{
 		"domain": "a.test", "aliases": []any{}, "kind": "static", "phpVersion": nil, "proxyPort": nil, "nodeVersion": nil, "startCommand": nil, "appState": nil,
-		"engine": "nginx", "publicDir": "", "rewrite": "default", "certificateReady": false, "enabled": true, "root": w.root + "/www/a.test",
+		"engine": "nginx", "publicDir": "", "rewrite": "default", "worker": "none", "certificateReady": false, "enabled": true, "root": w.root + "/www/a.test",
 		"filesPath": "/www/a.test", "databases": []any{}, "certificateExpiresAt": nil, "certificateError": nil,
 		"ssl": object{"mode": "none", "certPath": nil, "keyPath": nil, "redirectHttp": true, "letsencryptEmail": nil},
 	}
@@ -581,7 +585,7 @@ server {
     server_name a.test www.a.test;
     ssl_certificate ROOT/le/live/a.test/fullchain.pem;
     ssl_certificate_key ROOT/le/live/a.test/privkey.pem;
-    access_log ROOT/sites/a.test/logs/access.log;
+    access_log ROOT/sites/a.test/logs/access.log FORMAT;
     error_log ROOT/sites/a.test/logs/error.log;
 ` + staticBackend
 	w.conf(t, "a.test", redirect+tls)

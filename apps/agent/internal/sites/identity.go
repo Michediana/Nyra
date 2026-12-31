@@ -24,9 +24,14 @@ import (
 // caratteri ammessi. Dipende solo dal dominio, così un sito ricreato ritrova i
 // suoi file; per lo stesso motivo l'utente non viene tolto con il sito.
 func siteUser(domain string) string {
-	sum := sha256.Sum256([]byte(domain))
 	readable := strings.ReplaceAll(domain, ".", "-")
-	return "site-" + readable[:min(16, len(readable))] + "-" + hex.EncodeToString(sum[:5])
+	return "site-" + readable[:min(16, len(readable))] + "-" + siteHash(domain)
+}
+
+// siteHash distingue i nomi globali di un sito da quelli degli altri.
+func siteHash(domain string) string {
+	sum := sha256.Sum256([]byte(domain))
+	return hex.EncodeToString(sum[:5])
 }
 
 func siteData(account string) string { return filepath.Join(system.SiteData(), account) }

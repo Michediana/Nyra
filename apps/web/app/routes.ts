@@ -15,6 +15,7 @@ export default [
     route("webserver", "routes/webserver.tsx"),
     route("webserver/:domain", "routes/webserver.site.tsx"),
     route("database", "routes/database.tsx"),
+    route("monitor", "routes/monitor.tsx"),
     route("memory", "routes/memory.tsx"),
     route("backups", "routes/backups.tsx"),
     route("firewall", "routes/firewall.tsx"),

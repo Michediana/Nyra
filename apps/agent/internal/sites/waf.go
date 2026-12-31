@@ -1,13 +1,10 @@
 package sites
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -178,9 +175,8 @@ func (s wafSettings) conf(domain, logFile, custom string) (outside, inside strin
 	if s.Mode == "off" {
 		return "", ""
 	}
-	sum := sha256.Sum256([]byte(domain))
 	// nomi diversi per ogni sito: per nginx sono globali
-	name := func(suffix string) string { return "waf_" + hex.EncodeToString(sum[:5]) + "_" + suffix }
+	name := func(suffix string) string { return "waf_" + siteHash(domain) + "_" + suffix }
 	variable := func(suffix string) string { return "$" + name(suffix) }
 	var out strings.Builder
 
@@ -285,32 +281,6 @@ func (r *record) wafConf() (outside, inside string, err error) {
 	}
 	outside, inside = r.WAF.conf(r.Domain, r.wafLog(), custom)
 	return outside, inside, nil
-}
-
-// refreshWAF porta nei siti le regole di una versione nuova di Nyra.
-func refreshWAF() {
-	mu.Lock()
-	defer mu.Unlock()
-	for _, r := range records() {
-		if r.WAF == nil || r.WAF.Mode == "off" {
-			continue
-		}
-		previous, err := os.ReadFile(confFile(r.Domain))
-		if err != nil {
-			continue
-		}
-		current, err := r.nginxConf()
-		if err != nil || current == string(previous) {
-			continue
-		}
-		err = system.WriteAtomic(confFile(r.Domain), []byte(current), 0o644)
-		if err == nil && isEnabled(r.Domain) {
-			_, err = testAndReload()
-		}
-		if err != nil {
-			log.Printf("waf of %s: %v", r.Domain, rollback(err, system.WriteAtomic(confFile(r.Domain), previous, 0o644)))
-		}
-	}
 }
 
 // ------------------------------------------------------------------ operazioni

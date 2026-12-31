@@ -1,4 +1,4 @@
-// Package store contiene utenti e sessioni, su SQLite.
+// Package store contiene utenti, sessioni e storico delle risorse, su SQLite.
 package store
 
 import (
@@ -82,6 +82,7 @@ var migrations = []struct {
 	{"0000_workable_mole_man.sql", 1783001648847},
 	{"0001_odd_dracula.sql", 1783005832635},
 	{"0002_file_favorites.sql", 1798416000000},
+	{"0003_metrics.sql", 1798675200000},
 }
 
 func migrate(db *sql.DB) error {

@@ -82,10 +82,10 @@ func (r *record) stopJail() error {
 
 // syncCLI prepara i comandi php, composer, node, mysql e psql per la riga di comando, con le
 // versioni del sito o, se non ne usa, le più recenti: servono all'accesso SSH,
-// agli script di deploy e ai servizi di Laravel. La cartella è montata
+// agli script di deploy, al cron e ai servizi di Laravel. La cartella è montata
 // nella gabbia: le modifiche valgono subito, anche per le sessioni aperte.
 func (r *record) syncCLI() error {
-	if len(r.SSHKeys) == 0 && !r.hasGit() && !r.Laravel.active() {
+	if len(r.SSHKeys) == 0 && !r.hasGit() && !r.Laravel.active() && !r.hasCron() {
 		return nil
 	}
 	return r.writeCLI()

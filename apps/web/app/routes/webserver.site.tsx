@@ -10,6 +10,8 @@ import {
 import {
   ArchiveIcon,
   ArrowLeftIcon,
+  ChartLineIcon,
+  ClockIcon,
   DatabaseIcon,
   ExternalLinkIcon,
   FileCodeIcon,
@@ -46,6 +48,7 @@ import { SiteCaGuide } from "~/components/site-ca-guide";
 import { SiteCache } from "~/components/site-cache";
 import { SiteComposer } from "~/components/site-composer";
 import { SiteConfig } from "~/components/site-config";
+import { SiteCron } from "~/components/site-cron";
 import { SiteDatabases } from "~/components/site-databases";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
 import { SiteGitTab } from "~/components/site-git";
@@ -54,6 +57,7 @@ import { SiteLaravel, useLaravel } from "~/components/site-laravel";
 import { SiteLogs } from "~/components/site-logs";
 import { SiteSftp } from "~/components/site-sftp";
 import { SiteSsh } from "~/components/site-ssh";
+import { SiteStats } from "~/components/site-stats";
 import { SiteWaf } from "~/components/site-waf";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
 import { Badge } from "~/components/ui/badge";
@@ -497,7 +501,7 @@ function SitePage({
   // una shell può tutto sul sito: solo per gli admin, come il terminale del server
   const hasTerminal = isAdmin && site.kind !== "proxy";
   const laravel = useLaravel(site, searchParams.get("tab") === "laravel");
-  const tabs = ["general", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(laravel.found ? ["laravel"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
+  const tabs = ["general", "stats", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(laravel.found ? ["laravel"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), ...(site.kind === "proxy" ? [] : ["cron"]), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -600,6 +604,10 @@ function SitePage({
             <SettingsIcon />
             Generale
           </TabsTrigger>
+          <TabsTrigger value="stats">
+            <ChartLineIcon />
+            Statistiche
+          </TabsTrigger>
           {site.kind === "node" ? (
             <TabsTrigger value="app">
               <HexagonIcon />
@@ -630,6 +638,12 @@ function SitePage({
               Cache
             </TabsTrigger>
           ) : null}
+          {site.kind === "proxy" ? null : (
+            <TabsTrigger value="cron">
+              <ClockIcon />
+              Cron
+            </TabsTrigger>
+          )}
           <TabsTrigger value="git">
             <GitBranchIcon />
             Git
@@ -710,6 +724,14 @@ function SitePage({
             <SiteCache site={site} isAdmin={isAdmin} canOperate={canOperate} />
           </TabsContent>
         ) : null}
+        <TabsContent value="stats" className="max-w-none!">
+          <SiteStats site={site} />
+        </TabsContent>
+        {site.kind === "proxy" ? null : (
+          <TabsContent value="cron">
+            <SiteCron site={site} isAdmin={isAdmin} canOperate={canOperate} />
+          </TabsContent>
+        )}
         <TabsContent value="git">
           <SiteGitTab site={site} isAdmin={isAdmin} canOperate={canOperate} />
         </TabsContent>

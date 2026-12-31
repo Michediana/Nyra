@@ -41,5 +41,6 @@ func main() {
 	go sites.Watch()
 	go files.WatchTrash()
 	go sites.WatchPushes()
+	go sites.WatchStats()
 	log.Fatal(agent.New(validator, auditLog).Serve(listener))
 }

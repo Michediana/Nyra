@@ -668,3 +668,107 @@ export const SiteLaravelEnvResult = z.object({
 });
 
 export const SiteLaravelLogsResult = z.object({ logs: z.string(), files: z.array(z.string()) });
+
+// --------------------------------------------------------------------- cron
+
+export const SiteCronId = z.string().regex(/^[a-z0-9]{8}$/, "invalid cron id");
+export const SiteCronName = z.string().regex(/^[^\x00-\x20\x7f][^\x00-\x1f\x7f]{0,63}$/, "invalid cron name");
+/** Cinque campi o una scorciatoia come @daily: il significato lo controlla l'agent. */
+export const SiteCronSchedule = z.string().max(200).regex(/^[A-Za-z0-9@*,/ -]+$/, "invalid schedule");
+/** Una o più righe di bash. */
+export const SiteCronCommand = z.string().min(1).max(8192).regex(/^[^\x00-\x08\x0b-\x1f\x7f]*$/, "invalid command");
+
+export const SiteCronListResult = z.object({
+  /** Perché il sito non può averne, null se può. */
+  problem: z.string().nullable(),
+  /** Il fuso orario del server, che vale per gli orari. */
+  timezone: z.string(),
+  jobs: z.array(
+    z.object({
+      id: SiteCronId,
+      name: z.string(),
+      schedule: z.string(),
+      /** Può contenere password: null per chi non è admin. */
+      command: z.string().nullable(),
+      enabled: z.boolean(),
+      running: z.boolean(),
+      nextRunAt: z.string().nullable(),
+      lastStartedAt: z.string().nullable(),
+      lastFinishedAt: z.string().nullable(),
+      /** Null se non è mai finita. */
+      lastSuccess: z.boolean().nullable(),
+      /** Codice di uscita, segnale o "timeout"; vuoto se è riuscita. */
+      lastError: z.string(),
+    }),
+  ),
+});
+export type SiteCronListResult = z.infer<typeof SiteCronListResult>;
+
+// -------------------------------------------------------------- statistiche
+
+export const SiteStatsRange = z.enum(["24h", "7d", "30d"]);
+export type SiteStatsRange = z.infer<typeof SiteStatsRange>;
+
+const SiteStatsServer = {
+  cores: z.number().int(),
+  /** RAM del server, 0 se non si può leggere. */
+  totalMemoryBytes: z.number(),
+  /** False se i processi del sito non si distinguono da quelli degli altri. */
+  resources: z.boolean(),
+  /** Quanti processi PHP può avere insieme; null se non si contano. */
+  phpLimit: z.number().int().nullable(),
+  /** Limite di memoria dell'app Node.js, null se non c'è. */
+  memoryLimitBytes: z.number().nullable(),
+};
+
+const SiteStatsTop = z.array(
+  z.object({ name: z.string(), requests: z.number().int(), averageMs: z.number().nullable() }),
+);
+
+export const SiteStatsLiveResult = z.object({
+  ...SiteStatsServer,
+  /** Secondi di ogni punto di traffic. */
+  step: z.number().int(),
+  /** I punti senza richieste ci sono lo stesso; at è in secondi. */
+  traffic: z.array(
+    z.object({ at: z.number(), requests: z.number().int(), errors: z.number().int(), bytes: z.number() }),
+  ),
+  /** Comincia quando qualcuno apre la pagina. */
+  usage: z.array(
+    z.object({
+      at: z.number(),
+      /** Percentuale di tutto il server. */
+      cpuPercent: z.number(),
+      memoryBytes: z.number(),
+      php: z.number().int(),
+    }),
+  ),
+  /** Il resto riguarda gli ultimi cinque minuti. */
+  requests: z.number().int(),
+  averageMs: z.number().nullable(),
+  statuses: z.array(z.object({ status: z.number().int(), requests: z.number().int() })),
+  pages: SiteStatsTop,
+  visitors: SiteStatsTop,
+});
+export type SiteStatsLiveResult = z.infer<typeof SiteStatsLiveResult>;
+
+export const SiteStatsHistoryResult = z.object({
+  ...SiteStatsServer,
+  step: z.number().int(),
+  points: z.array(
+    z.object({
+      at: z.number(),
+      requests: z.number().int(),
+      bytes: z.number(),
+      clientErrors: z.number().int(),
+      serverErrors: z.number().int(),
+      averageMs: z.number().nullable(),
+      cpuPercent: z.number(),
+      memoryBytes: z.number(),
+      phpPeak: z.number().int(),
+      /** Secondi passati con tutti i processi PHP occupati. */
+      limitedSeconds: z.number().int(),
+    }),
+  ),
+});
+export type SiteStatsHistoryResult = z.infer<typeof SiteStatsHistoryResult>;

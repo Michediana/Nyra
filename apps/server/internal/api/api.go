@@ -50,6 +50,8 @@ func New(st *store.Store, webDir string, panelPorts []int) http.Handler {
 	api.HandleFunc("POST /api/auth/totp/enable", s.require("viewer", s.totpEnable))
 	api.HandleFunc("POST /api/auth/totp/disable", s.require("viewer", s.totpDisable))
 	api.HandleFunc("GET /api/system/metrics", s.require("viewer", s.metrics))
+	api.HandleFunc("GET /api/system/history", s.require("viewer", s.resourceHistory))
+	api.HandleFunc("PUT /api/system/history/retention", s.require("admin", s.setRetention))
 	api.HandleFunc("GET /api/system/processes", s.require("viewer", s.processes))
 	api.HandleFunc("GET /api/terminal/ws", s.require("admin", s.terminal))
 	api.HandleFunc("GET /api/apps", s.require("viewer", s.apps))

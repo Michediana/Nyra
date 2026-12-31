@@ -200,6 +200,15 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/sites/laravel/env":         {role: "admin", operation: "site.laravel.env.write", fields: []string{"domain", "content", "revision"}, bodyLimit: 600 << 10, result: true},
 	"GET /api/sites/laravel/logs":         {role: "viewer", operation: "site.laravel.logs", fields: []string{"domain", "source", "file", "tail"}, result: true},
 
+	"GET /api/sites/cron":         {role: "viewer", operation: "site.cron.list", fields: []string{"domain"}, result: true},
+	"POST /api/sites/cron":        {role: "admin", operation: "site.cron.save", fields: []string{"domain", "id", "name", "schedule", "command", "enabled"}, result: true},
+	"POST /api/sites/cron/delete": {role: "admin", operation: "site.cron.delete", fields: []string{"domain", "id"}, result: true},
+	"POST /api/sites/cron/run":    {role: "operator", operation: "site.cron.run", fields: []string{"domain", "id", "running"}},
+	"GET /api/sites/cron/logs":    {role: "operator", operation: "site.cron.logs", fields: []string{"domain", "id", "tail"}, result: true},
+
+	"GET /api/sites/stats/live":    {role: "viewer", operation: "site.stats.live", fields: []string{"domain"}, result: true},
+	"GET /api/sites/stats/history": {role: "viewer", operation: "site.stats.history", fields: []string{"domain", "range"}, result: true},
+
 	"POST /api/sites/databases/link":   {role: "admin", operation: "site.database.link", fields: []string{"domain", "instanceId", "name"}},
 	"POST /api/sites/databases/unlink": {role: "admin", operation: "site.database.unlink", fields: []string{"domain", "instanceId", "name"}},
 }

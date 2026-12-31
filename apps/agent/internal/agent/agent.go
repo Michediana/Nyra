@@ -138,6 +138,16 @@ var handlers = map[string]handler{
 	"site.laravel.env.write":   {"admin", sites.WriteLaravelEnv},
 	"site.laravel.write":       {"admin", sites.WriteLaravel},
 
+	// un comando qualsiasi è come avere una shell, e può contenere password
+	"site.cron.list":   {"viewer", sites.CronJobs}, // i comandi solo agli admin
+	"site.cron.save":   {"admin", sites.SaveCron},
+	"site.cron.delete": {"admin", sites.DeleteCron},
+	"site.cron.run":    {"operator", sites.RunCron},
+	"site.cron.logs":   {"operator", sites.CronLogs},
+
+	"site.stats.live":    {"viewer", sites.LiveStats},
+	"site.stats.history": {"viewer", sites.StatsHistory},
+
 	"site.terminal": {"admin", sites.OpenTerminal},
 
 	"site.database.link":   {"admin", sites.LinkDatabase},
@@ -345,9 +355,12 @@ func (a *Agent) handle(request *protocol.Request) (response protocol.Response) {
 	if err != nil {
 		failure = err.Error()
 	}
-	if auditErr := a.audit.Record(request, failure); auditErr != nil {
-		log.Printf("cannot write audit log: %v", auditErr)
-		return internalError(request.ID)
+	// il pannello la ripete ogni due secondi: riempirebbe il registro
+	if err != nil || request.Operation.Type != "site.stats.live" {
+		if auditErr := a.audit.Record(request, failure); auditErr != nil {
+			log.Printf("cannot write audit log: %v", auditErr)
+			return internalError(request.ID)
+		}
 	}
 	if err != nil {
 		return protocol.Response{ID: request.ID, Error: failure}

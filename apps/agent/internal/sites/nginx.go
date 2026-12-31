@@ -251,8 +251,10 @@ func (r *record) nginxConf() (string, error) {
 	backend = inside + backend
 	names := strings.Join(append([]string{r.Domain}, r.Aliases...), " ")
 	logs := filepath.Join(siteDir(r.Domain), "logs")
-	logConf := fmt.Sprintf("    access_log %s;\n    error_log %s;\n",
-		filepath.Join(logs, "access.log"), filepath.Join(logs, "error.log"))
+	format, definition := r.logFormat()
+	outside = definition + outside
+	logConf := fmt.Sprintf("    access_log %s %s;\n    error_log %s;\n",
+		filepath.Join(logs, "access.log"), format, filepath.Join(logs, "error.log"))
 	https := r.certificateReady()
 
 	var conf strings.Builder

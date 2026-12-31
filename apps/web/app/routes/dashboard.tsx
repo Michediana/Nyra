@@ -31,6 +31,7 @@ const pageTitles: Record<string, string> = {
   "/database": "Database",
   "/backups": "Backup",
   "/memory": "Memoria",
+  "/monitor": "Monitor risorse",
   "/firewall": "Firewall",
   "/updates": "Aggiornamenti di sistema",
   "/terminal": "Terminale",

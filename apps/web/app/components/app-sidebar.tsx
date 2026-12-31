@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router";
 import {
+  ChartLineIcon,
   ContainerIcon,
   DatabaseIcon,
   FolderIcon,
@@ -30,6 +31,11 @@ const navMain = [
     title: "Dashboard",
     url: "/",
     icon: <LayoutDashboardIcon />,
+  },
+  {
+    title: "Monitor risorse",
+    url: "/monitor",
+    icon: <ChartLineIcon />,
   },
   {
     title: "File manager",

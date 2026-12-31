@@ -89,6 +89,15 @@
     --chart-3: oklch(0.56 0.24 277);
     --chart-4: oklch(0.54 0.275 294);
     --chart-5: oklch(0.42 0.21 268);
+    /* linee di uno stesso grafico: si distinguono anche con il daltonismo, in quest'ordine */
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-3: #00b894;
+    --series-4: #f2a600;
+    --series-5: #ee7fac;
+    --series-6: #008a17;
+    --series-7: #6a4ce2;
+    --series-8: #ec4647;
     --radius: 0.75rem;
     --sidebar: oklch(0.982 0.008 268);
     --sidebar-foreground: oklch(0.28 0.07 268);
@@ -138,6 +147,14 @@
     --chart-3: oklch(0.65 0.19 278);
     --chart-4: oklch(0.67 0.21 298);
     --chart-5: oklch(0.86 0.07 262);
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
     --sidebar: oklch(0.19 0.05 268);
     --sidebar-foreground: oklch(0.9 0.025 268);
     --sidebar-primary: oklch(0.69 0.165 266);

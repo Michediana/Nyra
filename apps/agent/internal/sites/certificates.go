@@ -30,11 +30,64 @@ const (
 func Watch() {
 	cleanRestores()
 	cleanApps()
-	refreshWAF()
+	refreshConfs()
 	for {
 		watchOnce()
 		time.Sleep(watchEvery)
 	}
+}
+
+// refreshConfs porta nei siti la configurazione di una versione nuova di Nyra, per
+// esempio le regole del WAF: tutti insieme, o uno per volta se qualcuno non la accetta.
+func refreshConfs() {
+	mu.Lock()
+	defer mu.Unlock()
+	outdated := []*record{}
+	for _, r := range records() {
+		previous, err := os.ReadFile(confFile(r.Domain))
+		if err != nil {
+			continue
+		}
+		if current, err := r.nginxConf(); err == nil && current != string(previous) {
+			outdated = append(outdated, r)
+		}
+	}
+	if len(outdated) == 0 || refreshConf(outdated...) == nil {
+		return
+	}
+	for _, r := range outdated {
+		if err := refreshConf(r); err != nil {
+			log.Printf("configuration of %s: %v", r.Domain, err)
+		}
+	}
+}
+
+func refreshConf(sites ...*record) error {
+	previous, reload := map[string][]byte{}, false
+	var err error
+	for _, r := range sites {
+		content, readErr := os.ReadFile(confFile(r.Domain))
+		conf, confErr := r.nginxConf()
+		if err = errors.Join(readErr, confErr); err != nil {
+			break
+		}
+		previous[r.Domain] = content
+		if err = system.WriteAtomic(confFile(r.Domain), []byte(conf), 0o644); err != nil {
+			break
+		}
+		reload = reload || isEnabled(r.Domain)
+	}
+	if err == nil && reload {
+		_, err = testAndReload()
+	}
+	if err == nil {
+		return nil
+	}
+	restored := []error{}
+	for domain, content := range previous {
+		restored = append(restored, system.WriteAtomic(confFile(domain), content, 0o644))
+	}
+	return rollback(err, restored...)
 }
 
 func watchOnce() {
@@ -62,6 +115,11 @@ func watchOnce() {
 		if r.Laravel.active() { // la versione di PHP può essere cambiata
 			if err := r.syncLaravel(); err != nil {
 				log.Printf("laravel services of %s: %v", r.Domain, err)
+			}
+		}
+		if r.hasCron() {
+			if err := r.syncCron(); err != nil {
+				log.Printf("cron of %s: %v", r.Domain, err)
 			}
 		}
 	}

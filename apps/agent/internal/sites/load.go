@@ -28,25 +28,33 @@ func Loads() []Load {
 		if !isEnabled(r.Domain) {
 			continue
 		}
-		switch {
-		case r.runsApp() && r.NodeVersion != nil:
-			out = append(out, Load{Domain: r.Domain, App: "node", Series: *r.NodeVersion, Service: r.service(), MemoryLimit: r.memoryLimit()})
-		case r.Kind == "php" && r.PHPVersion != nil:
-			load := Load{Domain: r.Domain, App: r.phpApp(), Series: *r.PHPVersion, Processes: r.phpProcesses()}
-			if load.App != "php" {
-				load.Service = phpService{r, load.App}.name() + ".service"
-			}
-			// comprese le direttive scritte a mano, se si capiscono
-			if options, err := r.phpOptions(); err == nil {
-				load.Processes = options.processes
-				if match := memoryLimit.FindStringSubmatch(options.ini.String()); match != nil {
-					load.MemoryLimit = match[1]
-				}
-			}
-			out = append(out, load)
+		if load := r.load(); load != nil {
+			out = append(out, *load)
 		}
 	}
 	return out
+}
+
+// load è nil se il sito non esegue codice.
+func (r *record) load() *Load {
+	switch {
+	case r.runsApp() && r.NodeVersion != nil:
+		return &Load{Domain: r.Domain, App: "node", Series: *r.NodeVersion, Service: r.service(), MemoryLimit: r.memoryLimit()}
+	case r.Kind == "php" && r.PHPVersion != nil:
+		load := &Load{Domain: r.Domain, App: r.phpApp(), Series: *r.PHPVersion, Processes: r.phpProcesses()}
+		if load.App != "php" {
+			load.Service = phpService{r, load.App}.name() + ".service"
+		}
+		// comprese le direttive scritte a mano, se si capiscono
+		if options, err := r.phpOptions(); err == nil {
+			load.Processes = options.processes
+			if match := memoryLimit.FindStringSubmatch(options.ini.String()); match != nil {
+				load.MemoryLimit = match[1]
+			}
+		}
+		return load
+	}
+	return nil
 }
 
 // MemoryLimitMB legge "256M"; nil se è senza limite.

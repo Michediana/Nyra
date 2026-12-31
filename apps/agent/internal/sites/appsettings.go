@@ -173,7 +173,7 @@ func writeApp(payload protocol.Object) (mutateResult, error) {
 		return mutateResult{}, err
 	}
 	warning, err := r.syncApp()
-	return result(warning), err
+	return result(warning), errors.Join(err, r.syncCron()) // il cron usa le stesse variabili
 }
 
 // PowerApp accende o ferma l'app. Il sito resta attivo: da ferma i visitatori
