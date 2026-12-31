@@ -22,8 +22,14 @@ const cacheFolder = "cachedata"
 
 // cacheProblem dice perché il sito non può usare la cache, vuoto se può.
 func (r *record) cacheProblem() string {
+	if r.Kind == "static" {
+		return "Un sito statico non ne ha bisogno: le sue pagine sono già pronte."
+	}
 	if !r.usesLSPHP() {
-		return "La cache LiteSpeed funziona solo con i siti PHP serviti da OpenLiteSpeed."
+		if r.User == "" {
+			return "Serve l'nginx di Nyra: installalo dall'App Store."
+		}
+		return "" // la salva nginx, che tiene separati HTTP e HTTPS
 	}
 	// OpenLiteSpeed salva una copia sola per HTTP e HTTPS: il rinvio a HTTPS
 	// deciso dall'applicazione arriverebbe anche a chi ci è già, all'infinito
@@ -33,10 +39,22 @@ func (r *record) cacheProblem() string {
 	return ""
 }
 
-func (r *record) usesCache() bool { return r.Cache && r.cacheProblem() == "" }
+// usesCache riguarda LSCache; per nginx c'è usesNginxCache.
+func (r *record) usesCache() bool { return r.usesLSPHP() && r.Cache && r.cacheProblem() == "" }
+
+// cacheServer è l'app che tiene la cache del sito.
+func (r *record) cacheServer() string {
+	if r.usesLSPHP() {
+		return "openlitespeed"
+	}
+	return "nginx"
+}
 
 // cacheName cambia con HTTPS: le pagine salvate prima contengono indirizzi http.
 func (r *record) cacheName() string {
+	if !r.usesLSPHP() {
+		return r.User + "-" + r.nginxCacheID()
+	}
 	name := r.User
 	if r.certificateReady() {
 		name += "-https"
@@ -107,14 +125,18 @@ func prepareCaches(server stack.Instance, sites []*record) error {
 // dropCaches toglie quelle che nessun sito usa più. Le altre cartelle possono
 // essere di una cache accesa a mano per tutto il server.
 func dropCaches(server stack.Instance, sites []*record) error {
-	if !exists(server.Data(cacheFolder)) {
-		return nil
-	}
 	used := map[string]bool{}
 	for _, r := range sites {
 		if r.usesCache() {
 			used[r.cacheName()] = true
 		}
+	}
+	return dropFolders(server, used)
+}
+
+func dropFolders(server stack.Instance, used map[string]bool) error {
+	if !exists(server.Data(cacheFolder)) {
+		return nil
 	}
 	root, err := cacheRoot(server)
 	if err != nil {
@@ -133,8 +155,8 @@ func dropCaches(server stack.Instance, sites []*record) error {
 	return err
 }
 
-// emptyCache toglie i file. Non basta: i processi di OpenLiteSpeed tengono in
-// memoria quelli già letti, finché non si ricarica.
+// emptyCache toglie i file. A nginx basta: se una pagina manca la richiede. I processi
+// di OpenLiteSpeed invece tengono in memoria quelli già letti, finché non si ricarica.
 func (r *record) emptyCache(server stack.Instance) error {
 	root, err := cacheRoot(server)
 	if err != nil {
@@ -196,6 +218,7 @@ func ReadCache(request *protocol.Request) (any, error) {
 		return nil, errNotFound
 	}
 	out := struct {
+		Server     string  `json:"server"`
 		Enabled    bool    `json:"enabled"`
 		Problem    *string `json:"problem"`
 		Bytes      int64   `json:"bytes"`
@@ -204,15 +227,21 @@ func ReadCache(request *protocol.Request) (any, error) {
 
 		Rules        cacheRules `json:"rules"`
 		RulesProblem *string    `json:"rulesProblem"`
-	}{Enabled: r.Cache, PrestaShop: r.isPrestaShop(), WordPress: r.isWordPress(), Rules: r.cacheRules()}
+
+		Browser        bool    `json:"browser"`
+		BrowserProblem *string `json:"browserProblem"`
+	}{Server: r.cacheServer(), Browser: r.BrowserCache, Enabled: r.Cache, PrestaShop: r.isPrestaShop(), WordPress: r.isWordPress(), Rules: r.cacheRules()}
 	if problem := r.cacheRulesProblem(); problem != "" {
 		out.RulesProblem = &problem
 	}
 	if problem := r.cacheProblem(); problem != "" {
 		out.Problem = &problem
 	}
-	if r.usesCache() {
-		server, err := stack.Installed("openlitespeed", "")
+	if problem := r.browserCacheProblem(); problem != "" {
+		out.BrowserProblem = &problem
+	}
+	if r.usesCache() || r.usesNginxCache() {
+		server, err := stack.Installed(r.cacheServer(), "")
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +262,7 @@ func WriteCache(request *protocol.Request) (any, error) {
 	})
 }
 
-// changeCache applica una modifica alla cache di un sito; nginx non la usa.
+// changeCache applica una modifica alla cache di un sito, in OpenLiteSpeed o in nginx.
 func changeCache(request *protocol.Request, change func(r *record) error) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -241,6 +270,9 @@ func changeCache(request *protocol.Request, change func(r *record) error) (any, 
 	previous, r := readRecord(domain), readRecord(domain)
 	if r == nil || previous == nil {
 		return nil, errNotFound
+	}
+	if !r.usesLSPHP() {
+		return changeNginx(request, "la scelta varrà quando lo attivi", change)
 	}
 	if err := change(r); err != nil {
 		return nil, err
@@ -265,18 +297,21 @@ func ClearCache(request *protocol.Request) (any, error) {
 	if r == nil {
 		return nil, errNotFound
 	}
-	if !r.usesCache() || !isEnabled(r.Domain) {
+	if !r.usesCache() && !r.usesNginxCache() || !isEnabled(r.Domain) {
 		return nil, errors.New("la cache di questo sito non è attiva")
 	}
-	server, err := stack.Installed("openlitespeed", "")
+	server, err := stack.Installed(r.cacheServer(), "")
 	if err != nil {
 		return nil, err
 	}
 	if server == nil {
-		return nil, errors.New("OpenLiteSpeed non è installato: installalo dall'App Store")
+		return nil, fmt.Errorf("%s non è installato: installalo dall'App Store", r.cacheServer())
 	}
 	if err := r.emptyCache(*server); err != nil {
 		return nil, fmt.Errorf("la cache non è stata svuotata del tutto: %w", err)
+	}
+	if !r.usesLSPHP() {
+		return result(""), nil
 	}
 	if err := server.Reload(); err != nil {
 		log.Printf("cache of %s: %v", r.Domain, err)

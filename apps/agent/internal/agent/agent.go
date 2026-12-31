@@ -93,6 +93,7 @@ var handlers = map[string]handler{
 	"site.waf.write":        {"admin", sites.WriteWAF},
 	"site.cache.read":       {"viewer", sites.ReadCache},
 	"site.cache.write":      {"admin", sites.WriteCache},
+	"site.cache.browser":    {"admin", sites.WriteBrowserCache},
 	"site.cache.rules":      {"admin", sites.WriteCacheRules},
 	"site.cache.clear":      {"operator", sites.ClearCache},
 	"site.ssh.get":          {"viewer", sites.SSH},

@@ -194,7 +194,7 @@ func TestSiteEngines(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir(page), 0o755))
 	must(t, os.WriteFile(page, []byte("12345"), 0o644))
 	must(t, os.WriteFile(filepath.Join(w.root, "data/openlitespeed/cachedata", user, ".cacheman.shm"), []byte("index"), 0o644))
-	if got := toJSON(w.ok(t, "viewer", "site.cache.read", domain)); got != `{"bytes":5,"enabled":true,"prestashop":false,"problem":null,"rules":{"cookies":[],"enabled":false,"exclude":[],"paths":[]},"rulesProblem":null,"wordpress":false}` {
+	if got := toJSON(w.ok(t, "viewer", "site.cache.read", domain)); got != `{"browser":false,"browserProblem":null,"bytes":5,"enabled":true,"prestashop":false,"problem":null,"rules":{"cookies":[],"enabled":false,"exclude":[],"paths":[]},"rulesProblem":null,"server":"openlitespeed","wordpress":false}` {
 		t.Errorf("unexpected cache: %s", got)
 	}
 	shop := filepath.Join(w.root, "www/a.test/classes")
@@ -218,7 +218,6 @@ func TestSiteEngines(t *testing.T) {
 	if _, err := os.Stat(manual); err != nil {
 		t.Errorf("a folder of someone else was removed: %v", err)
 	}
-	w.fails(t, "admin", "site.cache.write", object{"domain": "a.test", "enabled": true}, "solo con i siti PHP")
 	w.warning(t, "site.update", php("openlitespeed", nil), "")
 	cached(true)
 	rules := func(extra object) object {
@@ -243,6 +242,39 @@ func TestSiteEngines(t *testing.T) {
 			t.Errorf("the rules lack %q:\n%s", want, conf)
 		}
 	}
+	// con un altro web server la tiene nginx, con le stesse regole
+	kept := func(want bool) {
+		t.Helper()
+		conf := w.read(t, "sites/a.test/nginx.conf")
+		for _, text := range []string{"proxy_cache_path " + w.root + "/data/nginx/cachedata/" + user + "-", "    error_page 418 = $nyra_cache_",
+			"    location @nyra_cache_60 {\n        proxy_pass http://127.0.0.1:8081;\n", "    location @nyra_cache_600 {\n"} {
+			if strings.Contains(conf, text) != want {
+				t.Errorf("nginx cache, want %v for %q:\n%s", want, text, conf)
+			}
+		}
+	}
+	kept(false)
+	w.warning(t, "site.update", php("apache", nil), "")
+	cached(false)
+	kept(true)
+	page = filepath.Join(w.root, "data/nginx/cachedata/site-old-1234/page")
+	must(t, os.MkdirAll(filepath.Dir(page), 0o755))
+	w.fails(t, "operator", "site.cache.browser", object{"domain": "a.test", "enabled": true}, "requires the admin role")
+	w.warning(t, "site.cache.browser", object{"domain": "a.test", "enabled": true}, "")
+	if _, err := os.Stat(filepath.Dir(page)); !os.IsNotExist(err) {
+		t.Errorf("an unused cache was kept: %v", err)
+	}
+	if conf := w.read(t, "sites/a.test/nginx.conf"); strings.Count(conf, "    expires $nyra_expires_") != 1 {
+		t.Errorf("no browser cache:\n%s", conf)
+	}
+	w.flag(t, "broken-nginx", true)
+	w.fails(t, "admin", "site.cache.write", object{"domain": "a.test", "enabled": false}, "bad nginx")
+	w.flag(t, "broken-nginx", false)
+	kept(true)
+	w.ok(t, "operator", "site.cache.clear", domain)
+	w.warning(t, "site.cache.browser", object{"domain": "a.test", "enabled": false}, "")
+	w.warning(t, "site.update", php("openlitespeed", nil), "")
+	kept(false)
 	w.warning(t, "site.cache.rules", rules(object{"enabled": false}), "")
 	cached(true)
 	w.warning(t, "site.cache.write", object{"domain": "a.test", "enabled": false}, "")

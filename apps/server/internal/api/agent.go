@@ -158,6 +158,7 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/sites/php":              {role: "admin", operation: "site.php.write", fields: []string{"domain", "settings"}, result: true},
 	"GET /api/sites/cache":             {role: "viewer", operation: "site.cache.read", fields: []string{"domain"}, result: true},
 	"POST /api/sites/cache":            {role: "admin", operation: "site.cache.write", fields: []string{"domain", "enabled"}, result: true},
+	"POST /api/sites/cache/browser":    {role: "admin", operation: "site.cache.browser", fields: []string{"domain", "enabled"}, result: true},
 	"POST /api/sites/cache/rules":      {role: "admin", operation: "site.cache.rules", fields: []string{"domain", "rules"}, result: true},
 	"POST /api/sites/cache/clear":      {role: "operator", operation: "site.cache.clear", fields: []string{"domain"}, result: true},
 	"GET /api/sites/ssh":               {role: "viewer", operation: "site.ssh.get", fields: []string{"domain"}, result: true},

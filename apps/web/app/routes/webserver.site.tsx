@@ -501,7 +501,7 @@ function SitePage({
   // una shell può tutto sul sito: solo per gli admin, come il terminale del server
   const hasTerminal = isAdmin && site.kind !== "proxy";
   const laravel = useLaravel(site, searchParams.get("tab") === "laravel");
-  const tabs = ["general", "stats", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(laravel.found ? ["laravel"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), ...(site.kind === "proxy" ? [] : ["cron"]), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
+  const tabs = ["general", "stats", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(laravel.found ? ["laravel"] : []), "cache", ...(site.kind === "proxy" ? [] : ["cron"]), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -632,12 +632,10 @@ function SitePage({
               Laravel
             </TabsTrigger>
           ) : null}
-          {site.kind === "php" && site.engine === "openlitespeed" ? (
-            <TabsTrigger value="cache">
-              <ZapIcon />
-              Cache
-            </TabsTrigger>
-          ) : null}
+          <TabsTrigger value="cache">
+            <ZapIcon />
+            Cache
+          </TabsTrigger>
           {site.kind === "proxy" ? null : (
             <TabsTrigger value="cron">
               <ClockIcon />
@@ -719,11 +717,14 @@ function SitePage({
             />
           </TabsContent>
         ) : null}
-        {site.kind === "php" && site.engine === "openlitespeed" ? (
-          <TabsContent value="cache">
-            <SiteCache site={site} isAdmin={isAdmin} canOperate={canOperate} />
-          </TabsContent>
-        ) : null}
+        <TabsContent value="cache">
+          <SiteCache
+            key={site.engine + site.kind}
+            site={site}
+            isAdmin={isAdmin}
+            canOperate={canOperate}
+          />
+        </TabsContent>
         <TabsContent value="stats" className="max-w-none!">
           <SiteStats site={site} />
         </TabsContent>

@@ -1231,6 +1231,12 @@ const SiteCacheWriteOperation = z.object({
   payload: z.object({ domain: SiteDomain, enabled: z.boolean() }),
 });
 
+/** Per quanto il browser tiene immagini, stili e script. */
+const SiteCacheBrowserOperation = z.object({
+  type: z.literal("site.cache.browser"),
+  payload: z.object({ domain: SiteDomain, enabled: z.boolean() }),
+});
+
 const SiteCacheRulesOperation = z.object({
   type: z.literal("site.cache.rules"),
   payload: z.object({ domain: SiteDomain, rules: SiteCacheRules }),
@@ -1538,6 +1544,7 @@ export const Operation = z.discriminatedUnion("type", [
   SiteWafWriteOperation,
   SiteCacheReadOperation,
   SiteCacheWriteOperation,
+  SiteCacheBrowserOperation,
   SiteCacheRulesOperation,
   SiteCacheClearOperation,
   SiteSshGetOperation,

@@ -44,7 +44,8 @@ type record struct {
 	SFTP         []sftpAccount    `json:"sftp,omitempty"`
 	PHP          *phpSettings     `json:"php,omitempty"`
 	WAF          *wafSettings     `json:"waf,omitempty"`
-	Cache        bool             `json:"cache,omitempty"` // LSCache, solo con OpenLiteSpeed
+	Cache        bool             `json:"cache,omitempty"` // delle pagine, in OpenLiteSpeed o in nginx
+	BrowserCache bool             `json:"browserCache,omitempty"`
 	CacheRules   *cacheRules      `json:"cacheRules,omitempty"`
 	App          *appSettings     `json:"app,omitempty"`     // solo per i siti Node.js
 	Laravel      *laravelSettings `json:"laravel,omitempty"` // solo per i siti PHP

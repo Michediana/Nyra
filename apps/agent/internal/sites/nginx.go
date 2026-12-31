@@ -3,6 +3,7 @@ package sites
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -94,6 +95,12 @@ func testAndReload() (warning string, err error) {
 	if len(nginx.command) == 0 {
 		return "binario nginx non trovato: configurazione scritta ma non ricaricata", nil
 	}
+	caching := cachingSites()
+	if nginx.managed {
+		if err := prepareNginxCaches(caching); err != nil {
+			return "", err
+		}
+	}
 	if stderr, err := nginx.run("-t"); err != nil {
 		return "", fmt.Errorf("la configurazione non supera nginx -t:\n%s", detail(stderr, err))
 	}
@@ -101,6 +108,11 @@ func testAndReload() (warning string, err error) {
 	warning = strings.TrimSpace(warning + "\n" + syncApps())
 	if stderr, err := nginx.run("-s", "reload"); err != nil {
 		return strings.TrimSpace("configurazione valida ma reload non riuscito (nginx è in esecuzione?): " + detail(stderr, err) + "\n" + warning), nil
+	}
+	if nginx.managed {
+		if err := dropNginxCaches(caching); err != nil {
+			log.Printf("removing old caches: %v", err)
+		}
 	}
 	return warning, nil
 }
@@ -134,32 +146,35 @@ func (r *record) servesFiles() bool {
 	return !r.isProxy() && (r.Engine == "nginx" || r.Engine == "frankenphp")
 }
 
-// backendConf è la parte comune ai blocchi 80 e 443.
-func (r *record) backendConf(f frontend) (string, error) {
+// backendConf è la parte comune ai blocchi 80 e 443, con ciò che la cache delle
+// pagine mette fuori.
+func (r *record) backendConf(f frontend) (string, nginxCache, error) {
+	// cached avvolge la location che passa le richieste al sito
+	cached := func(location, pass string) (string, nginxCache, error) {
+		cache, err := r.nginxCacheConf(f, pass)
+		return "    location " + location + " {\n" + cache.gate + pass + "    }\n", cache, err
+	}
 	if !r.isProxy() && !r.servesFiles() {
 		server, err := stack.Installed(r.Engine, "")
 		if err != nil {
-			return "", err
+			return "", nginxCache{}, err
 		}
 		if server == nil {
-			return "", fmt.Errorf("%s non è installato: installalo dall'App Store", engines[r.Engine].name)
+			return "", nginxCache{}, fmt.Errorf("%s non è installato: installalo dall'App Store", engines[r.Engine].name)
 		}
 		// X-Forwarded-For non contiene ciò che dichiara il visitatore: i due
 		// server lo prendono per il suo indirizzo
-		return fmt.Sprintf(`    location / {
-        proxy_pass http://127.0.0.1:%d;
+		return cached("/", fmt.Sprintf(`        proxy_pass http://127.0.0.1:%d;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
-    }
-`, server.Port), nil
+`, server.Port))
 	}
 	switch r.Kind {
 	case "proxy", "node":
 		// Upgrade e Connection servono ai WebSocket
-		return fmt.Sprintf(`    location / {
-        proxy_pass http://127.0.0.1:%d;
+		return cached("/", fmt.Sprintf(`        proxy_pass http://127.0.0.1:%d;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -167,14 +182,13 @@ func (r *record) backendConf(f frontend) (string, error) {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $http_connection;
-    }
-`, *r.ProxyPort), nil
+`, *r.ProxyPort))
 	case "php":
 		upstream := phpUpstream(*r.PHPVersion)
 		if f.managed && !r.usesFrankenPHP() {
 			socket, err := r.phpSocket()
 			if err != nil {
-				return "", err
+				return "", nginxCache{}, err
 			}
 			upstream = "unix:" + socket
 		}
@@ -187,21 +201,20 @@ func (r *record) backendConf(f frontend) (string, error) {
 			pass = r.frankenphpProxy()
 		}
 		before, fallback, after := r.phpRewrite()
+		php, cache, err := cached(`~ \.php$`, pass)
 		return fmt.Sprintf(`    root %s;
     index index.php index.html;
 %s    location / {
         try_files $uri $uri/ %s;
     }
-    location ~ \.php$ {
-%s    }
-%s`, r.docRoot(), before, fallback, pass, after), nil
+%s%s`, r.docRoot(), before, fallback, php, after), cache, err
 	}
 	return fmt.Sprintf(`    root %s;
     index index.html index.htm;
     location / {
         try_files %s;
     }
-`, r.docRoot(), r.staticFiles()), nil
+`, r.docRoot(), r.staticFiles()), nginxCache{}, nil
 }
 
 // hiddenFiles: .env e .git contengono password e codice. Vale per tutti i web
@@ -222,10 +235,11 @@ func (r *record) acmeRoot(f frontend) string {
 
 func (r *record) nginxConf() (string, error) {
 	nginx := currentFrontend()
-	backend, err := r.backendConf(nginx)
+	backend, cache, err := r.backendConf(nginx)
 	if err != nil {
 		return "", err
 	}
+	backend = cache.inside + backend + cache.pages
 	if nginx.managed && r.servesFiles() {
 		// nginx legge i file di tutti i siti: un collegamento verso il file di
 		// un altro proprietario non va seguito. Si controlla da dopo la cartella
@@ -252,7 +266,9 @@ func (r *record) nginxConf() (string, error) {
 	names := strings.Join(append([]string{r.Domain}, r.Aliases...), " ")
 	logs := filepath.Join(siteDir(r.Domain), "logs")
 	format, definition := r.logFormat()
-	outside = definition + outside
+	expiresOutside, expires := r.browserCacheConf()
+	backend = expires + backend
+	outside = definition + outside + cache.outside + expiresOutside
 	logConf := fmt.Sprintf("    access_log %s %s;\n    error_log %s;\n",
 		filepath.Join(logs, "access.log"), format, filepath.Join(logs, "error.log"))
 	https := r.certificateReady()

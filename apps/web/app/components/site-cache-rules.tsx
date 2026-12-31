@@ -70,8 +70,10 @@ function problemOf(rules: CacheRules): string | null {
   return null;
 }
 
-export function SiteCacheRules({ site, rules, problem, cacheOn, wordpress, isAdmin, onSaved }: {
+export function SiteCacheRules({ site, nginx, rules, problem, cacheOn, wordpress, isAdmin, onSaved }: {
   site: Site;
+  /** La tiene nginx: senza regole non salva niente, quindi non hanno un interruttore loro. */
+  nginx: boolean;
   rules: CacheRules;
   problem: string | null;
   cacheOn: boolean;
@@ -84,7 +86,8 @@ export function SiteCacheRules({ site, rules, problem, cacheOn, wordpress, isAdm
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PostResult | null>(null);
 
-  const next = toRules(form);
+  const typed = toRules(form);
+  const next = nginx ? { ...typed, enabled: typed.paths.length > 0 } : typed;
   const changed = JSON.stringify(next) !== JSON.stringify(rules);
   const wrong = changed ? problemOf(next) : null;
   const locked = !isAdmin || busy || (problem !== null && !rules.enabled);
@@ -107,7 +110,7 @@ export function SiteCacheRules({ site, rules, problem, cacheOn, wordpress, isAdm
       <CardHeader>
         <CardTitle>Regole</CardTitle>
         <CardDescription>
-          Per i siti senza un plugin: scegli tu quali pagine salvare. Solo pagine uguali per tutti i
+          {nginx ? "Scegli" : "Per i siti senza un plugin: scegli"} tu quali pagine salvare. Solo pagine uguali per tutti i
           visitatori. Se cambi un contenuto resta la copia vecchia, fino alla scadenza o a Svuota
           cache.
         </CardDescription>
@@ -122,20 +125,27 @@ export function SiteCacheRules({ site, rules, problem, cacheOn, wordpress, isAdm
           }}
         >
           {problem ? <p className="text-sm text-amber-700 dark:text-amber-400">{problem}</p> : null}
-          {wordpress ? (
+          {wordpress && nginx ? (
+            <p className="text-sm text-amber-700 dark:text-amber-400">
+              WordPress non avvisa nginx quando cambi un articolo: usa durate brevi, da 1 a 10 minuti, o
+              svuota la cache. Se hai molte visite conviene OpenLiteSpeed, dove se ne occupa un plugin.
+            </p>
+          ) : wordpress ? (
             <p className="text-sm text-amber-700 dark:text-amber-400">
               Con WordPress lascia spente le regole e usa il plugin LiteSpeed Cache: accese, vincono
               sul plugin, e gli articoli modificati non si aggiornano subito.
             </p>
           ) : null}
-          <Label className="font-normal">
-            <Switch
-              checked={form.enabled}
-              disabled={locked}
-              onCheckedChange={(enabled) => setForm({ ...form, enabled })}
-            />
-            Usa le regole
-          </Label>
+          {nginx ? null : (
+            <Label className="font-normal">
+              <Switch
+                checked={form.enabled}
+                disabled={locked}
+                onCheckedChange={(enabled) => setForm({ ...form, enabled })}
+              />
+              Usa le regole
+            </Label>
+          )}
           {rules.enabled && !cacheOn ? (
             <p className="text-sm text-amber-700 dark:text-amber-400">
               Per ora non valgono: serve la cache accesa, qui sopra.
@@ -228,7 +238,7 @@ export function SiteCacheRules({ site, rules, problem, cacheOn, wordpress, isAdm
               onChange={(event) => setForm({ ...form, cookies: event.target.value })}
             />
             <p className="text-xs text-muted-foreground">
-              Chi ha un cookie passa sempre da PHP, perché potrebbe aver fatto l'accesso. Fanno
+              Chi ha un cookie passa sempre dal sito, perché potrebbe aver fatto l'accesso. Fanno
               eccezione quelli delle statistiche più comuni e di Cloudflare, e quelli che indichi qui.
               Aggiungi solo cookie che non cambiano la pagina.
             </p>
@@ -236,8 +246,10 @@ export function SiteCacheRules({ site, rules, problem, cacheOn, wordpress, isAdm
 
           <p className="text-xs text-muted-foreground">
             Non vengono mai salvati moduli inviati, errori, redirect e risposte che impostano un
-            cookie. Un Cache-Control: no-store del sito invece non basta: escludi il percorso, oppure
-            manda X-LiteSpeed-Cache-Control: no-cache.
+            cookie.{" "}
+            {nginx
+              ? "Neanche quelle che il sito vieta di salvare, con Cache-Control: no-store, no-cache o private. Se il sito indica una durata sua, vale quella."
+              : "Un Cache-Control: no-store del sito invece non basta: escludi il percorso, oppure manda X-LiteSpeed-Cache-Control: no-cache."}
           </p>
         </form>
       </CardContent>

@@ -496,9 +496,12 @@ export const SiteCacheRules = z.object({
 });
 export type SiteCacheRules = z.infer<typeof SiteCacheRules>;
 
-/** La cache delle pagine di OpenLiteSpeed: salva ciò che chiede l'applicazione o
- * che ammettono le regole. */
+/** La cache delle pagine. OpenLiteSpeed salva ciò che chiede l'applicazione o che
+ * ammettono le regole; nginx, per tutti gli altri siti, solo ciò che ammettono le
+ * regole e se l'applicazione non lo vieta. */
 export const SiteCacheResult = z.object({
+  /** Chi la tiene. */
+  server: z.enum(["openlitespeed", "nginx"]),
   enabled: z.boolean(),
   /** Perché il sito non può usarla, anche se è accesa; null se può. */
   problem: z.string().nullable(),
@@ -509,6 +512,10 @@ export const SiteCacheResult = z.object({
   rules: SiteCacheRules,
   /** Perché il sito non può usare le regole; null se può. */
   rulesProblem: z.string().nullable(),
+  /** Cache del browser per immagini, stili e script. */
+  browser: z.boolean(),
+  /** Perché Nyra non può deciderla; null se può. */
+  browserProblem: z.string().nullable(),
 });
 export type SiteCacheResult = z.infer<typeof SiteCacheResult>;
 

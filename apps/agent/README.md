@@ -75,6 +75,10 @@ Ogni operazione ha un ruolo minimo, indicato in `handlers` (`internal/agent/agen
 - Le regole vincono su `Cache-Control: no-store` dell'applicazione, non su `X-LiteSpeed-Cache-Control: no-cache`. Cambiandole cambia la cartella, così le pagine salvate con le vecchie spariscono.
 - Svuotarla (`site.cache.clear`) ricarica anche OpenLiteSpeed: i suoi processi tengono in memoria le pagine già lette e continuerebbero a servirle.
 - OpenLiteSpeed salva una copia sola per HTTP e HTTPS. Un sito che risponde in entrambi non può quindi usare la cache: serve il redirect a HTTPS.
+- Per tutti gli altri siti non statici la cache delle pagine la tiene nginx (`sites/nginxcache.go`), con le stesse regole. Le richieste ammesse passano a una location apposta; le altre non cambiano strada. Qui l'applicazione ha l'ultima parola: `Cache-Control: no-store`, `no-cache` o `private`, `Set-Cookie`, `Vary` e la durata che indica valgono sempre. Le richieste con intestazioni come `X-Forwarded-Host` non sono ammesse: un visitatore potrebbe far finire un indirizzo suo in una pagina che vedono tutti.
+- Al massimo 256 MB per sito, in `/nyra/data/nginx/cachedata`, e meno se il disco è quasi pieno. `X-Nyra-Cache` nella risposta dice se la pagina viene dalla cache. Svuotarla non richiede il reload.
+- La cache del browser (`site.cache.browser`) usa `expires`: un anno per i file con la versione nell'indirizzo, un giorno per immagini e caratteri, un'ora per CSS e JavaScript. Se il sito indica una durata, vale la sua; per i siti Node.js e proxy decide sempre l'app.
+- Il test vero è `TestNginxCache`, con `NYRA_TEST_NGINX`.
 - Il modulo LiteSpeed Cache di PrestaShop (provato 1.6.2) conta su ESI, che OpenLiteSpeed non ha: un cliente riceve le pagine con il nome di un altro. Il pannello lo segnala.
 - Il vecchio nginx di sistema (apt) funziona ancora, ma solo con il PHP di sistema e senza Apache o OpenLiteSpeed. Se c'è quello di Nyra, viene usato quello.
 - Configurazione in `/nyra/panel/sites`, file in `/nyra/www`. Dove esiste già `/var/lib/nyra/sites` restano validi i percorsi di prima (`/var/lib/nyra/sites` e `/var/www`).
@@ -398,7 +402,7 @@ NYRA_TEST_REWRITE=1 go test -run TestRewriteReal ./contract   # come sopra: cart
 NYRA_TEST_SSH=1 go test -run TestSiteSSHReal ./contract   # come sopra: accesso SSH ai siti, con nginx, PHP, Node.js e MariaDB
 NYRA_TEST_SSH=1 go test -run TestSiteSFTPReal ./contract   # come root, dove l'nginx di Nyra c'è già: account SFTP dei siti
 NYRA_TEST_SSH=1 go test -run TestSiteFTPSReal ./contract   # come sopra: FTPS, installa vsftpd
-NYRA_TEST_NGINX=/nyra/server/nginx/current/usr/sbin/nginx go test -run WAF ./internal/sites   # regole del WAF; NYRA_TEST_WAF_URLS=<file> prova anche indirizzi veri, che non devono essere bloccati
+NYRA_TEST_NGINX=/nyra/server/nginx/current/usr/sbin/nginx go test -run "WAF|NginxCache" ./internal/sites   # regole del WAF e cache; NYRA_TEST_WAF_URLS=<file> prova anche indirizzi veri, che non devono essere bloccati
 NYRA_TEST_LARAVEL=8.5 go test -run TestLaravelReal ./contract   # come root, dove nginx e PHP di Nyra ci sono già: un progetto Laravel da GitHub, con attività e code
 NYRA_TEST_CRON=1 go test -run TestCronReal ./contract   # come root, dove l'nginx di Nyra c'è già: cron e statistiche di un sito
 NYRA_TEST_GIT=1 go test -run TestGitReal ./contract   # come sopra: deploy da Git, webhook, script e coda, con nginx, PHP e Node.js
