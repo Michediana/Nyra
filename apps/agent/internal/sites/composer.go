@@ -286,11 +286,18 @@ func composerCommand(action string, dev bool) string {
 	return command
 }
 
-// restartWorker: un'app FrankenPHP in modalità worker tiene il codice in memoria.
+// restartWorker: un'app FrankenPHP in modalità worker e le code di Laravel tengono
+// il codice in memoria.
 func restartWorker(domain string, logLine func(string)) error {
 	mu.Lock()
 	defer mu.Unlock()
 	r := readRecord(domain)
+	if r != nil && r.runsQueue() {
+		logLine("riavvio le code di Laravel")
+		if err := r.reloadLaravel(); err != nil {
+			logLine("attenzione: " + err.Error())
+		}
+	}
 	if r == nil || r.workerScript() == "" || !isEnabled(domain) {
 		logLine("fatto")
 		return nil

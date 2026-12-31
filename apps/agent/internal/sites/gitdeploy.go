@@ -570,6 +570,12 @@ func (r *record) prepareTools() error {
 func (t *gitTask) restartApp() {
 	mu.Lock()
 	r := readRecord(t.domain)
+	if r != nil && r.runsQueue() {
+		t.say("\n==> Riavvio le code di Laravel")
+		if err := r.reloadLaravel(); err != nil {
+			t.say("attenzione: %s", err)
+		}
+	}
 	skip := r == nil || r.Kind != "node" && r.workerScript() == "" || !isEnabled(r.Domain) || stack.Simulated()
 	if skip || r.Kind == "node" {
 		mu.Unlock()

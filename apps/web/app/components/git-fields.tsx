@@ -3,6 +3,7 @@ import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { CopyButton } from "~/components/db-dialogs";
 import { JobLogDialog } from "~/components/job-log-dialog";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import {
@@ -16,12 +17,15 @@ import {
 } from "~/components/ui/select";
 import { Textarea } from "~/components/ui/textarea";
 import {
+  LARAVEL_STEPS,
   SCRIPT_EXAMPLES,
   accessProblem,
+  hasStep,
   isWebUrl,
   postGit,
   providerPages,
   refsPayload,
+  toggleStep,
   urlFor,
   webhookReachable,
   type GitAuth,
@@ -371,6 +375,10 @@ export function GitDeployFields({
   worker: boolean;
 }) {
   const examples = SCRIPT_EXAMPLES[kind] ?? [];
+  const isLaravel = kind === "php" && /\bartisan\b/.test(value.script);
+  // togliendo l'ultimo passo le caselle devono restare
+  const [laravel, setLaravel] = useState(isLaravel);
+  if (isLaravel && !laravel) setLaravel(true);
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -426,6 +434,21 @@ export function GitDeployFields({
               ))
             : null}
         </div>
+        {laravel && kind === "php" ? (
+          <div className="grid gap-2 rounded-lg border p-3 sm:grid-cols-2">
+            {LARAVEL_STEPS.map((step, index) => (
+              <Label key={step.label} className="font-normal">
+                <Checkbox
+                  checked={hasStep(value.script, index)}
+                  onCheckedChange={(on) =>
+                    onChange({ script: toggleStep(value.script, index, on === true) })
+                  }
+                />
+                {step.label}
+              </Label>
+            ))}
+          </div>
+        ) : null}
         <Textarea
           id="git-script"
           className="min-h-28 font-mono text-xs"

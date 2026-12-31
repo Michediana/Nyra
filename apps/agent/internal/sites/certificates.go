@@ -59,6 +59,11 @@ func watchOnce() {
 		if err := r.syncCLI(); err != nil { // possono essere cambiate le app installate
 			log.Printf("ssh tools of %s: %v", r.Domain, err)
 		}
+		if r.Laravel.active() { // la versione di PHP può essere cambiata
+			if err := r.syncLaravel(); err != nil {
+				log.Printf("laravel services of %s: %v", r.Domain, err)
+			}
+		}
 	}
 }
 

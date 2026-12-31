@@ -94,9 +94,9 @@ func List(*protocol.Request) (any, error) {
 	}
 	apps, owners := []string{}, []int{}
 	for i, r := range records() {
-		// li danno site.app.status, site.ssh.get, site.sftp.list, site.php.read, site.waf.read e site.cache.read
+		// li danno site.app.status, site.ssh.get, site.sftp.list, site.php.read, site.waf.read, site.cache.read e site.laravel.get
 		service := r.service() // dipende da r.App
-		r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules, r.App = nil, nil, nil, nil, false, nil, nil
+		r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules, r.App, r.Laravel = nil, nil, nil, nil, false, nil, nil, nil
 		item := site{record: r, CertificateReady: r.certificateReady(), Enabled: isEnabled(r.Domain), FilesPath: files.VirtualPath(r.Root)}
 		if item.CertificateReady {
 			if certificate, err := r.certificate(); err == nil {
@@ -255,7 +255,7 @@ func update(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	r.Root, r.CreatedAt, r.User = previous.Root, previous.CreatedAt, previous.User
-	r.Databases, r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules, r.App = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP, previous.WAF, previous.Cache, previous.CacheRules, previous.App
+	r.Databases, r.SSHKeys, r.SFTP, r.PHP, r.WAF, r.Cache, r.CacheRules, r.App, r.Laravel = previous.Databases, previous.SSHKeys, previous.SFTP, previous.PHP, previous.WAF, previous.Cache, previous.CacheRules, previous.App, previous.Laravel
 	if err := r.checkPublicDir(); err != nil {
 		return nil, err
 	}
@@ -334,6 +334,7 @@ func Delete(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	stopComposer(domain)
+	laravelJobs.stop(domain)
 	defer refreshPushes()
 	mu.Lock()
 	defer mu.Unlock()

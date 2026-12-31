@@ -25,29 +25,30 @@ type sslSettings struct {
 
 // record è il contenuto di site.json.
 type record struct {
-	Domain       string        `json:"domain"`
-	Aliases      []string      `json:"aliases"`
-	Kind         string        `json:"kind"`
-	PHPVersion   *string       `json:"phpVersion"`
-	ProxyPort    *int          `json:"proxyPort"` // per i siti Node.js la assegna Nyra
-	NodeVersion  *string       `json:"nodeVersion"`
-	StartCommand *string       `json:"startCommand"`
-	Engine       string        `json:"engine"`
-	PublicDir    string        `json:"publicDir"` // sottocartella di Root esposta sul web
-	Rewrite      string        `json:"rewrite"`
-	Worker       string        `json:"worker"` // vedi workers, solo con FrankenPHP
-	SSL          *sslSettings  `json:"ssl"`
-	Root         string        `json:"root"`
-	User         string        `json:"user,omitempty"` // vuoto con l'nginx di sistema
-	Databases    []database    `json:"databases"`
-	SSHKeys      []sshKey      `json:"sshKeys,omitempty"`
-	SFTP         []sftpAccount `json:"sftp,omitempty"`
-	PHP          *phpSettings  `json:"php,omitempty"`
-	WAF          *wafSettings  `json:"waf,omitempty"`
-	Cache        bool          `json:"cache,omitempty"` // LSCache, solo con OpenLiteSpeed
-	CacheRules   *cacheRules   `json:"cacheRules,omitempty"`
-	App          *appSettings  `json:"app,omitempty"` // solo per i siti Node.js
-	CreatedAt    string        `json:"createdAt"`
+	Domain       string           `json:"domain"`
+	Aliases      []string         `json:"aliases"`
+	Kind         string           `json:"kind"`
+	PHPVersion   *string          `json:"phpVersion"`
+	ProxyPort    *int             `json:"proxyPort"` // per i siti Node.js la assegna Nyra
+	NodeVersion  *string          `json:"nodeVersion"`
+	StartCommand *string          `json:"startCommand"`
+	Engine       string           `json:"engine"`
+	PublicDir    string           `json:"publicDir"` // sottocartella di Root esposta sul web
+	Rewrite      string           `json:"rewrite"`
+	Worker       string           `json:"worker"` // vedi workers, solo con FrankenPHP
+	SSL          *sslSettings     `json:"ssl"`
+	Root         string           `json:"root"`
+	User         string           `json:"user,omitempty"` // vuoto con l'nginx di sistema
+	Databases    []database       `json:"databases"`
+	SSHKeys      []sshKey         `json:"sshKeys,omitempty"`
+	SFTP         []sftpAccount    `json:"sftp,omitempty"`
+	PHP          *phpSettings     `json:"php,omitempty"`
+	WAF          *wafSettings     `json:"waf,omitempty"`
+	Cache        bool             `json:"cache,omitempty"` // LSCache, solo con OpenLiteSpeed
+	CacheRules   *cacheRules      `json:"cacheRules,omitempty"`
+	App          *appSettings     `json:"app,omitempty"`     // solo per i siti Node.js
+	Laravel      *laravelSettings `json:"laravel,omitempty"` // solo per i siti PHP
+	CreatedAt    string           `json:"createdAt"`
 }
 
 // isProxy: nginx passa le richieste dritte alla porta dell'app.

@@ -176,6 +176,21 @@ Nginx, Apache, OpenLiteSpeed, PHP, LSPHP, FrankenPHP, MariaDB, MySQL, PostgreSQL
 - La scheda Composer di un sito (`site.composer.*`, `internal/sites/composer.go`) lancia `install` o `update` con l'utente del sito e le protezioni degli script di deploy, uno alla volta. È solo per gli admin, come il terminale: un `composer.json` può contenere comandi qualsiasi.
 - Il test vero è `TestComposerReal`, con `NYRA_TEST_COMPOSER=8.5`.
 
+### Laravel
+
+La scheda Laravel (`site.laravel.*`; `internal/sites/laravel.go`, `laravelunits.go`) compare nei siti PHP con un `artisan` e `laravel/framework` nel `composer.json`. Funziona con l'utente del sito e le protezioni degli script di deploy, e non aggiunge pacchetti al progetto.
+
+- **Comandi**: Artisan e la compilazione degli asset, uno alla volta per sito e solo per gli admin, come il terminale. Artisan non può fare domande (`--no-interaction`).
+- **Manutenzione**: `artisan down` con un codice segreto, che permette di vedere il sito lo stesso. Con `APP_MAINTENANCE_DRIVER` diverso da `file` lo stato non è sul disco e l'interruttore è spento.
+- **`.env`**: prima di salvare lo controlla la libreria di Laravel. Il messaggio di errore non riporta il valore sbagliato, perché finirebbe nel registro delle operazioni. Se la configurazione è in cache viene rigenerata. Se intanto il file è cambiato, il salvataggio non riesce.
+- **Attività pianificate**: un timer systemd avvia `schedule:run` ogni minuto, ognuno in un servizio suo (`nyra-<utente>-schedule@<ora>`). Come con cron, un'attività lunga non ferma le successive, e quelle in background arrivano alla fine (`ExitType=cgroup`; prima di systemd 250 `KillMode=process`).
+- **Code**: di base `queue:work --stop-when-empty` una volta al minuto, senza niente di acceso a coda vuota; oppure un worker sempre acceso. Con `laravel/horizon` nel progetto si tiene acceso Horizon.
+- Dopo un deploy da Git, Composer o una modifica di `.env` il worker riceve SIGTERM: finisce il job in corso e riparte con il codice nuovo. Spegnendo la coda o il sito, invece, un job ha 15 secondi per finire.
+- I servizi ci sono solo finché il sito è abilitato, e non partono se manca `vendor/autoload.php`.
+- I job falliti li legge `laravelqueue.php`, che usa le classi di Laravel: l'output di `queue:failed` è fatto per essere letto a occhio.
+- I passi di deploy che si spuntano nella scheda Git sono righe dello script: l'agent non ne sa niente.
+- Il test vero è `TestLaravelReal`, con `NYRA_TEST_LARAVEL=8.5`.
+
 ### Impostazioni con il modulo
 
 - `stack.sessions` dice dove una versione di PHP (FPM, LSPHP o FrankenPHP) tiene le sessioni dei suoi siti e `stack.sessions.write` (solo admin) lo cambia (`internal/sites/sessions.go`). La scelta è in `sessions.json`, accanto al `php.ini`; una direttiva `session.save_handler` o `session.save_path` scritta nella configurazione di un sito vince
@@ -365,6 +380,7 @@ NYRA_TEST_SSH=1 go test -run TestSiteSSHReal ./contract   # come sopra: accesso 
 NYRA_TEST_SSH=1 go test -run TestSiteSFTPReal ./contract   # come root, dove l'nginx di Nyra c'è già: account SFTP dei siti
 NYRA_TEST_SSH=1 go test -run TestSiteFTPSReal ./contract   # come sopra: FTPS, installa vsftpd
 NYRA_TEST_NGINX=/nyra/server/nginx/current/usr/sbin/nginx go test -run WAF ./internal/sites   # regole del WAF; NYRA_TEST_WAF_URLS=<file> prova anche indirizzi veri, che non devono essere bloccati
+NYRA_TEST_LARAVEL=8.5 go test -run TestLaravelReal ./contract   # come root, dove nginx e PHP di Nyra ci sono già: un progetto Laravel da GitHub, con attività e code
 NYRA_TEST_GIT=1 go test -run TestGitReal ./contract   # come sopra: deploy da Git, webhook, script e coda, con nginx, PHP e Node.js
 NYRA_TEST_GIT=1 go test -run TestGitAccessReal ./contract   # come sopra: deploy key, token, sottomoduli e git push
 NYRA_TEST_FRANKENPHP=8.5 go test -run TestFrankenPHPReal ./contract   # come root, dove l'nginx di Nyra c'è già: un sito con FrankenPHP, classico e worker

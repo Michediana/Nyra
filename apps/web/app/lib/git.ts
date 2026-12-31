@@ -250,7 +250,6 @@ export const SCRIPT_EXAMPLES: Partial<Record<SiteKind, Array<{ label: string; sc
       script: `composer install --no-dev --optimize-autoloader --no-interaction
 php artisan migrate --force
 php artisan optimize
-# npm ci && npm run build
 `,
     },
   ],
@@ -262,6 +261,47 @@ php artisan optimize
     },
   ],
 };
+
+/** I passi di un deploy di Laravel, nell'ordine in cui vanno eseguiti. Lo script
+ * resta un testo: un passo c'è se ci sono le sue righe. */
+export const LARAVEL_STEPS: Array<{ label: string; lines: string[] }> = [
+  {
+    label: "Manutenzione durante il deploy",
+    lines: [
+      "if [ -f vendor/autoload.php ] && [ ! -f storage/framework/down ]; then trap 'php artisan up' EXIT; php artisan down --retry=15 || true; fi",
+    ],
+  },
+  {
+    label: "Installa le dipendenze PHP",
+    lines: ["composer install --no-dev --optimize-autoloader --no-interaction"],
+  },
+  { label: "Compila CSS e JavaScript", lines: ["npm ci", "npm run build"] },
+  { label: "Migra il database", lines: ["php artisan migrate --force"] },
+  { label: "Collega storage", lines: ["php artisan storage:link --force"] },
+  { label: "Crea le cache", lines: ["php artisan optimize"] },
+];
+
+const scriptLines = (script: string) => script.replaceAll("\r\n", "\n").replace(/\n+$/, "").split("\n");
+
+export const hasStep = (script: string, step: number) => {
+  const found = scriptLines(script).map((line) => line.trim());
+  return (LARAVEL_STEPS[step]?.lines ?? []).every((line) => found.includes(line));
+};
+
+/** Aggiunge o toglie un passo senza toccare le righe scritte a mano. */
+export function toggleStep(script: string, step: number, on: boolean): string {
+  const own = LARAVEL_STEPS[step]?.lines ?? [];
+  const rest = scriptLines(script).filter((line) => !own.includes(line.trim()));
+  if (on) {
+    const before = LARAVEL_STEPS.slice(0, step).flatMap((item) => item.lines);
+    const after = LARAVEL_STEPS.slice(step + 1).flatMap((item) => item.lines);
+    const next = rest.findIndex((line) => after.includes(line.trim()));
+    const previous = rest.reduce((last, line, index) => (before.includes(line.trim()) ? index : last), -1);
+    rest.splice(previous >= 0 ? previous + 1 : next >= 0 ? next : rest.length, 0, ...own);
+  }
+  const text = rest.join("\n").trim();
+  return text ? `${text}\n` : "";
+}
 
 export const STATE_LABELS: Record<GitDeploymentState, string> = {
   queued: "in coda",

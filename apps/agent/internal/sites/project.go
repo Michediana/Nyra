@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"regexp"
 	"strings"
 	"syscall"
@@ -61,13 +62,15 @@ var (
 
 // project legge i file con os.Root: li scrive il sito, che potrebbe farli
 // puntare fuori. nil se non c'è un package.json leggibile.
-func (r *record) project() *project {
+func (r *record) project() *project { return r.projectIn("") }
+
+func (r *record) projectIn(dir string) *project {
 	root, err := os.OpenRoot(r.Root)
 	if err != nil {
 		return nil
 	}
 	defer root.Close()
-	content, err := readSmall(root, "package.json")
+	content, err := readSmall(root, path.Join(dir, "package.json"))
 	if err != nil {
 		return nil
 	}
@@ -76,7 +79,7 @@ func (r *record) project() *project {
 		return nil
 	}
 	has := func(name string) bool {
-		info, err := root.Stat(name)
+		info, err := root.Stat(path.Join(dir, name))
 		return err == nil && (info.Mode().IsRegular() || info.IsDir())
 	}
 	out := p.describe(has)

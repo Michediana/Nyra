@@ -19,6 +19,7 @@ import {
   GitBranchIcon,
   GlobeIcon,
   HexagonIcon,
+  LayersIcon,
   LockIcon,
   PackageIcon,
   RotateCwIcon,
@@ -49,6 +50,7 @@ import { SiteDatabases } from "~/components/site-databases";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
 import { SiteGitTab } from "~/components/site-git";
 import { SitePhp } from "~/components/site-php";
+import { SiteLaravel, useLaravel } from "~/components/site-laravel";
 import { SiteLogs } from "~/components/site-logs";
 import { SiteSftp } from "~/components/site-sftp";
 import { SiteSsh } from "~/components/site-ssh";
@@ -494,7 +496,8 @@ function SitePage({
 
   // una shell può tutto sul sito: solo per gli admin, come il terminale del server
   const hasTerminal = isAdmin && site.kind !== "proxy";
-  const tabs = ["general", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
+  const laravel = useLaravel(site, searchParams.get("tab") === "laravel");
+  const tabs = ["general", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(laravel.found ? ["laravel"] : []), ...(site.kind === "php" && site.engine === "openlitespeed" ? ["cache"] : []), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -615,6 +618,12 @@ function SitePage({
               Composer
             </TabsTrigger>
           ) : null}
+          {laravel.found ? (
+            <TabsTrigger value="laravel">
+              <LayersIcon />
+              Laravel
+            </TabsTrigger>
+          ) : null}
           {site.kind === "php" && site.engine === "openlitespeed" ? (
             <TabsTrigger value="cache">
               <ZapIcon />
@@ -682,6 +691,18 @@ function SitePage({
         {site.kind === "php" ? (
           <TabsContent value="composer">
             <SiteComposer site={site} isAdmin={isAdmin} />
+          </TabsContent>
+        ) : null}
+        {laravel.found && laravel.data ? (
+          <TabsContent value="laravel" forceMount className="data-[state=inactive]:hidden">
+            <SiteLaravel
+              site={site}
+              data={laravel.data}
+              reload={laravel.reload}
+              isAdmin={isAdmin}
+              canOperate={canOperate}
+              usePublicDir={(publicDir) => save({ publicDir })}
+            />
           </TabsContent>
         ) : null}
         {site.kind === "php" && site.engine === "openlitespeed" ? (

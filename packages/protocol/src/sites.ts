@@ -560,3 +560,111 @@ export const SiteComposerJob = z.object({
   error: z.string().nullable(),
 });
 export type SiteComposerJob = z.infer<typeof SiteComposerJob>;
+
+// ------------------------------------------------------------------ Laravel
+
+/** Ciò che segue "php artisan": lo legge bash, quindi le virgolette valgono. */
+export const SiteLaravelCommand = z.string().max(1000).regex(/^[^\x00-\x1f\x7f]*$/, "invalid command");
+export const SiteLaravelTask = z.enum(["artisan", "assets"]);
+export type SiteLaravelTask = z.infer<typeof SiteLaravelTask>;
+
+/** Il file .env. L'audit registra solo l'esito, mai il contenuto. */
+export const SiteLaravelEnvContent = z.string().max(262_144).regex(/^[^\x00]*$/, "invalid content");
+
+export const SiteLaravelQueue = z.object({
+  enabled: z.boolean(),
+  /** demand: parte ogni minuto e finisce a coda vuota; always: resta acceso. */
+  mode: z.enum(["demand", "always"]),
+  /** Code in ordine di priorità, separate da virgole; vuoto per quella predefinita. */
+  queues: z
+    .string()
+    .max(255)
+    .regex(/^([A-Za-z0-9_][A-Za-z0-9_.:-]*(,[A-Za-z0-9_][A-Za-z0-9_.:-]*)*)?$/, "invalid queues"),
+  tries: z.number().int().min(0).max(1000),
+  /** Secondi per job, 0 per nessun limite. */
+  timeout: z.number().int().min(0).max(86_400),
+  /** Oltre questa memoria il worker finisce il job e riparte. */
+  memoryMb: z.number().int().min(32).max(65_536),
+  maxJobs: z.number().int().min(1).max(1_000_000).nullable(),
+  maxTime: z.number().int().min(1).max(604_800).nullable(),
+});
+export type SiteLaravelQueue = z.infer<typeof SiteLaravelQueue>;
+
+export const SiteLaravelResult = z.object({
+  /** Perché il sito non può usare questa scheda, null se può. */
+  problem: z.string().nullable(),
+  /** Cartella del progetto, vuota per quella del sito; null se non c'è Laravel. */
+  path: z.string().nullable(),
+  /** Null finché mancano le dipendenze. */
+  version: z.string().nullable(),
+  phpVersion: z.string().nullable(),
+  env: z.object({
+    exists: z.boolean(),
+    name: z.string(),
+    debug: z.boolean(),
+    key: z.boolean(),
+    queueConnection: z.string(),
+  }),
+  configCached: z.boolean(),
+  maintenance: z.object({
+    /** false con APP_MAINTENANCE_DRIVER diverso da file: lo stato non è sul disco. */
+    supported: z.boolean(),
+    enabled: z.boolean(),
+    /** /<secret> fa vedere il sito lo stesso; null per i viewer. */
+    secret: z.string().nullable(),
+  }),
+  horizon: z.boolean(),
+  /** Null se nel progetto non c'è niente da compilare. */
+  assets: z.object({ install: z.string(), build: z.string(), installed: z.boolean() }).nullable(),
+  scheduler: z.object({ enabled: z.boolean(), active: z.boolean(), lastRunAt: z.string().nullable() }),
+  queue: SiteLaravelQueue.extend({
+    state: z.enum(["stopped", "waiting", "running", "failed"]),
+    memoryBytes: z.number().nullable(),
+  }),
+  jobId: PkgJobId.nullable(),
+});
+export type SiteLaravelResult = z.infer<typeof SiteLaravelResult>;
+
+export const SiteLaravelJob = z.object({
+  id: PkgJobId,
+  domain: z.string(),
+  task: SiteLaravelTask,
+  command: z.string(),
+  state: PkgJobState,
+  log: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type SiteLaravelJob = z.infer<typeof SiteLaravelJob>;
+
+export const SiteLaravelCommandsResult = z.object({
+  commands: z.array(z.object({ name: z.string(), description: z.string(), usage: z.string() })),
+});
+
+export const SiteLaravelFailedResult = z.object({
+  /** Job in attesa per ogni coda; -1 se non si può sapere. */
+  pending: z.array(z.object({ queue: z.string(), size: z.number().int() })),
+  total: z.number().int(),
+  /** I più recenti. */
+  jobs: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      connection: z.string(),
+      queue: z.string(),
+      failedAt: z.string(),
+      error: z.string(),
+    }),
+  ),
+});
+
+export const SiteLaravelEnvResult = z.object({
+  exists: z.boolean(),
+  /** Se .env manca è .env.example. */
+  content: z.string(),
+  /** Da rimandare con il salvataggio: se intanto il file è cambiato, non riesce. */
+  revision: z.string(),
+});
+
+export const SiteLaravelLogsResult = z.object({ logs: z.string(), files: z.array(z.string()) });

@@ -123,6 +123,21 @@ var handlers = map[string]handler{
 	"site.composer.run": {"admin", sites.RunComposer},
 	"site.composer.job": {"viewer", sites.ComposerJob},
 
+	// Artisan esegue il codice del sito: un comando qualsiasi è come avere una shell
+	"site.laravel.get":         {"viewer", sites.ReadLaravel}, // il codice per vedere il sito chiuso non ai viewer
+	"site.laravel.logs":        {"viewer", sites.LaravelLogs},
+	"site.laravel.job":         {"admin", sites.LaravelJob}, // l'output può contenere segreti
+	"site.laravel.run":         {"admin", sites.RunLaravel},
+	"site.laravel.cancel":      {"admin", sites.CancelLaravel},
+	"site.laravel.commands":    {"admin", sites.LaravelCommands},
+	"site.laravel.schedule":    {"operator", sites.LaravelSchedule},
+	"site.laravel.failed":      {"operator", sites.LaravelFailed},
+	"site.laravel.failed.run":  {"operator", sites.RunLaravelFailed},
+	"site.laravel.maintenance": {"operator", sites.SetLaravelMaintenance},
+	"site.laravel.env.read":    {"admin", sites.ReadLaravelEnv}, // contiene password
+	"site.laravel.env.write":   {"admin", sites.WriteLaravelEnv},
+	"site.laravel.write":       {"admin", sites.WriteLaravel},
+
 	"site.terminal": {"admin", sites.OpenTerminal},
 
 	"site.database.link":   {"admin", sites.LinkDatabase},

@@ -18,6 +18,10 @@ import {
   SiteDomain,
   SiteLetsencryptEmail,
   SiteComposerAction,
+  SiteLaravelCommand,
+  SiteLaravelEnvContent,
+  SiteLaravelQueue,
+  SiteLaravelTask,
   SiteLogSource,
   SiteSettings,
   SitePublicDir,
@@ -1044,6 +1048,90 @@ const SiteComposerJobOperation = z.object({
   payload: z.object({ jobId: PkgJobId }),
 });
 
+/** Stato del progetto Laravel di un sito PHP. */
+const SiteLaravelGetOperation = z.object({
+  type: z.literal("site.laravel.get"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+/** Un comando Artisan, o la compilazione di CSS e JavaScript. */
+const SiteLaravelRunOperation = z.object({
+  type: z.literal("site.laravel.run"),
+  payload: z.object({
+    domain: SiteDomain,
+    task: SiteLaravelTask,
+    /** Solo per artisan. */
+    command: SiteLaravelCommand.default(""),
+  }),
+});
+
+const SiteLaravelJobOperation = z.object({
+  type: z.literal("site.laravel.job"),
+  payload: z.object({ jobId: PkgJobId }),
+});
+
+const SiteLaravelCancelOperation = z.object({
+  type: z.literal("site.laravel.cancel"),
+  payload: z.object({ jobId: PkgJobId }),
+});
+
+const SiteLaravelCommandsOperation = z.object({
+  type: z.literal("site.laravel.commands"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+/** Le attività scritte nel codice, come le mostra schedule:list. */
+const SiteLaravelScheduleOperation = z.object({
+  type: z.literal("site.laravel.schedule"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SiteLaravelFailedOperation = z.object({
+  type: z.literal("site.laravel.failed"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SiteLaravelFailedRunOperation = z.object({
+  type: z.literal("site.laravel.failed.run"),
+  payload: z.object({
+    domain: SiteDomain,
+    action: z.enum(["retry", "forget", "retry-all", "flush"]),
+    ids: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/, "invalid job id")).max(100).default([]),
+  }),
+});
+
+const SiteLaravelMaintenanceOperation = z.object({
+  type: z.literal("site.laravel.maintenance"),
+  payload: z.object({ domain: SiteDomain, enabled: z.boolean() }),
+});
+
+const SiteLaravelEnvReadOperation = z.object({
+  type: z.literal("site.laravel.env.read"),
+  payload: z.object({ domain: SiteDomain }),
+});
+
+const SiteLaravelEnvWriteOperation = z.object({
+  type: z.literal("site.laravel.env.write"),
+  payload: z.object({ domain: SiteDomain, content: SiteLaravelEnvContent, revision: z.string().max(64) }),
+});
+
+/** Accende o spegne attività pianificate e code. */
+const SiteLaravelWriteOperation = z.object({
+  type: z.literal("site.laravel.write"),
+  payload: z.object({ domain: SiteDomain, scheduler: z.boolean(), queue: SiteLaravelQueue }),
+});
+
+const SiteLaravelLogsOperation = z.object({
+  type: z.literal("site.laravel.logs"),
+  payload: z.object({
+    domain: SiteDomain,
+    source: z.enum(["app", "scheduler", "queue"]),
+    /** Uno di quelli in storage/logs; senza, il più recente. */
+    file: z.string().max(255).regex(/^[A-Za-z0-9_-][A-Za-z0-9_.-]*\.log$/, "invalid log file").optional(),
+    tail: z.number().int().min(1).max(5000).default(200),
+  }),
+});
+
 /** Le direttive aggiunte a mano e la configurazione che Nyra genera. */
 const SiteConfigReadOperation = z.object({
   type: z.literal("site.config.read"),
@@ -1364,6 +1452,19 @@ export const Operation = z.discriminatedUnion("type", [
   SiteComposerGetOperation,
   SiteComposerRunOperation,
   SiteComposerJobOperation,
+  SiteLaravelGetOperation,
+  SiteLaravelRunOperation,
+  SiteLaravelJobOperation,
+  SiteLaravelCancelOperation,
+  SiteLaravelCommandsOperation,
+  SiteLaravelScheduleOperation,
+  SiteLaravelFailedOperation,
+  SiteLaravelFailedRunOperation,
+  SiteLaravelMaintenanceOperation,
+  SiteLaravelEnvReadOperation,
+  SiteLaravelEnvWriteOperation,
+  SiteLaravelWriteOperation,
+  SiteLaravelLogsOperation,
   SiteConfigReadOperation,
   SiteConfigWriteOperation,
   SitePhpReadOperation,

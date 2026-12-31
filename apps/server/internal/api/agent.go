@@ -186,6 +186,20 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/sites/composer":            {role: "admin", operation: "site.composer.run", fields: []string{"domain", "path", "action", "dev"}, result: true},
 	"GET /api/sites/composer/job/{jobId}": {role: "viewer", operation: "site.composer.job", fields: []string{"jobId"}, result: true},
 
+	"GET /api/sites/laravel":              {role: "viewer", operation: "site.laravel.get", fields: []string{"domain"}, result: true},
+	"POST /api/sites/laravel":             {role: "admin", operation: "site.laravel.write", fields: []string{"domain", "scheduler", "queue"}, result: true},
+	"GET /api/sites/laravel/job/{jobId}":  {role: "admin", operation: "site.laravel.job", fields: []string{"jobId"}, result: true},
+	"POST /api/sites/laravel/run":         {role: "admin", operation: "site.laravel.run", fields: []string{"domain", "task", "command"}, result: true},
+	"POST /api/sites/laravel/cancel":      {role: "admin", operation: "site.laravel.cancel", fields: []string{"jobId"}},
+	"GET /api/sites/laravel/commands":     {role: "admin", operation: "site.laravel.commands", fields: []string{"domain"}, result: true},
+	"GET /api/sites/laravel/schedule":     {role: "operator", operation: "site.laravel.schedule", fields: []string{"domain"}, result: true},
+	"GET /api/sites/laravel/failed":       {role: "operator", operation: "site.laravel.failed", fields: []string{"domain"}, result: true},
+	"POST /api/sites/laravel/failed":      {role: "operator", operation: "site.laravel.failed.run", fields: []string{"domain", "action", "ids"}},
+	"POST /api/sites/laravel/maintenance": {role: "operator", operation: "site.laravel.maintenance", fields: []string{"domain", "enabled"}},
+	"GET /api/sites/laravel/env":          {role: "admin", operation: "site.laravel.env.read", fields: []string{"domain"}, result: true},
+	"POST /api/sites/laravel/env":         {role: "admin", operation: "site.laravel.env.write", fields: []string{"domain", "content", "revision"}, bodyLimit: 600 << 10, result: true},
+	"GET /api/sites/laravel/logs":         {role: "viewer", operation: "site.laravel.logs", fields: []string{"domain", "source", "file", "tail"}, result: true},
+
 	"POST /api/sites/databases/link":   {role: "admin", operation: "site.database.link", fields: []string{"domain", "instanceId", "name"}},
 	"POST /api/sites/databases/unlink": {role: "admin", operation: "site.database.unlink", fields: []string{"domain", "instanceId", "name"}},
 }
