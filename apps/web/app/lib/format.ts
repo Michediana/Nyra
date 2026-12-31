@@ -25,3 +25,8 @@ export const formatElapsed = (since: string) =>
 export function formatPercent(percent: number): string {
   return `${percent.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%`;
 }
+
+export const formatMs = (value: number) =>
+  value >= 1000
+    ? `${(value / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 })} s`
+    : `${Math.round(value)} ms`;

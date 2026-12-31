@@ -1178,6 +1178,12 @@ const SiteStatsLiveOperation = z.object({
   payload: z.object({ domain: SiteDomain }),
 });
 
+/** Quanto usa ogni sito nell'ultimo minuto, per l'elenco dei siti. */
+const SiteStatsUsageOperation = z.object({
+  type: z.literal("site.stats.usage"),
+  payload: z.object({}),
+});
+
 const SiteStatsHistoryOperation = z.object({
   type: z.literal("site.stats.history"),
   payload: z.object({ domain: SiteDomain, range: SiteStatsRange }),
@@ -1523,6 +1529,7 @@ export const Operation = z.discriminatedUnion("type", [
   SiteCronLogsOperation,
   SiteStatsLiveOperation,
   SiteStatsHistoryOperation,
+  SiteStatsUsageOperation,
   SiteConfigReadOperation,
   SiteConfigWriteOperation,
   SitePhpReadOperation,

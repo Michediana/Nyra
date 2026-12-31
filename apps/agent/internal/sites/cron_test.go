@@ -146,3 +146,42 @@ func TestWaitsForRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestStatsUsageAverage(t *testing.T) {
+	s, start := &siteStats{}, time.Now()
+	s.remember(usageSample{start, 0, 100, counter{}})
+	if _, _, ok := s.average(4); ok {
+		t.Error("one sample is not enough")
+	}
+	// 15 secondi di CPU ogni 15 secondi: un core su quattro. Le prime letture escono.
+	for i := 1; i <= 30; i++ {
+		s.pages.add(hit{millis: float64(i)})
+		s.remember(usageSample{start.Add(time.Duration(i) * 15 * time.Second), time.Duration(i) * 15 * time.Second, 300, s.pages})
+	}
+	if percent, memory, ok := s.average(4); !ok || percent != 25 || memory != 300 || len(s.recent) != pageSamples {
+		t.Errorf("unexpected average: %v %v %v", percent, memory, ok)
+	}
+}
+
+func TestResponseTime(t *testing.T) {
+	s := &siteStats{}
+	if pages, millis := s.response(); pages != 0 || millis != nil {
+		t.Errorf("unexpected response time: %v %v", pages, millis)
+	}
+	s.remember(usageSample{pages: counter{10, 10, 9000}})
+	s.remember(usageSample{pages: counter{12, 12, 9500}})
+	if pages, millis := s.response(); pages != 2 || millis == nil || *millis != 250 {
+		t.Errorf("unexpected response time: %v %v", pages, millis)
+	}
+	for target, want := range map[string]bool{
+		"GET / HTTP/1.1": true, "GET /cart.php?x=a.css HTTP/1.1": true, "GET /v1.2/users HTTP/2.0": true,
+		"GET /a/Logo.PNG?v=2 HTTP/1.1": false, "GET /app.js HTTP/1.1": false, "\\x16\\x03": false,
+	} {
+		if got := (hit{target: []byte(target)}).isPage(); got != want {
+			t.Errorf("isPage(%q) = %v", target, got)
+		}
+	}
+	if h, ok := parseHit([]byte(`1.1.1.1 - - [31/Dec/2026:10:00:00 +0000] "GET /ws HTTP/1.1" 101 5 "-" "x" 3600.000`)); !ok || h.millis != -1 {
+		t.Errorf("a WebSocket has no response time: %v", h)
+	}
+}

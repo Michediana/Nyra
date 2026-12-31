@@ -207,6 +207,7 @@ var agentRoutes = map[string]agentRoute{
 	"GET /api/sites/cron/logs":    {role: "operator", operation: "site.cron.logs", fields: []string{"domain", "id", "tail"}, result: true},
 
 	"GET /api/sites/stats/live":    {role: "viewer", operation: "site.stats.live", fields: []string{"domain"}, result: true},
+	"GET /api/sites/stats/usage":   {role: "viewer", operation: "site.stats.usage", result: true},
 	"GET /api/sites/stats/history": {role: "viewer", operation: "site.stats.history", fields: []string{"domain", "range"}, result: true},
 
 	"POST /api/sites/databases/link":   {role: "admin", operation: "site.database.link", fields: []string{"domain", "instanceId", "name"}},

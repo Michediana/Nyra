@@ -147,6 +147,7 @@ var handlers = map[string]handler{
 
 	"site.stats.live":    {"viewer", sites.LiveStats},
 	"site.stats.history": {"viewer", sites.StatsHistory},
+	"site.stats.usage":   {"viewer", sites.StatsUsage},
 
 	"site.terminal": {"admin", sites.OpenTerminal},
 
@@ -355,8 +356,9 @@ func (a *Agent) handle(request *protocol.Request) (response protocol.Response) {
 	if err != nil {
 		failure = err.Error()
 	}
-	// il pannello la ripete ogni due secondi: riempirebbe il registro
-	if err != nil || request.Operation.Type != "site.stats.live" {
+	// il pannello le ripete di continuo: riempirebbero il registro
+	repeated := request.Operation.Type == "site.stats.live" || request.Operation.Type == "site.stats.usage"
+	if err != nil || !repeated {
 		if auditErr := a.audit.Record(request, failure); auditErr != nil {
 			log.Printf("cannot write audit log: %v", auditErr)
 			return internalError(request.ID)

@@ -752,6 +752,27 @@ export const SiteStatsLiveResult = z.object({
 });
 export type SiteStatsLiveResult = z.infer<typeof SiteStatsLiveResult>;
 
+/** Mancano i siti appena creati, finché non ci sono due letture. */
+export const SiteStatsUsageResult = z.object({
+  cores: z.number().int(),
+  totalMemoryBytes: z.number(),
+  sites: z.array(
+    z.object({
+      domain: z.string(),
+      /** Percentuale di tutto il server, media dell'ultimo minuto; null se il sito non ha un utente suo. */
+      cpuPercent: z.number().nullable(),
+      memoryBytes: z.number().nullable(),
+      /** Pagine servite negli ultimi cinque minuti, senza immagini e altri file. */
+      pages: z.number().int(),
+      /** Il loro tempo medio di risposta, null se non ce ne sono. */
+      averageMs: z.number().nullable(),
+      /** Limite di memoria dell'app Node.js, null se non c'è. */
+      memoryLimitBytes: z.number().nullable(),
+    }),
+  ),
+});
+export type SiteStatsUsageResult = z.infer<typeof SiteStatsUsageResult>;
+
 export const SiteStatsHistoryResult = z.object({
   ...SiteStatsServer,
   step: z.number().int(),

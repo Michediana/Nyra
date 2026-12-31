@@ -70,6 +70,8 @@ type siteStats struct {
 	memory  int64         // somma, da dividere per samples
 	samples int64
 	trimmed time.Time
+	recent  []usageSample // gli ultimi cinque minuti, dalla più vecchia
+	pages   counter       // sale sempre: le pagine, senza immagini e altri file
 
 	phpLimit    *int
 	memoryLimit *int64
@@ -77,6 +79,19 @@ type siteStats struct {
 
 	live *liveStats
 }
+
+// usageSample è una lettura della raccolta; cpu è il contatore che sale sempre.
+type usageSample struct {
+	at     time.Time
+	cpu    time.Duration
+	memory int64
+	pages  counter
+}
+
+const (
+	usageSamples = 5  // per CPU e RAM: quattro intervalli, un minuto
+	pageSamples  = 21 // per i tempi di risposta: con meno di cinque minuti spesso non c'è niente
+)
 
 type liveStats struct {
 	asked   time.Time
@@ -181,7 +196,28 @@ func parseHit(line []byte) (h hit, ok bool) {
 			h.millis = seconds * 1000
 		}
 	}
+	if status == 101 { // un WebSocket dura quanto la connessione, non quanto la risposta
+		h.millis = -1
+	}
 	return h, true
+}
+
+// assets sono i file che nginx o il sito servono così come sono: arrivano a decine
+// per ogni pagina, in un istante, e nasconderebbero una pagina lenta.
+var assets = map[string]bool{
+	"css": true, "js": true, "mjs": true, "map": true, "json": true, "txt": true, "xml": true,
+	"png": true, "jpg": true, "jpeg": true, "gif": true, "webp": true, "avif": true, "svg": true, "ico": true,
+	"woff": true, "woff2": true, "ttf": true, "otf": true, "eot": true,
+	"mp4": true, "webm": true, "mp3": true, "pdf": true, "zip": true, "gz": true,
+}
+
+func (h hit) isPage() bool {
+	fields := bytes.Fields(h.target)
+	if len(fields) != 3 {
+		return false
+	}
+	path, _, _ := bytes.Cut(fields[1], []byte("?"))
+	return !assets[strings.ToLower(strings.TrimPrefix(filepath.Ext(string(path)), "."))]
 }
 
 func (h hit) details() (at int64, visitor, page string, ok bool) {
@@ -252,6 +288,9 @@ func (s *siteStats) read(r *record) error {
 	}
 	s.offset = readHits(file, s.offset, size, func(h hit) {
 		s.line.add(h)
+		if h.millis >= 0 && h.isPage() {
+			s.pages.add(h)
+		}
 		if s.live != nil {
 			s.live.add(h)
 		}
@@ -398,11 +437,12 @@ func statsUsers() map[int]bool {
 }
 
 func (s *siteStats) sample(r *record, now time.Time) {
+	usage := stats.procs.of(s.uid) // niente se il sito non ha un utente suo
+	s.remember(usageSample{now, usage.cpu, usage.memory, s.pages})
 	if s.uid < 0 {
 		return
 	}
 	s.limits(r, now)
-	usage := stats.procs.of(s.uid)
 	s.line.CPU += (usage.cpu - s.cpu).Seconds()
 	s.cpu = usage.cpu
 	s.memory += usage.memory
@@ -411,6 +451,37 @@ func (s *siteStats) sample(r *record, now time.Time) {
 	if s.phpLimit != nil && usage.php >= *s.phpLimit {
 		s.line.Limited += int(statsEvery.Seconds())
 	}
+}
+
+func (s *siteStats) remember(sample usageSample) {
+	s.recent = append(s.recent, sample)
+	if len(s.recent) > pageSamples {
+		s.recent = slices.Delete(s.recent, 0, len(s.recent)-pageSamples)
+	}
+}
+
+// average è la media dell'ultimo minuto; ok è false finché non ci sono due letture.
+func (s *siteStats) average(cores int) (percent float64, memory int64, ok bool) {
+	if len(s.recent) < 2 {
+		return 0, 0, false
+	}
+	recent := s.recent[max(0, len(s.recent)-usageSamples):]
+	first, last := recent[0], recent[len(recent)-1]
+	percent = (last.cpu - first.cpu).Seconds() / last.at.Sub(first.at).Seconds() / float64(cores) * 100
+	for _, sample := range recent {
+		memory += sample.memory
+	}
+	return math.Round(min(100, max(0, percent))*10) / 10, memory / int64(len(recent)), true
+}
+
+// response è il tempo medio delle pagine negli ultimi cinque minuti.
+func (s *siteStats) response() (pages int, millis *float64) {
+	if len(s.recent) == 0 {
+		return 0, nil
+	}
+	first, last := s.recent[0].pages, s.recent[len(s.recent)-1].pages
+	pages = last.timed - first.timed
+	return pages, average(last.millis-first.millis, pages)
 }
 
 // limits rilegge ogni tanto quanto può usare il sito.
@@ -514,6 +585,37 @@ type statsServer struct {
 
 func (s *siteStats) server() statsServer {
 	return statsServer{runtime.NumCPU(), system.ReadMemory().Total, s.uid >= 0 && stats.procs.supported, s.phpLimit, s.memoryLimit}
+}
+
+type siteUsage struct {
+	Domain      string   `json:"domain"`
+	CPU         *float64 `json:"cpuPercent"`
+	Memory      *int64   `json:"memoryBytes"`
+	MemoryLimit *int64   `json:"memoryLimitBytes"`
+	Pages       int      `json:"pages"`
+	Average     *float64 `json:"averageMs"`
+}
+
+// StatsUsage dice quanto usa ogni sito. Non misura niente: riassume le ultime
+// letture della raccolta, così la può chiedere anche un elenco sempre aperto.
+func StatsUsage(*protocol.Request) (any, error) {
+	stats.Lock()
+	defer stats.Unlock()
+	out := []siteUsage{}
+	for domain, s := range stats.sites {
+		percent, memory, ok := s.average(runtime.NumCPU())
+		if !ok {
+			continue
+		}
+		site := siteUsage{Domain: domain, MemoryLimit: s.memoryLimit}
+		if s.uid >= 0 && stats.procs.supported {
+			site.CPU, site.Memory = &percent, &memory
+		}
+		site.Pages, site.Average = s.response()
+		out = append(out, site)
+	}
+	slices.SortFunc(out, func(a, b siteUsage) int { return cmp.Compare(a.Domain, b.Domain) })
+	return map[string]any{"cores": runtime.NumCPU(), "totalMemoryBytes": system.ReadMemory().Total, "sites": out}, nil
 }
 
 type topItem struct {

@@ -107,7 +107,8 @@ La scheda Statistiche (`site.stats.*`, `internal/sites/stats.go`, `statsprocs.go
 - Il traffico viene dal log degli accessi di nginx, che per ogni sito ha un formato suo: quello "combined" con in fondo il tempo di risposta. Dopo un aggiornamento dell'agent le configurazioni vecchie si rigenerano all'avvio.
 - CPU e RAM sono quelle dei processi dell'utente del sito, letti da `/proc`: il database non c'è, e un processo più breve di una lettura può sfuggire.
 - I processi PHP contati sono quelli che stanno eseguendo una pagina, non quelli accesi in attesa: lo dice `/proc/<pid>/syscall`. I thread di FrankenPHP da fuori non si contano.
-- Lo storico ha una riga ogni 5 minuti, per 30 giorni. Il dettaglio in tempo reale si raccoglie solo mentre qualcuno guarda; `site.stats.live`, chiesta ogni 2 secondi, finisce nell'audit log solo se fallisce.
+- Nell'elenco dei siti il tempo di risposta è la media delle sole pagine negli ultimi 5 minuti: immagini, CSS e simili la abbasserebbero. I WebSocket non hanno un tempo di risposta.
+- Lo storico ha una riga ogni 5 minuti, per 30 giorni. Il dettaglio in tempo reale si raccoglie solo mentre qualcuno guarda; `site.stats.live`, chiesta ogni 2 secondi, e `site.stats.usage`, le medie per l'elenco dei siti, finiscono nell'audit log solo se falliscono.
 
 ## Docker
 

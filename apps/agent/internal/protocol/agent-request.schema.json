@@ -3943,6 +3943,23 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "site.stats.usage"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "site.config.read"
             },
             "payload": {

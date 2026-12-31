@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { SiteCreateDialog } from "~/components/site-create-dialog";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
+import { SiteUsage, type SitesUsage } from "~/components/site-usage";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -58,6 +59,7 @@ import {
   type PostResult,
   type Site,
 } from "~/lib/sites";
+import { usePolled } from "~/lib/use-polled";
 import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/webserver";
 
@@ -117,6 +119,8 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
   const canOperate = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
   const revalidator = useRevalidator();
+  // l'agent legge i processi ogni 15 secondi
+  const usage = usePolled<SitesUsage>("/api/sites/stats/usage", 15_000).state?.data;
 
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Site | null>(null);
@@ -223,6 +227,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
               <TableRow>
                 <TableHead>Dominio</TableHead>
                 <TableHead>Attivo</TableHead>
+                <TableHead>Utilizzo</TableHead>
                 <TableHead>Tipo</TableHead>
                 <TableHead>Database</TableHead>
                 <TableHead>SSL</TableHead>
@@ -275,6 +280,9 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                           </Badge>
                         ) : null}
                       </div>
+                    </TableCell>
+                    <TableCell>
+                      <SiteUsage site={site} usage={usage} />
                     </TableCell>
                     <TableCell>
                       <KindCell
