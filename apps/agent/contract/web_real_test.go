@@ -185,13 +185,17 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 	// i siti statici passano dagli stessi server
 	for _, engine := range []string{"nginx", "apache", "openlitespeed"} {
 		f.ok(t, "admin", "site.create", object{"domain": "s." + engine, "kind": "static", "engine": engine})
+		// una sola risposta buona basta: subito dopo un reload la richiesta
+		// seguente può ancora finire a un processo di nginx che sta chiudendo
+		var status int
+		var body string
 		for range 30 {
-			if _, body, _ := get("http://s." + engine + "/"); strings.Contains(body, "<h1>s."+engine+"</h1>") {
+			if status, body, _ = get("http://s." + engine + "/"); strings.Contains(body, "<h1>s."+engine+"</h1>") {
 				break
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
-		if status, body, _ := get("http://s." + engine + "/"); status != 200 || !strings.Contains(body, "Il sito è attivo") {
+		if status != 200 || !strings.Contains(body, "Il sito è attivo") {
 			t.Errorf("static site on %s: %d %s", engine, status, body)
 		}
 	}
@@ -329,7 +333,8 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 		instance := item.(object)
 		f.succeed(t, "stack.remove", object{"app": instance["app"], "series": instance["series"], "deleteData": true})
 	}
-	if got := shell("find /nyra -path /nyra/www -prune -o -type f -print; ls -d /etc/systemd/system/nyra* /etc/logrotate.d/nyra* /nyra/data/sites/* 2>/dev/null || true; pgrep -af '[p]hp-fpm|[a]pache2|[o]penlitespeed|[n]ginx' || true"); got != "" {
+	// Composer è una copia unica, che resta anche senza PHP
+	if got := shell("find /nyra -path /nyra/www -prune -o -path /nyra/server/composer -prune -o -type f -print; ls -d /etc/systemd/system/nyra* /etc/logrotate.d/nyra* /nyra/data/sites/* 2>/dev/null || true; pgrep -af '[p]hp-fpm|[a]pache2|[o]penlitespeed|[n]ginx' || true"); got != "" {
 		t.Errorf("left behind: %s", got)
 	}
 }

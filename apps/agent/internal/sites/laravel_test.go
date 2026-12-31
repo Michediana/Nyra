@@ -101,6 +101,17 @@ func TestLaravelParsing(t *testing.T) {
 	}
 }
 
+func TestSystemdTime(t *testing.T) {
+	if got := systemdTime("Thu 2026-12-31 17:05:22 UTC"); got == nil || *got != "2026-12-31T17:05:22.000Z" {
+		t.Errorf("unexpected time: %v", got)
+	}
+	for _, value := range []string{"", "n/a"} { // mai avviato
+		if got := systemdTime(value); got != nil {
+			t.Errorf("%q: %s", value, *got)
+		}
+	}
+}
+
 func TestLaravelQueueCommand(t *testing.T) {
 	number := 5
 	queue := laravelQueue{Mode: "demand", Queues: "high,default", Tries: 3, Timeout: 60, MemoryMB: 128, MaxJobs: &number}

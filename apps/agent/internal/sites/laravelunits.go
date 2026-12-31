@@ -355,10 +355,7 @@ func (r *record) laravelStatus() (schedulerStatus, queueStatus) {
 	units := unitStates(r.laravelName("schedule.timer"), r.laravelName("queue.timer"), worker)
 	timer := units[r.laravelName("schedule.timer")]
 	scheduler.Active = timer["ActiveState"] == "active"
-	if seconds, err := strconv.ParseInt(strings.TrimPrefix(timer["LastTriggerUSec"], "@"), 10, 64); err == nil && seconds > 0 {
-		at := time.Unix(seconds, 0).UTC().Format("2006-01-02T15:04:05.000Z")
-		scheduler.LastRun = &at
-	}
+	scheduler.LastRun = systemdTime(timer["LastTriggerUSec"])
 	if settings.Queue.Enabled {
 		queue.State = queueState(units[worker], units[r.laravelName("queue.timer")]["ActiveState"] == "active")
 		if queue.State == "running" {
@@ -382,9 +379,21 @@ func queueState(worker map[string]string, timer bool) string {
 	return "stopped"
 }
 
+// systemdTime converte una data di unitStates, nil se non c'è.
+func systemdTime(value string) *string {
+	at, err := time.Parse("Mon 2006-01-02 15:04:05 UTC", value)
+	if err != nil {
+		return nil
+	}
+	out := at.Format("2006-01-02T15:04:05.000Z")
+	return &out
+}
+
+// unitStates: le date sono in UTC. Niente --timestamp=unix: Ubuntu 22.04 non lo
+// accetta e fino a systemd 257 non vale per LastTriggerUSec.
 func unitStates(names ...string) map[string]map[string]string {
-	args := append([]string{"show", "--no-pager", "--timestamp=unix", "--property=Id,ActiveState,SubState,Result,LastTriggerUSec"}, names...)
-	stdout, _, _ := system.Exec(nil, "systemctl", args...)
+	args := append([]string{"TZ=UTC", "systemctl", "show", "--no-pager", "--property=Id,ActiveState,SubState,Result,LastTriggerUSec"}, names...)
+	stdout, _, _ := system.Exec(nil, "env", args...)
 	out := map[string]map[string]string{}
 	for block := range strings.SplitSeq(stdout, "\n\n") {
 		unit := map[string]string{}
