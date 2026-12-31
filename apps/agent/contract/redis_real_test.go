@@ -73,7 +73,7 @@ func TestRedisReal(t *testing.T) {
 	}
 
 	// niente pacchetti di sistema, porte pubbliche o accessi dagli altri utenti
-	if got := shell("dpkg -l | grep -c '^ii *redis' || true"); got != "0" {
+	if got := shell(packageList + " | grep -c '^ii *redis' || true"); got != "0" {
 		t.Errorf("%s packages were installed in the system", got)
 	}
 	if got := shell(`awk '$4 == "0A" && ($2 ~ /:18EB$/ || $2 ~ /:18EC$/) {print $2}' /proc/net/tcp /proc/net/tcp6 | sort`); got != "0100007F:18EB\n0100007F:18EC" {
@@ -150,7 +150,7 @@ func TestRedisReal(t *testing.T) {
 	for _, series := range []string{a, b} {
 		f.succeed(t, "stack.remove", redis(object{"series": series, "deleteData": true}))
 	}
-	if got := shell("find /nyra /tmp/nyra-stack-* -type f 2>/dev/null; ls /etc/systemd/system /etc/logrotate.d | grep nyra || true"); got != "" {
+	if got := shell("find /nyra /tmp/nyra-stack-* -type f ! -name nyra.cil 2>/dev/null; ls /etc/systemd/system /etc/logrotate.d | grep nyra | grep -vE 'nyra-(agent|server).service' || true"); got != "" {
 		t.Errorf("files left behind: %s", got)
 	}
 }

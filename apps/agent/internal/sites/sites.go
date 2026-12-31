@@ -465,7 +465,7 @@ func IssueCertificate(request *protocol.Request) (any, error) {
 	}
 	certbot := certbotBinary()
 	if certbot == "" {
-		return nil, errors.New("certbot non trovato: installalo (apt install certbot / brew install certbot)")
+		return nil, errors.New("certbot non trovato: installalo (è nel pacchetto certbot; su RHEL, AlmaLinux e Rocky Linux nel repository EPEL)")
 	}
 	email := request.Operation.Payload.OptionalString("email")
 	if email == nil {

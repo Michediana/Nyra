@@ -76,12 +76,15 @@ export function FirewallRuleDialog({
   draft,
   panelPorts,
   active,
+  limits,
   onSubmit,
   onClose,
 }: {
   draft: RuleDraft;
   panelPorts: number[];
   active: boolean;
+  /** Il firewall sa limitare i tentativi di ogni indirizzo: firewalld no. */
+  limits: boolean;
   /** Restituisce l'errore, null se è andata bene. */
   onSubmit: (payload: object) => Promise<string | null>;
   onClose: () => void;
@@ -140,7 +143,7 @@ export function FirewallRuleDialog({
             void submit();
           }}
         >
-          <Choice id="fw-action" label="Azione" value={action} options={ACTIONS} onChange={setAction} />
+          <Choice id="fw-action" label="Azione" value={action} options={ACTIONS.filter((item) => limits || item.value !== "limit")} onChange={setAction} />
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
               <Label htmlFor="fw-ports">Porta</Label>

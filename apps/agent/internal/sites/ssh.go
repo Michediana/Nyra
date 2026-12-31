@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"nyra/agent/internal/packages"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
@@ -35,10 +36,18 @@ import (
 const (
 	sshGroup  = "nyra-ssh"
 	sshdConf  = "/etc/ssh/sshd_config.d/nyra-sites.conf"
-	sshdUnit  = "ssh.service"
 	jailShell = "/bin/bash"
 	noShell   = "/usr/sbin/nologin"
 )
+
+// sshdUnit è il servizio del server SSH, con un nome diverso su RHEL.
+var sshdUnit = "ssh.service"
+
+func init() {
+	if packages.RHEL() {
+		sshdUnit = "sshd.service"
+	}
+}
 
 type sshKey struct {
 	Name      string `json:"name"`
@@ -111,7 +120,7 @@ func sshMissing(f frontend) string {
 	case !f.managed:
 		return "l'accesso SSH ai siti richiede l'nginx installato dall'App Store di Nyra: con quello di sistema i siti non hanno un utente proprio"
 	case sshdBinary() == "":
-		return "il server SSH non è installato: apt install openssh-server"
+		return "il server SSH non è installato: installa il pacchetto openssh-server"
 	case !exists(jailShell):
 		return "manca " + jailShell
 	}

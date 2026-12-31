@@ -19,10 +19,16 @@ var current = sync.OnceValue(func() backend {
 	if packages.Simulated() || runtime.GOOS == "windows" {
 		return &simulated{}
 	}
+	if packages.RHEL() {
+		return firewalld{}
+	}
 	return linux{}
 })
 
+// linux è UFW, il firewall di Ubuntu e Debian, più ciò che vale su ogni Linux.
 type linux struct{}
+
+func (linux) engine() string { return "ufw" }
 
 const ufwBinary = "/usr/sbin/ufw"
 
@@ -71,12 +77,54 @@ func (linux) active() (bool, error) {
 	return strings.HasPrefix(stdout, "Status: active"), nil
 }
 
-func (linux) added() (string, error) {
+func (linux) rules() ([]rule, error) {
 	stdout, stderr, err := system.Exec(nil, ufwBinary, "show", "added")
 	if err != nil {
-		return "", errors.New("ufw: " + strings.TrimSpace(stderr))
+		return nil, errors.New("ufw: " + strings.TrimSpace(stderr))
 	}
-	return stdout, nil
+	return parseRules(stdout), nil
+}
+
+func (l linux) add(r rule, first bool) error { return l.ufw(addition(r, first)...) }
+
+func (l linux) remove(r rule) error {
+	args, err := removal(r)
+	if err != nil {
+		return err
+	}
+	return l.ufw(args...)
+}
+
+func (l linux) enable() error {
+	if err := l.ufw("default", "deny", "incoming"); err != nil {
+		return err
+	}
+	return l.ufw("--force", "enable")
+}
+
+func (l linux) disable() error { return l.ufw("disable") }
+
+// addition e removal sono gli argomenti di ufw.
+func addition(r rule, first bool) []string {
+	args := strings.Fields(r.text)
+	if first {
+		args = append([]string{"prepend"}, args...)
+	}
+	if r.comment != "" {
+		args = append(args, "comment", r.comment)
+	}
+	return args
+}
+
+func removal(r rule) ([]string, error) {
+	words, err := splitWords(r.text)
+	if err != nil {
+		return nil, err
+	}
+	if words[0] == "route" {
+		return append([]string{"--force", "route", "delete"}, words[1:]...), nil
+	}
+	return append([]string{"--force", "delete"}, words...), nil
 }
 
 func (linux) defaultDeny() bool {
@@ -259,7 +307,7 @@ func parseSockets(table, protocol string, out map[string]listener) {
 // simulated tiene le regole in memoria, per sviluppare l'interfaccia.
 type simulated struct {
 	on    bool
-	rules []string
+	lines []string // come "ufw show added"
 	table string
 }
 
@@ -268,7 +316,29 @@ func (*simulated) installSteps() []jobs.Step { return nil }
 func (*simulated) defaultDeny() bool         { return true }
 func (*simulated) sshPorts() []int           { return []int{22} }
 func (s *simulated) active() (bool, error)   { return s.on, nil }
-func (s *simulated) added() (string, error)  { return strings.Join(s.rules, "\n"), nil }
+func (*simulated) engine() string            { return "ufw" }
+func (s *simulated) rules() ([]rule, error)  { return parseRules(strings.Join(s.lines, "\n")), nil }
+func (s *simulated) enable() error           { s.on = true; return nil }
+func (s *simulated) disable() error          { s.on = false; return nil }
+
+func (s *simulated) add(r rule, first bool) error {
+	line := "ufw " + r.text
+	if r.comment != "" {
+		line += " comment '" + r.comment + "'"
+	}
+	if first {
+		s.lines = slices.Insert(s.lines, 0, line)
+	} else {
+		s.lines = append(s.lines, line)
+	}
+	return nil
+}
+
+func (s *simulated) remove(r rule) error {
+	text := "ufw " + r.text
+	s.lines = slices.DeleteFunc(s.lines, func(line string) bool { return line == text || strings.HasPrefix(line, text+" comment ") })
+	return nil
+}
 
 func (*simulated) docker() (bool, bool)             { return true, true }
 func (*simulated) bridges() ([]string, []string)    { return nil, nil }
@@ -284,42 +354,13 @@ func (*simulated) listening() []listener {
 }
 
 func (s *simulated) snapshot() (saved, error) {
-	return saved{s.on, map[string][]byte{"rules": []byte(strings.Join(s.rules, "\n"))}}, nil
+	return saved{s.on, map[string][]byte{"rules": []byte(strings.Join(s.lines, "\n"))}}, nil
 }
 
 func (s *simulated) restore(before saved) error {
-	s.on, s.rules = before.Active, nil
+	s.on, s.lines = before.Active, nil
 	if text := string(before.Files["rules"]); text != "" {
-		s.rules = strings.Split(text, "\n")
-	}
-	return nil
-}
-
-func (s *simulated) ufw(args ...string) error {
-	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--force" })
-	switch args[0] {
-	case "enable", "disable":
-		s.on = args[0] == "enable"
-		return nil
-	case "default":
-		return nil
-	case "delete":
-		text := "ufw " + strings.Join(args[1:], " ")
-		s.rules = slices.DeleteFunc(s.rules, func(line string) bool { return line == text || strings.HasPrefix(line, text+" comment ") })
-		return nil
-	}
-	first := args[0] == "prepend"
-	if first {
-		args = args[1:]
-	}
-	line := "ufw " + strings.Join(args, " ")
-	if at := slices.Index(args, "comment"); at >= 0 {
-		line = "ufw " + strings.Join(args[:at], " ") + " comment '" + strings.Join(args[at+1:], " ") + "'"
-	}
-	if first {
-		s.rules = slices.Insert(s.rules, 0, line)
-	} else {
-		s.rules = append(s.rules, line)
+		s.lines = strings.Split(text, "\n")
 	}
 	return nil
 }

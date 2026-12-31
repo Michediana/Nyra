@@ -162,6 +162,13 @@ func (r *record) backendConf(f frontend) (string, nginxCache, error) {
 		if server == nil {
 			return "", nginxCache{}, fmt.Errorf("%s non è installato: installalo dall'App Store", engines[r.Engine].name)
 		}
+		port := server.Port
+		if r.ownApache() {
+			if r.ApachePort == nil {
+				return "", nginxCache{}, fmt.Errorf("%s: Apache non ha una porta: salva di nuovo le impostazioni del sito", r.Domain)
+			}
+			port = *r.ApachePort
+		}
 		// X-Forwarded-For non contiene ciò che dichiara il visitatore: i due
 		// server lo prendono per il suo indirizzo
 		return cached("/", fmt.Sprintf(`        proxy_pass http://127.0.0.1:%d;
@@ -169,7 +176,7 @@ func (r *record) backendConf(f frontend) (string, nginxCache, error) {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
-`, server.Port))
+`, port))
 	}
 	switch r.Kind {
 	case "proxy", "node":

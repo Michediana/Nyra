@@ -59,16 +59,17 @@ ln -s "$home/tmp" "$jail/var/tmp"
 
 # /etc: solo ciò che serve ai programmi, niente del server
 etc=$jail/etc
-mkdir "$etc" "$etc/ssl"
+mkdir -p "$etc" "$etc/ssl" "$etc/pki/tls" # pki è la cartella dei certificati di RHEL
 uid=$(id -u "$user") gid=$(id -g "$user")
 printf 'root:x:0:0:root:/nonexistent:/usr/sbin/nologin\n%s:x:%s:%s:%s:%s:/bin/bash\n' \
     "$user" "$uid" "$gid" "$domain" "$home" >"$etc/passwd"
 printf 'root:x:0:\n%s:x:%s:\n' "$user" "$gid" >"$etc/group"
 printf 'passwd: files\ngroup: files\nhosts: files dns\n' >"$etc/nsswitch.conf"
-for file in hosts resolv.conf localtime ld.so.cache services protocols mime.types inputrc ssl/openssl.cnf; do
+for file in hosts resolv.conf localtime ld.so.cache services protocols mime.types inputrc ssl/openssl.cnf \
+    pki/tls/openssl.cnf pki/tls/cert.pem; do
     [ ! -e "/etc/$file" ] || cp -L "/etc/$file" "$etc/$file"
 done
-for dir in alternatives ssl/certs; do
+for dir in alternatives ssl/certs crypto-policies pki/ca-trust pki/tls/certs; do
     [ ! -d "/etc/$dir" ] || readonly_bind "/etc/$dir"
 done
 
@@ -90,6 +91,12 @@ cat >"$etc/profile" <<'END'
 . /etc/bash.bashrc
 [ ! -r ~/.bashrc ] || . ~/.bashrc
 END
+# La bash di RHEL non legge bash.bashrc, ma .bashrc nella home indicata dal server.
+if ! grep -q /etc/bash.bashrc /bin/bash; then
+    rm "$jail/nonexistent"
+    mkdir "$jail/nonexistent"
+    printf '. /etc/profile\n' >"$jail/nonexistent/.bashrc"
+fi
 chmod 0644 "$etc"/*.* "$etc/passwd" "$etc/group" "$etc/profile"
 
 mkdir -p "$jail/dev/pts"

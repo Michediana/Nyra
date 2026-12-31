@@ -25,7 +25,11 @@ remote() {
 }
 
 [ -n "${NYRA_SSH:-}" ] || docker start "$container" >/dev/null
-arch=$(remote dpkg --print-architecture </dev/null | tr -d '\r')
+case $(remote uname -m </dev/null | tr -d '\r') in
+  x86_64) arch=amd64 ;;
+  aarch64) arch=arm64 ;;
+  *) echo "architettura non supportata" >&2; exit 1 ;;
+esac
 out=apps/agent/dist/deploy # ignorata da git
 mkdir -p "$out"
 
@@ -93,6 +97,8 @@ systemctl daemon-reload
 systemctl stop nyra-server nyra-agent 2>/dev/null || true
 rm -rf /opt/nyra
 mv /opt/nyra.new /opt/nyra
+# con SELinux systemd avvia solo i file con questa etichetta; il resto lo fa l'agent
+[ ! -e /sys/fs/selinux/enforce ] || chcon -t bin_t /opt/nyra/nyra-agent /opt/nyra/nyra-server
 systemctl enable --now --quiet nyra-agent nyra-server
 for _ in $(seq 20); do
   if [ -S /run/nyra/agent.sock ] && curl -fsS -o /dev/null http://127.0.0.1:4000/api/setup/status; then

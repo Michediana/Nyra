@@ -32,8 +32,8 @@ func Logs(request *protocol.Request) (any, error) {
 		if r.Engine == "nginx" {
 			return nil, errors.New("il sito è servito solo da nginx")
 		}
-		if r.usesFrankenPHP() {
-			return map[string]any{"logs": r.frankenphpLog(payloadLines(payload))}, nil
+		if r.usesFrankenPHP() || r.ownApache() {
+			return map[string]any{"logs": r.serviceLog(payloadLines(payload))}, nil
 		}
 		server, err := stack.Installed(r.Engine, "")
 		if err != nil {

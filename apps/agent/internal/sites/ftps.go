@@ -15,7 +15,9 @@ import (
 
 	"nyra/agent/internal/firewall"
 	"nyra/agent/internal/jobs"
+	"nyra/agent/internal/packages"
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/selinux"
 	"nyra/agent/internal/system"
 )
 
@@ -45,7 +47,7 @@ func ftpsMissing() (message string, installable bool) {
 	if exists(vsftpd) {
 		return "", false
 	}
-	return "il server FTPS non è installato", exists("/usr/bin/apt-get")
+	return "il server FTPS non è installato", packages.Supported()
 }
 
 // InstallFTPS maschera prima il servizio del pacchetto, che altrimenti partirebbe
@@ -61,12 +63,9 @@ func InstallFTPS(*protocol.Request) (any, error) {
 		}
 		return nil, errors.New(message)
 	}
-	return start(runner.Start(jobMeta{Kind: "ftps.install"}, []jobs.Step{
-		{Label: "apt-get update", Binary: "apt-get", Args: []string{"update"}, AllowFailure: true},
-		{Label: "systemctl mask vsftpd", Binary: "systemctl", Args: []string{"mask", vsftpdUnit}},
-		{Label: "apt-get install vsftpd", Binary: "apt-get", Args: []string{"-o", "DPkg::Lock::Timeout=300",
-			"install", "-y", "--no-install-recommends", "vsftpd"}},
-	}, nil))
+	mask := jobs.Step{Label: "systemctl mask vsftpd", Binary: "systemctl", Args: []string{"mask", vsftpdUnit}}
+	return start(runner.Start(jobMeta{Kind: "ftps.install"},
+		append([]jobs.Step{mask}, packages.InstallSteps([]string{"vsftpd"}, []string{"vsftpd"})...), nil))
 }
 
 // setFTPS dà o toglie FTPS a un account, che in quel momento è sospeso.
@@ -205,6 +204,13 @@ func ftpsConf(certificate, key string, ipv6 bool) string {
 	if ipv6 { // vale anche per IPv4
 		listen = "listen=NO\nlisten_ipv6=YES"
 	}
+	// con TLS 1.3 il vsftpd di RHEL perde la fine dei file mandati dai client che non
+	// leggono i ticket di sessione, come curl 7. Altrove l'opzione può non esserci, e
+	// una sconosciuta gli impedisce di partire.
+	tls := ""
+	if packages.RHEL() {
+		tls = "\nssl_tlsv1_3=NO"
+	}
 	low, high, _ := strings.Cut(ftpsPassive, ":")
 	return fmt.Sprintf(`# Creato da Nyra: viene riscritto dal pannello.
 background=NO
@@ -226,7 +232,7 @@ force_local_logins_ssl=YES
 force_local_data_ssl=YES
 ssl_sslv2=NO
 ssl_sslv3=NO
-ssl_tlsv1=NO
+ssl_tlsv1=NO%s
 ssl_ciphers=HIGH
 # molti client non riusano la sessione TLS; i dati si accettano comunque solo
 # dall'indirizzo di chi ha fatto l'accesso
@@ -243,7 +249,7 @@ max_login_fails=3
 ftpd_banner=Server FTPS: serve una connessione TLS.
 xferlog_enable=YES
 syslog_enable=YES
-`, listen, ftpsPort, certificate, key, low, high)
+`, listen, ftpsPort, tls, certificate, key, low, high)
 }
 
 func ftpsUnitText() string {
@@ -253,15 +259,14 @@ Description=Server FTPS (Nyra)
 After=network.target
 
 [Service]
-ExecStart=%s %s
-RuntimeDirectory=nyra-ftps
+%sRuntimeDirectory=nyra-ftps
 RuntimeDirectoryMode=0755
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
-`, vsftpd, ftpsFile("vsftpd.conf"))
+`, selinux.ExecStart(vsftpd+" "+ftpsFile("vsftpd.conf")))
 }
 
 // ---------------------------------------------------------------- certificato

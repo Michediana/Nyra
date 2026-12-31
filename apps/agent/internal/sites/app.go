@@ -37,8 +37,16 @@ func (r *record) service() string {
 
 func (r *record) unitPath() string { return "/etc/systemd/system/" + r.service() }
 
-// assignPort sceglie la porta dell'app, che poi resta sua.
-func (r *record) assignPort(previous *record) error {
+// assignPort sceglie la porta dell'app, o dell'Apache del sito, che poi resta sua.
+func (r *record) assignPort(previous *record) (err error) {
+	if r.ownApache() {
+		if previous != nil && previous.ApachePort != nil {
+			r.ApachePort = previous.ApachePort
+			return nil
+		}
+		r.ApachePort, err = freePort()
+		return err
+	}
 	if r.Kind != "node" {
 		return nil
 	}
@@ -55,7 +63,7 @@ func (r *record) assignPort(previous *record) error {
 func freePort() (*int, error) {
 	taken := map[int]bool{}
 	for _, other := range records() {
-		for _, port := range []*int{other.ProxyPort, other.appSettings().SparePort} {
+		for _, port := range []*int{other.ProxyPort, other.ApachePort, other.appSettings().SparePort} {
 			if port != nil {
 				taken[*port] = true
 			}
@@ -416,7 +424,7 @@ func AppLogs(request *protocol.Request) (any, error) {
 	return map[string]any{"logs": r.log(tail)}, nil
 }
 
-// upgraded riavvia i siti che usano una serie di Node.js, LSPHP o FrankenPHP
+// upgraded riavvia i siti che usano una serie di Node.js, LSPHP o FrankenPHP, o l'Apache dei siti,
 // appena aggiornata: altrimenti resterebbero sulla versione vecchia.
 func upgraded(app, series string, logLine func(string)) {
 	nodes := []string{}
@@ -439,7 +447,7 @@ func upgraded(app, series string, logLine func(string)) {
 		if app == "node" && r.runsApp() && *r.NodeVersion == series {
 			nodes = append(nodes, r.Domain)
 		}
-		if !isEnabled(r.Domain) || !slices.Contains(servicePHP, app) || r.Kind != "php" || r.phpApp() != app || *r.PHPVersion != series {
+		if !isEnabled(r.Domain) || !slices.Contains(siteServices, app) || !r.usesService(app) || app != "apache" && *r.PHPVersion != series {
 			continue
 		}
 		logLine(r.Domain)

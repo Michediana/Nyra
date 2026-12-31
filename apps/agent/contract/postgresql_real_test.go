@@ -72,7 +72,7 @@ func TestPostgreSQLReal(t *testing.T) {
 		if instance == nil || instance["installed"] != true || instance["serviceState"] != "active" || instance["version"] != version {
 			t.Fatalf("postgresql %s should run version %s: %v", series, version, instance)
 		}
-		if got := root(series, "postgres", "SHOW server_version"); !strings.HasPrefix(got, version+" ") {
+		if got := root(series, "postgres", "SHOW server_version"); !strings.HasPrefix(got+" ", version+" ") {
 			t.Fatalf("the server answers with version %s, want %s", got, version)
 		}
 	}
@@ -94,7 +94,7 @@ func TestPostgreSQLReal(t *testing.T) {
 	if got := root(a, "postgres", "SHOW data_checksums; SHOW server_encoding; SELECT datcollate FROM pg_database WHERE datname = 'postgres'"); got != "on\nUTF8\nC.UTF-8" {
 		t.Errorf("unexpected settings: %s", got)
 	}
-	if got := shell("dpkg -l | grep -cE '^ii *(postgresql|libpq5|libllvm)' || true"); got != "0" {
+	if got := shell(packageList + " | grep -v private-libs | grep -cE '^ii *(postgresql|libpq5|libllvm)' || true"); got != "0" {
 		t.Errorf("%s packages were installed in the system", got)
 	}
 	if got := shell("find /nyra -perm /6000; ls /nyra/data/postgresql/" + a + " | grep conf"); got != "postgresql.auto.conf" {
@@ -315,7 +315,7 @@ z"), (SELECT count(*) FROM pg_extension), (SELECT count(*) FROM pg_indexes WHERE
 	for _, series := range []string{a, b} {
 		f.succeed(t, "stack.remove", postgresql(object{"series": series, "deleteData": true}))
 	}
-	if got := shell("find /nyra -path /nyra/backups -prune -o -type f -print; ls /etc/systemd/system /etc/logrotate.d | grep nyra || true"); got != "" {
+	if got := shell("find /nyra -path /nyra/backups -prune -o -type f ! -name nyra.cil -print; ls /etc/systemd/system /etc/logrotate.d | grep nyra | grep -vE 'nyra-(agent|server).service' || true"); got != "" {
 		t.Errorf("files left behind: %s", got)
 	}
 }

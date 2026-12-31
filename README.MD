@@ -82,13 +82,16 @@ Responsabilità:
 | Ubuntu 22.04 LTS | Provato in parte | Non provato, senza MySQL |
 | Debian 13 | Supportato | Non provato, senza MySQL e MongoDB |
 | Debian 12 | Supportato | Non provato, senza MySQL e MongoDB |
+| AlmaLinux 9 e 10 | Supportato | Non provato |
+| RHEL e Rocky Linux 9 e 10 | Compatibile, provato solo su AlmaLinux | Non provato |
 
-- **Requisiti**: apt e systemd. Le derivate, come Linux Mint e Pop!_OS, non sono supportate.
+- **Requisiti**: systemd e apt o dnf. Le derivate di Debian e Ubuntu, come Linux Mint e Pop!_OS, non sono supportate.
+- **RHEL, AlmaLinux e Rocky Linux**: il firewall è firewalld e SELinux resta attivo. PHP arriva da Remi e ha bisogno di EPEL e del repository CRB, che Nyra attiva installandolo. Vedi [Famiglia RHEL](apps/agent/README.md#famiglia-rhel).
 - **Versioni delle app**: sono quelle che i repository ufficiali pubblicano per ogni sistema. Per esempio, su Ubuntu 26.04 e Debian 13 c'è solo MongoDB 9.0.
-- **Non supportati**: Ubuntu 20.04 e le versioni non LTS, Debian 11 e la famiglia RHEL (AlmaLinux, Rocky Linux, Fedora).
+- **Non supportati**: Ubuntu 20.04 e le versioni non LTS, Debian 11, RHEL 8 e le sue copie, Fedora, CentOS Stream e Amazon Linux.
 - **Solo per lo sviluppo**: Windows, dove le installazioni sono simulate, e macOS.
 
-Le differenze tra piattaforme stanno in file separati, scelti in compilazione: `*_unix.go` (`systemctl`, Unix socket) e `*_windows.go` (PowerShell, named pipe). Il gestore pacchetti è apt su Linux, Homebrew su macOS e simulato su Windows.
+Le differenze tra piattaforme stanno in file separati, scelti in compilazione: `*_unix.go` (`systemctl`, Unix socket) e `*_windows.go` (PowerShell, named pipe). Il gestore pacchetti è apt o dnf su Linux, Homebrew su macOS e simulato su Windows.
 
 Permessi, comandi e istruzioni per aggiungere un'operazione sono in [apps/agent/README.md](apps/agent/README.md).
 

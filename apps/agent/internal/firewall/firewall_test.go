@@ -118,12 +118,12 @@ func TestNewRule(t *testing.T) {
 }
 
 func TestProtect(t *testing.T) {
-	s := &simulated{rules: []string{"ufw deny from 10.0.0.1", "ufw allow 4000/tcp", "ufw allow 3999/tcp comment 'Nyra: pannello'"}}
+	s := &simulated{lines: []string{"ufw deny from 10.0.0.1", "ufw allow 4000/tcp", "ufw allow 3999/tcp comment 'Nyra: pannello'"}}
 	for range 2 { // la seconda volta non cambia niente
 		if err := protect(s, []int{4000}); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(s.rules, "|"); got != "ufw allow 4000/tcp comment 'Nyra: pannello'|ufw deny from 10.0.0.1" {
+		if got := strings.Join(s.lines, "|"); got != "ufw allow 4000/tcp comment 'Nyra: pannello'|ufw deny from 10.0.0.1" {
 			t.Errorf("unexpected rules: %s", got)
 		}
 	}
@@ -159,20 +159,20 @@ func TestParseSocketPorts(t *testing.T) {
 }
 
 func TestOpenAndClosePorts(t *testing.T) {
-	s := &simulated{rules: []string{"ufw allow 4000/tcp", "ufw allow 21/tcp"}}
+	s := &simulated{lines: []string{"ufw allow 4000/tcp", "ufw allow 21/tcp"}}
 	for range 2 { // ripeterla non aggiunge doppioni
 		if err := openPorts(s, "Nyra: FTPS", []string{"21", "30000:30099"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(s.rules) != 3 {
-		t.Errorf("unexpected rules: %q", s.rules)
+	if len(s.lines) != 3 {
+		t.Errorf("unexpected rules: %q", s.lines)
 	}
 	if err := closePorts(s, "Nyra: FTPS"); err != nil {
 		t.Fatal(err)
 	}
 	// la 21 l'aveva aperta chi amministra: resta
-	if got := strings.Join(s.rules, "|"); got != "ufw allow 4000/tcp|ufw allow 21/tcp" {
+	if got := strings.Join(s.lines, "|"); got != "ufw allow 4000/tcp|ufw allow 21/tcp" {
 		t.Errorf("unexpected rules: %s", got)
 	}
 }

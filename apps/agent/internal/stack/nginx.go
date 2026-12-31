@@ -100,6 +100,9 @@ func nginxVersions(distro, codename string) ([]Version, error) {
 	out := []Version{}
 	for branch, support := range map[string]string{"": "stable", "mainline/": "rolling"} {
 		from := source{url: "https://nginx.org/packages/" + branch + distro, component: "nginx", key: nginxKey}
+		if distro == "rhel" {
+			from.url, from.rpm = from.url+"/"+codename+"/"+rpmArch(), true
+		}
 		list, err := index(from, codename)
 		if err != nil {
 			return nil, err

@@ -310,7 +310,7 @@ Ogni sito può pubblicare i file da una o più repository, una per cartella (`in
 
 ## Firewall
 
-Nyra usa UFW (`internal/firewall`). Le regole restano le sue: si leggono da `ufw show added` e valgono anche quelle scritte da terminale.
+Nyra usa UFW (`internal/firewall`), o firewalld sulla [famiglia RHEL](#famiglia-rhel). Con UFW le regole restano le sue: si leggono da `ufw show added` e valgono anche quelle scritte da terminale.
 
 - La porta del pannello è riservata. La sua regola sta prima di tutte e dal pannello non si può togliere, limitare o bloccare. Il numero lo aggiunge il server a ogni richiesta (`panelPorts`), scartando quello eventualmente mandato dal browser. Con `NYRA_HOST=127.0.0.1` le porte riservate sono 80 e 443, quelle del reverse proxy.
 - Il server chiede di proteggerla a ogni avvio (`firewall.protect`): cambiando `PORT` si apre quella nuova e si toglie la regola di quella vecchia. Se UFW non è installato non succede niente.
@@ -331,6 +331,17 @@ La pagina Aggiornamenti (`internal/updates`) fa ciò che fa `apt upgrade`: aggiu
 - È uno scope e non un servizio perché needrestart, alla fine, riavvia i servizi che usano librerie vecchie.
 - Un'installazione rimasta a metà (`dpkg --configure -a`) viene completata prima di riprovare.
 - Dal pannello si può riavviare il server, ma non mentre si installano pacchetti.
+
+## Famiglia RHEL
+
+Su RHEL, AlmaLinux e Rocky Linux 9 e 10 (`packages.RHEL()`) le app hanno le stesse cartelle sotto `/nyra`, ma arrivano dagli rpm. Le differenze sono in `internal/stack/rhel.go`.
+
+- `internal/stack/rpm.go` legge gli indici dei repository, controlla hash e firme con le sole chiavi incluse nell'agent, estrae gli rpm ufficiali e sposta i file dove li mettono i pacchetti per Debian. Gli script degli rpm non vengono eseguiti.
+- Le librerie di sistema arrivano da dnf. PHP e LSPHP usano anche EPEL, con il repository CRB del sistema che EPEL richiede, e poche librerie di Remi, che non sostituiscono quelle del sistema.
+- **Apache** è quello del sistema (`httpd`): lo aggiorna dnf e ce n'è una versione sola. Il modulo che su Debian dà a ogni sito il suo utente qui non è pubblicato, quindi ogni sito ha il proprio Apache, `nyra-apache-*`, con il suo utente e una porta locale sua (`internal/sites/apache.go`).
+- **SELinux** resta attivo. Il modulo `nyra` (`internal/selinux/nyra.cil`) dà le etichette ai file di `/nyra` e lo carica l'agent all'avvio, se manca o è cambiato. I programmi del sistema con regole proprie, come httpd e vsftpd, partono con `selinux.ExecStart`: altrimenti SELinux impedirebbe loro di leggere i siti.
+- **firewalld** (`internal/firewall/firewalld.go`): Nyra legge e modifica la zona predefinita. Conta la priorità e non l'ordine: prima la porta del pannello, poi le regole con un indirizzo, dalla più recente, poi le altre, tra cui vincono i blocchi. Il limite di tentativi non c'è. Le descrizioni sono in `/nyra/panel/firewall-comments.json`. Le regole delle altre zone si vedono, ma non si modificano.
+- Gli **aggiornamenti di sistema** usano `dnf upgrade` (`internal/updates/dnf.go`).
 
 ## Database e utenti
 

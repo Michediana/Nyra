@@ -111,12 +111,18 @@ func TestWebReal(t *testing.T) {
 	for _, app := range []string{"apache", "openlitespeed"} {
 		f.succeed(t, "stack.install", object{"app": app, "version": latest(app, "", "")})
 	}
-	for _, id := range []string{"nginx", "apache", "openlitespeed", "php@" + phpA, "php@" + phpB} {
+	// su RHEL ogni sito ha il suo Apache, e non c'è un servizio comune
+	ownApache := onRHEL()
+	services := []string{"nginx", "openlitespeed", "php@" + phpA, "php@" + phpB}
+	if !ownApache {
+		services = append(services, "apache")
+	}
+	for _, id := range services {
 		if got := f.stack(t, id); got == nil || got["serviceState"] != "active" {
 			t.Fatalf("%s is not running: %v\n%s", id, got, shell("journalctl --no-pager -n 40 -u 'nyra-*'"))
 		}
 	}
-	if got := shell("dpkg -l | grep -cE '^ii +(nginx|apache2|openlitespeed|php|mariadb)' || true"); got != "0" {
+	if got := shell(packageList + " | grep -cE '^ii +(nginx|apache2|openlitespeed|php|mariadb)' || true"); got != "0" {
 		t.Errorf("%s packages were installed in the system", got)
 	}
 	for _, series := range []string{phpA, phpB} {
@@ -285,11 +291,15 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 
 	// una configurazione non valida non ferma i siti né resta a metà
 	for app, file := range map[string]string{"apache": "/nyra/etc/apache/httpd.conf", "openlitespeed": "/nyra/etc/openlitespeed/httpd_config.conf"} {
-		before := shell("cat /nyra/etc/" + app + "/sites.conf")
+		generated := "/nyra/etc/" + app + "/sites.conf"
+		if app == "apache" && ownApache {
+			generated = "/nyra/etc/apache/sites/*/httpd.conf"
+		}
+		before := shell("cat " + generated)
 		shell("cp " + file + " /tmp/saved && printf '\\nvirtualhost broken {\\n' >> " + file)
 		f.fails(t, "admin", "site.update", object{"domain": "n.test", "kind": "php", "engine": app, "phpVersion": phpB}, "non è valida")
 		shell("cat /tmp/saved > " + file)
-		if got := shell("cat /nyra/etc/" + app + "/sites.conf"); got != before {
+		if got := shell("cat " + generated); got != before {
 			t.Errorf("%s was not restored:\n%s", app, got)
 		}
 		page("http://n.test/", object{"server": "nginx"})
@@ -303,15 +313,19 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 		t.Errorf("unexpected nginx after the upgrade: %v", got)
 	}
 	f.ok(t, "operator", "stack.service", object{"app": "openlitespeed", "series": "1.9", "action": "restart"})
-	f.ok(t, "operator", "stack.service", object{"app": "apache", "series": "2.4", "action": "restart"})
+	if ownApache {
+		f.fails(t, "operator", "stack.service", object{"app": "apache", "series": "2.4", "action": "restart"}, "non è un servizio")
+	} else {
+		f.ok(t, "operator", "stack.service", object{"app": "apache", "series": "2.4", "action": "restart"})
+	}
 	for domain, site := range sites {
 		if domain != "n.test" {
 			page("https://"+domain+"/", object{"v": site[1], "server": software[site[0]]})
 		}
 	}
 
-	shell("apt-get install -y procps iproute2") // servono solo a questi controlli
-	if got := shell("ss -Hltn | awk '{print $4}' | grep -vE '^(127\\.|\\[::1\\])' | grep -vE ':(80|443)$' || true"); got != "" {
+	shell(installTools("procps iproute2", "procps-ng iproute")) // servono solo a questi controlli
+	if got := shell("ss -Hltn | awk '{print $4}' | grep -vE '^(127\\.|\\[::1\\])' | grep -vE ':(22|80|111|443)$' || true"); got != "" {
 		t.Errorf("unexpected public ports: %s", got)
 	}
 	if got := shell(`ps -eo user:40,args | awk '/php-fpm: pool/ && $1 != $4 && $4 != "nyra-empty" || /lshttpd - #|nginx: worker/ && $1 != "nyra-www"' | grep -v awk || true`); got != "" {
@@ -334,7 +348,7 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 		f.succeed(t, "stack.remove", object{"app": instance["app"], "series": instance["series"], "deleteData": true})
 	}
 	// Composer è una copia unica, che resta anche senza PHP
-	if got := shell("find /nyra -path /nyra/www -prune -o -path /nyra/server/composer -prune -o -type f -print; ls -d /etc/systemd/system/nyra* /etc/logrotate.d/nyra* /nyra/data/sites/* 2>/dev/null || true; pgrep -af '[p]hp-fpm|[a]pache2|[o]penlitespeed|[n]ginx' || true"); got != "" {
+	if got := shell("find /nyra -path /nyra/www -prune -o -path /nyra/server/composer -prune -o -type f ! -name nyra.cil -print; ls -d /etc/systemd/system/nyra[-@]* /etc/logrotate.d/nyra* /nyra/data/sites/* 2>/dev/null | grep -vE 'nyra-(agent|server).service' || true; pgrep -af '[p]hp-fpm|[a]pache2|[o]penlitespeed|[n]ginx' || true"); got != "" {
 		t.Errorf("left behind: %s", got)
 	}
 }

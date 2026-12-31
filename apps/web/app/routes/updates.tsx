@@ -302,7 +302,7 @@ export default function UpdatesPage({ loaderData }: Route.ComponentProps) {
           {held > 0 ? (
             <p className="text-xs text-muted-foreground">
               {held === 1 ? "Un altro pacchetto è rimandato" : `Altri ${held} pacchetti sono rimandati`}{" "}
-              da apt: di solito perché Ubuntu li distribuisce un po&apos; alla volta.
+              dal sistema: di solito perché Ubuntu li distribuisce un po&apos; alla volta.
             </p>
           ) : null}
           <p className="text-xs text-muted-foreground">

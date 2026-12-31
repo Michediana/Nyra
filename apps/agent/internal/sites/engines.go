@@ -56,6 +56,9 @@ func targets() ([]target, error) {
 		}
 	}
 	for _, id := range engineIDs {
+		if id == "apache" && apachePerSite() { // vedi apache.go
+			continue
+		}
 		if err := add(id, "", engines[id], func(r *record) bool { return r.Engine == id }); err != nil {
 			return nil, err
 		}
@@ -325,46 +328,56 @@ func apacheConf(server stack.Instance, sites []*record) (string, error) {
 	var conf strings.Builder
 	conf.WriteString(engineHeader)
 	for _, r := range sites {
-		// l'indirizzo pubblico, usato da Apache nei redirect
-		address := "http://" + r.Domain + ":80"
-		if r.certificateReady() {
-			address = "https://" + r.Domain + ":443"
+		host, err := r.apacheHost(server.Port, fmt.Sprintf("    AssignUserID %[1]s %[1]s\n", r.User), `"`+server.Log(r.Domain+".log")+`"`)
+		if err != nil {
+			return "", err
 		}
-		aliases := ""
-		if len(r.Aliases) > 0 {
-			aliases = "    ServerAlias " + strings.Join(r.Aliases, " ") + "\n"
+		conf.WriteString(host)
+	}
+	return conf.String(), nil
+}
+
+// apacheHost è il sito per Apache; isolation sono le direttive che scelgono l'utente.
+func (r *record) apacheHost(port int, isolation, errorLog string) (string, error) {
+	// l'indirizzo pubblico, usato da Apache nei redirect
+	address := "http://" + r.Domain + ":80"
+	if r.certificateReady() {
+		address = "https://" + r.Domain + ":443"
+	}
+	aliases := ""
+	if len(r.Aliases) > 0 {
+		aliases = "    ServerAlias " + strings.Join(r.Aliases, " ") + "\n"
+	}
+	index, handler := "index.html index.htm", ""
+	if r.Kind == "php" {
+		socket, err := r.phpSocket()
+		if err != nil {
+			return "", err
 		}
-		index, handler := "index.html index.htm", ""
-		if r.Kind == "php" {
-			socket, err := r.phpSocket()
-			if err != nil {
-				return "", err
-			}
-			index = "index.php index.html"
-			// la dimensione delle richieste la limitano già nginx e PHP
-			handler = fmt.Sprintf(`    Timeout %[2]d
+		index = "index.php index.html"
+		// la dimensione delle richieste la limitano già nginx e PHP
+		handler = fmt.Sprintf(`    Timeout %[2]d
     ProxyTimeout %[2]d
     LimitRequestBody 0
     <FilesMatch "\.php$">
         SetHandler "proxy:unix:%[1]s|fcgi://localhost"
     </FilesMatch>
 `, socket, r.webTimeout())
-		}
-		parent := ""
-		if r.PublicDir != "" { // può passare da un collegamento, come "current/public"
-			parent = fmt.Sprintf(`    <Directory "%s">
+	}
+	parent := ""
+	if r.PublicDir != "" { // può passare da un collegamento, come "current/public"
+		parent = fmt.Sprintf(`    <Directory "%s">
         Options -Indexes +FollowSymLinks
         AllowOverride None
         Require all granted
     </Directory>
 `, r.Root)
-		}
-		fmt.Fprintf(&conf, `
+	}
+	return fmt.Sprintf(`
 <VirtualHost 127.0.0.1:%[1]d>
     ServerName %[2]s
-%[3]s    AssignUserID %[8]s %[8]s
-    DocumentRoot "%[4]s"
-    ErrorLog "%[5]s"
+%[3]s%[8]s    DocumentRoot "%[4]s"
+    ErrorLog %[5]s
 %[9]s    <Directory "%[4]s">
         Options -Indexes +FollowSymLinks
         AllowOverride All
@@ -372,9 +385,7 @@ func apacheConf(server stack.Instance, sites []*record) (string, error) {
         DirectoryIndex %[6]s
     </Directory>
 %[7]s</VirtualHost>
-`, server.Port, address, aliases, r.docRoot(), server.Log(r.Domain+".log"), index, handler, r.User, parent)
-	}
-	return conf.String(), nil
+`, port, address, aliases, r.docRoot(), errorLog, index, handler, isolation, parent), nil
 }
 
 // litespeedConf: ogni sito ha il suo LSPHP, con un nome diverso perché

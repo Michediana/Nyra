@@ -72,8 +72,15 @@ var (
 // La 10.6 è la prima serie con tutti i nomi "mariadb-*" usati qui sopra.
 const mariadbOldest = "10.6"
 
-func mariadbRepository(distro, version string) string {
-	return mariadbArchive + "mariadb-" + version + "/repo/" + distro
+// mariadbSource è il repository di una versione; exists va cercato per sapere se c'è.
+func mariadbSource(distro, codename, version string) (from source, exists string) {
+	base := mariadbArchive + "mariadb-" + version
+	if distro == "rhel" {
+		from = source{url: base + "/yum/rhel/" + codename + "/" + rpmArch(), key: mariadbKey, rpm: true}
+		return from, from.url + "/repodata/repomd.xml"
+	}
+	from = source{url: base + "/repo/" + distro, component: "main", key: mariadbKey}
+	return from, from.url + "/dists/" + codename + "/InRelease"
 }
 
 // mariadbVersions legge serie e versioni dall'API ufficiale, poi tiene quelle
@@ -140,7 +147,8 @@ func mariadbVersions(distro, codename string) ([]Version, error) {
 					continue
 				}
 				group.Go(func() {
-					published, err := exists(mariadbRepository(distro, version) + "/dists/" + codename + "/InRelease")
+					from, proof := mariadbSource(distro, codename, version)
+					published, err := exists(proof)
 					if err != nil {
 						fail(err)
 						return
@@ -150,7 +158,7 @@ func mariadbVersions(distro, codename string) ([]Version, error) {
 					}
 					item := info
 					item.Version = version
-					item.source = source{url: mariadbRepository(distro, version), component: "main", key: mariadbKey}
+					item.source = from
 					// "MariaDB Server 11.4.1 RC": le stabili finiscono con il numero
 					item.Prerelease = !strings.HasSuffix(strings.TrimSpace(release.Name), version)
 					if release.Date != "" {

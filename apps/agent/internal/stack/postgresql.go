@@ -204,12 +204,12 @@ func (i Instance) PostgresAccess(user, database string) string {
 }
 
 var (
-	postgresqlServer = regexp.MustCompile(`^postgresql-(\d+)$`)
+	postgresqlServer = regexp.MustCompile(`^postgresql(?:-(\d+)|(\d+)-server)$`)
 	// "18.7-1.pgdg24.04+5": due soli numeri. Le versioni di prova hanno "~beta1"
 	postgresqlRelease = regexp.MustCompile(`^(\d{1,4}\.\d{1,4})-`)
 )
 
-func postgresqlVersions(_, codename string) ([]Version, error) {
+func postgresqlVersions(distro, codename string) ([]Version, error) {
 	var series []struct {
 		Major     string `json:"major"`
 		End       string `json:"eolDate"`
@@ -218,39 +218,52 @@ func postgresqlVersions(_, codename string) ([]Version, error) {
 	if err := fetchJSON(postgresqlSupport, &series); err != nil {
 		return nil, err
 	}
-	support := map[string]Version{}
+	support, majors := map[string]Version{}, []string{}
 	for _, item := range series {
 		info := Version{Support: "eol", SupportEndsAt: &item.End}
 		if item.Supported {
 			info.Support = "stable"
 		}
 		support[item.Major] = info
+		majors = append(majors, item.Major)
 	}
 	found := map[string]Version{}
-	for _, from := range []source{
-		{url: postgresqlRepository, suite: codename + "-pgdg"},
-		{url: postgresqlArchive, suite: codename + "-pgdg-archive"},
-	} {
-		from.component, from.key = "main", postgresqlKey
-		list, err := index(from, from.suite)
-		if err != nil {
+	sources := []source{
+		{url: postgresqlRepository, suite: codename + "-pgdg", component: "main", key: postgresqlKey},
+		{url: postgresqlArchive, suite: codename + "-pgdg-archive", component: "main", key: postgresqlKey},
+	}
+	var lists [][]published
+	if distro == "rhel" {
+		var err error
+		if sources, lists, err = postgresqlRPM(codename, majors); err != nil {
 			return nil, err
 		}
-		for _, item := range list {
+	} else {
+		for _, from := range sources {
+			list, err := index(from, from.suite)
+			if err != nil {
+				return nil, err
+			}
+			lists = append(lists, list)
+		}
+	}
+	for i, from := range sources {
+		for _, item := range lists[i] {
 			server, release := postgresqlServer.FindStringSubmatch(item.name), postgresqlRelease.FindStringSubmatch(item.version)
-			if server == nil || release == nil || !strings.HasPrefix(item.version, server[1]+".") {
+			if server == nil || release == nil || !strings.HasPrefix(item.version, server[1]+server[2]+".") {
 				continue
 			}
+			major := server[1] + server[2]
 			known, exists := found[release[1]]
 			// dello stesso repository vale l'ultima revisione, tra i due il primo
 			if exists && (known.source.url != from.url || item.version < known.source.pin) {
 				continue
 			}
-			info, ok := support[server[1]]
+			info, ok := support[major]
 			if !ok { // appena uscita
 				info.Support = "stable"
 			}
-			info.Version, info.Series, info.source = release[1], server[1], from
+			info.Version, info.Series, info.source = release[1], major, from
 			info.source.pin = item.version
 			found[release[1]] = info
 		}

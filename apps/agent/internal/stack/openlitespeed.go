@@ -19,6 +19,18 @@ var litespeedKey []byte
 
 const litespeedHome = "usr/local/lsws"
 
+func litespeedSource(distro, codename string) source {
+	const site = "https://rpms.litespeedtech.com/"
+	if distro != "rhel" {
+		return source{url: site + "debian", component: "main", key: litespeedKey}
+	}
+	key := litespeedKey
+	if codename == "9" {
+		key = litespeedRPMKey
+	}
+	return source{url: site + "centos/" + codename + "/update/" + rpmArch(), also: []string{site + "centos/" + codename + "/" + rpmArch()}, key: key, rpm: true}
+}
+
 var openlitespeed = &recipe{
 	ID: "openlitespeed", Name: "OpenLiteSpeed", Category: "webserver", Single: true,
 	Description: "Dietro nginx, con il PHP di LiteSpeed (LSPHP). Legge le regole di riscrittura dei file .htaccess. Dai pacchetti ufficiali di LiteSpeed Technologies.",
@@ -30,8 +42,8 @@ var openlitespeed = &recipe{
 	skip:     regexp.MustCompile(`^libexpat$`),
 	system:   []string{"libexpat1"},
 	binaries: []string{litespeedHome + "/bin/openlitespeed"},
-	versions: func(_, codename string) ([]Version, error) {
-		from := source{url: "https://rpms.litespeedtech.com/debian", component: "main", key: litespeedKey}
+	versions: func(distro, codename string) ([]Version, error) {
+		from := litespeedSource(distro, codename)
 		list, err := index(from, codename)
 		return releases(list, from, "openlitespeed"), err
 	},
@@ -114,8 +126,8 @@ include %[5]s
 	// pid passa dalla cartella del servizio perché systemd possa leggerlo
 	unit: func(p paths) string {
 		return webUnit(p, "OpenLiteSpeed", "forking", command{litespeedBase(p) + "/bin/openlitespeed"}, p.logs()+" "+p.data()+" "+p.etc(),
-			fmt.Sprintf("PIDFile=%[1]s/lshttpd.pid\nBindPaths=%[1]s:/tmp/lshttpd\nTemporaryFileSystem=/dev/shm:mode=1777\nExecReload=/bin/sh -c 'kill -USR1 $MAINPID'\n%[2]s\n",
-				p.runtime(), privileges))
+			fmt.Sprintf("PIDFile=%[1]s/lshttpd.pid\nBindPaths=%[1]s:/tmp/lshttpd\nTemporaryFileSystem=/dev/shm:mode=1777\nExecReload=%[3]s\nSuccessExitStatus=255\nRestart=always\n%[2]s\n",
+				p.runtime(), privileges, litespeedReload(p)))
 	},
 	ready: litespeedReady,
 	// -t esce con 1 per i soli avvisi, 2 per gli errori; ma se le cartelle in
@@ -125,6 +137,16 @@ include %[5]s
 			"-p", "TemporaryFileSystem=/dev/shm:mode=1777", "/bin/sh", "-c", `mkdir -p /tmp/lshttpd /dev/shm/ols; "$0" -t; [ $? -le 1 ]`,
 			litespeedBase(p) + "/bin/openlitespeed"}
 	},
+}
+
+// litespeedReload: il processo nuovo prende il posto del vecchio, che esce sempre
+// con 255 e a volte quando il file del pid è ancora vuoto. systemd crederebbe il
+// servizio fallito e fermerebbe anche il nuovo, con i siti irraggiungibili per
+// alcuni secondi: per questo 255 è un'uscita regolare e il comando aspetta il
+// pid nuovo. Restart=always, perché con 255 esce anche quando si ferma da solo.
+func litespeedReload(p paths) string {
+	return fmt.Sprintf(`/bin/sh -c 'kill -USR1 $MAINPID || exit 1; for i in $$(seq 100); do read -r pid <%s/lshttpd.pid; `+
+		`[ -n "$$pid" ] && [ "$$pid" != $MAINPID ] && exit 0; sleep 0.1; done'`, p.runtime())
 }
 
 // litespeedReady è il pid del processo principale, se ha già avviato quelli che

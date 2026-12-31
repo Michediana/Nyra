@@ -115,8 +115,11 @@ var redisSupport = regexp.MustCompile(`(?m)^\|\s*(\d+\.\d+)\.x\s*\|\s*:(\w+):`)
 
 // redisVersions: le serie supportate sono quelle dichiarate da Redis. La
 // tabella arriva in ritardo sulle uscite: una serie più nuova è supportata.
-func redisVersions(_, codename string) ([]Version, error) {
+func redisVersions(distro, codename string) ([]Version, error) {
 	from := source{url: "https://packages.redis.io/deb", component: "main", key: redisKey}
+	if distro == "rhel" {
+		from = source{url: "https://packages.redis.io/rpm/rockylinux" + codename, key: redisRPMKey, rpm: true}
+	}
 	list, err := index(from, codename)
 	if err != nil {
 		return nil, err
@@ -124,6 +127,10 @@ func redisVersions(_, codename string) ([]Version, error) {
 	policy, err := fetch(redisPolicy)
 	if err != nil {
 		return nil, err
+	}
+	name := "redis-server"
+	if from.rpm {
+		name = "redis"
 	}
 	supported, latest := map[string]bool{}, ""
 	for _, match := range redisSupport.FindAllStringSubmatch(string(policy), -1) {
@@ -135,7 +142,7 @@ func redisVersions(_, codename string) ([]Version, error) {
 	if latest == "" {
 		return nil, errors.New("elenco delle serie supportate non riconosciuto: " + redisPolicy)
 	}
-	out := releases(list, from, "redis-server")
+	out := releases(list, from, name)
 	for i := range out {
 		if !supported[out[i].Series] && compare(out[i].Series, latest) <= 0 {
 			out[i].Support = "eol"

@@ -32,7 +32,10 @@ type recipe struct {
 	extensions func(series string) string
 	skip       *regexp.Regexp // librerie richieste dai pacchetti ma inutili qui
 	system     []string       // altri pacchetti di sistema necessari
-	binaries   []string       // di questi si verificano le librerie; percorsi relativi, anche con *
+	// epel e support valgono su RHEL: dove cercare le librerie che lì mancano
+	epel     bool
+	support  func() source
+	binaries []string // di questi si verificano le librerie; percorsi relativi, anche con *
 	// libraries è la cartella delle librerie proprie del programma, relativa
 	libraries string
 	versions  func(distro, codename string) ([]Version, error)
@@ -69,6 +72,7 @@ type recipe struct {
 // source dice dove si trova una versione: in un repository apt oppure, se files
 // non è vuoto, in singoli file: pacchetti con la firma accanto (<url>.asc) o, se
 // c'è sums, archivi .tar.gz elencati lì con il loro SHA-256 (firma: <sums>.sig).
+// Con rpm il repository è di RHEL.
 type source struct {
 	url, component string
 	suite          string // se vuota è il nome della distribuzione, come "noble"
@@ -76,6 +80,11 @@ type source struct {
 	pin            string // versione del pacchetto, se il repository ne ha più d'una
 	files          []string
 	sums           string
+
+	rpm    bool
+	also   []string                // altri repository con la stessa chiave
+	keep   func(p rpmPackage) bool // quali pacchetti contano, nil per tutti
+	system bool                    // pacchetti della distribuzione, con le sue chiavi
 }
 
 type command []string

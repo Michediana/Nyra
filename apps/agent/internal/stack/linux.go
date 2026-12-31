@@ -447,8 +447,11 @@ func prepare(app *recipe, p paths, wanted Version, extensions []string) (steps [
 		clean()
 		return nil, nil, err
 	}
+	needs := &rpmNeeds{}
 	if len(from.files) > 0 {
 		steps = []jobs.Step{signedFiles(app, version, from, dir, debs)}
+	} else if packages.RHEL() {
+		steps = rpmPackages(app, wanted, extensions, dir, debs, needs)
 	} else if steps, err = aptPackages(app, wanted, extensions, codename, dir, debs); err != nil {
 		clean()
 		return nil, nil, err
@@ -466,6 +469,12 @@ func prepare(app *recipe, p paths, wanted Version, extensions []string) (steps [
 				return err
 			}
 			for _, file := range files {
+				if strings.HasSuffix(file, ".rpm") {
+					if err := extractRPM(file, partial, logLine); err != nil {
+						return err
+					}
+					continue
+				}
 				extract := command{"dpkg-deb", "-x", file, partial}
 				if strings.HasSuffix(file, ".tar.gz") {
 					extract = command{"tar", "--no-same-owner", "--strip-components=1", "-C", partial, "-xzf", file}
@@ -482,6 +491,9 @@ func prepare(app *recipe, p paths, wanted Version, extensions []string) (steps [
 			return nil
 		}),
 		step("installo le librerie di sistema necessarie", func(logLine func(string)) error {
+			if packages.RHEL() {
+				return rpmLibraries(app, *needs, dir, partial, logLine)
+			}
 			return libraries(app, debs, partial, logLine)
 		}),
 		step("attivo il programma", func(func(string)) error {

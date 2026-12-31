@@ -78,7 +78,7 @@ func TestMongoDBReal(t *testing.T) {
 	}
 
 	// niente pacchetti di sistema, setuid o porte pubbliche
-	if got := shell("dpkg -l | grep -c '^ii *mongo' || true"); got != "0" {
+	if got := shell(packageList + " | grep -c '^ii *mongo' || true"); got != "0" {
 		t.Errorf("%s packages were installed in the system", got)
 	}
 	if got := shell("find /nyra -perm /6000"); got != "" {
@@ -164,7 +164,7 @@ func TestMongoDBReal(t *testing.T) {
 	for _, series := range []string{a, b} {
 		f.succeed(t, "stack.remove", mongodb(object{"series": series, "deleteData": true}))
 	}
-	if got := shell("find /nyra /tmp/nyra-stack-* -type f 2>/dev/null; ls /etc/systemd/system /etc/logrotate.d | grep nyra || true"); got != "" {
+	if got := shell("find /nyra /tmp/nyra-stack-* -type f ! -name nyra.cil 2>/dev/null; ls /etc/systemd/system /etc/logrotate.d | grep nyra | grep -vE 'nyra-(agent|server).service' || true"); got != "" {
 		t.Errorf("files left behind: %s", got)
 	}
 }

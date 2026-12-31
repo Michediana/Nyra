@@ -235,3 +235,17 @@ func TestDockerRoles(t *testing.T) {
 		f.fails(t, "viewer", opType, payload, "requires the operator role")
 	}
 }
+
+// packageList elenca i pacchetti del sistema come "dpkg -l", anche dove c'è rpm.
+const packageList = `{ dpkg -l 2>/dev/null || rpm -qa --qf 'ii  %{NAME}\n'; }`
+
+func onRHEL() bool {
+	_, err := exec.LookPath("dnf")
+	return err == nil
+}
+
+// installTools è il comando che installa programmi usati solo dai controlli.
+func installTools(debian, rhel string) string {
+	return "{ if command -v dnf >/dev/null; then dnf -y install " + rhel +
+		"; else apt-get update && apt-get install -y --no-install-recommends " + debian + "; fi; }"
+}

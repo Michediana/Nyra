@@ -51,7 +51,7 @@ var frankenphp = &recipe{
 		if err := relocate(root); err != nil {
 			return err
 		}
-		if err := gatherSettings(root + "/etc/php-zts"); err != nil {
+		if err := gatherSettings(root+"/etc/php-zts/php.ini", root+"/etc/php-zts/conf.d"); err != nil {
 			return err
 		}
 		return enableExtensions(root, p, "/usr/lib/php-zts/modules", "/etc/php-zts/conf.d/*.ini")
@@ -67,17 +67,19 @@ var frankenphp = &recipe{
 	test: func(p paths) command { return checkINI(p, p.config("php.ini")) },
 }
 
+var settingLost = regexp.MustCompile(`^(session\.save_path|opcache\.blacklist_filename)\s*=`)
+
 var phpExtensionLine = regexp.MustCompile(`^(zend_)?extension\s*=`)
 
 // gatherSettings sposta nel php.ini le impostazioni che i pacchetti tengono nei
 // file delle estensioni: letti per ultimi, prevarrebbero sulle scelte dell'utente e
-// dei siti. La cartella delle sessioni si perde: non esiste.
-func gatherSettings(dir string) error {
-	files, err := filepath.Glob(dir + "/conf.d/*.ini")
+// dei siti. Si perdono quelle che indicano file che non esistono.
+func gatherSettings(ini, dir string) error {
+	files, err := filepath.Glob(dir + "/*.ini")
 	if err != nil {
 		return err
 	}
-	settings, err := os.ReadFile(dir + "/php.ini")
+	settings, err := os.ReadFile(ini)
 	if err != nil {
 		return err
 	}
@@ -92,7 +94,7 @@ func gatherSettings(dir string) error {
 			switch {
 			case strings.HasPrefix(line, "; priority=") || phpExtensionLine.MatchString(line):
 				kept.WriteString(line + "\n")
-			case line != "" && line[0] != ';' && line[0] != '[' && !strings.HasPrefix(line, "session.save_path"):
+			case line != "" && line[0] != ';' && line[0] != '[' && !settingLost.MatchString(line):
 				moved.WriteString(line + "\n")
 			}
 		}
@@ -104,7 +106,7 @@ func gatherSettings(dir string) error {
 			return err
 		}
 	}
-	return os.WriteFile(dir+"/php.ini", settings, 0o644)
+	return os.WriteFile(ini, settings, 0o644)
 }
 
 // relocate rende relativo il percorso delle librerie scritto nei programmi, che

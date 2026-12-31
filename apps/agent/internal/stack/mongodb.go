@@ -34,9 +34,9 @@ var (
 )
 
 const (
-	mongodbRepository = "https://repo.mongodb.org/apt/"
+	mongodbRepository = "https://repo.mongodb.org/"
 	// l'elenco delle cartelle, da cui la pagina del repository ricava le serie
-	mongodbFolders = "https://s3.amazonaws.com/repo.mongodb.org?delimiter=/&prefix=apt/"
+	mongodbFolders = "https://s3.amazonaws.com/repo.mongodb.org?delimiter=/&prefix="
 	mongodbPolicy  = "https://www.mongodb.com/legal/support-policy/lifecycles"
 
 	mongodbPassword = "admin-password"
@@ -186,7 +186,11 @@ func mongodbVersions(distro, codename string) ([]Version, error) {
 			return nil, errors.New("la CPU di questo server non ha " + needed.message + ", richieste da MongoDB")
 		}
 	}
-	folders, err := fetch(mongodbFolders + distro + "/dists/" + codename + "/mongodb-org/")
+	folder := "apt/" + distro + "/dists/" + codename + "/mongodb-org/"
+	if distro == "rhel" {
+		folder = "yum/redhat/" + codename + "/mongodb-org/"
+	}
+	folders, err := fetch(mongodbFolders + folder)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +223,10 @@ func mongodbVersions(distro, codename string) ([]Version, error) {
 			continue
 		}
 		id := match[1] + match[2]
-		from := source{url: mongodbRepository + distro, suite: codename + "/mongodb-org/" + id, component: component, key: key}
+		from := source{url: mongodbRepository + "apt/" + distro, suite: codename + "/mongodb-org/" + id, component: component, key: key}
+		if distro == "rhel" {
+			from = source{url: mongodbRepository + folder + id + "/" + rpmArch(), key: key, rpm: true}
+		}
 		list, err := index(from, from.suite)
 		if err != nil {
 			return nil, err
@@ -232,8 +239,12 @@ func mongodbVersions(distro, codename string) ([]Version, error) {
 			}
 		}
 		for _, item := range list {
-			if item.name == "mongodb-org-server" && mongodbVersion.MatchString(item.version) && strings.HasPrefix(item.version, id+".") {
-				info.Version, info.source = item.version, from
+			version, _, _ := strings.Cut(item.version, "-")                     // il numero dopo il trattino c'è solo negli rpm
+			if from.rpm && !strings.HasSuffix(item.version, "-1.el"+codename) { // le versioni di prova hanno "-0.1.rc0"
+				continue
+			}
+			if item.name == "mongodb-org-server" && mongodbVersion.MatchString(version) && strings.HasPrefix(version, id+".") {
+				info.Version, info.source = version, from
 				info.source.pin = item.version
 				out = append(out, info)
 			}

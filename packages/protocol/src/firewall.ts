@@ -7,7 +7,7 @@ export const Port = z.number().int().min(1).max(65535);
  * quelle eventualmente mandate dal browser vengono scartate. */
 export const PanelPorts = z.array(Port).min(1).max(8);
 
-/** limit: consente, ma ferma chi prova a collegarsi troppe volte. */
+/** limit: consente, ma ferma chi prova a collegarsi troppe volte. Non c'è con firewalld. */
 export const FirewallAction = z.enum(["allow", "deny", "reject", "limit"]);
 export type FirewallAction = z.infer<typeof FirewallAction>;
 
@@ -27,7 +27,7 @@ export const FirewallRuleId = z.string().regex(/^[0-9a-f]{16}$/, "invalid rule")
 
 export const FirewallRule = z.object({
   id: FirewallRuleId,
-  /** Come la scrive UFW. */
+  /** Come la scrive UFW, anche con firewalld. */
   text: z.string(),
   /** Aggiunta fuori dal pannello in una forma non interpretata: conta solo text. */
   custom: z.boolean(),
@@ -50,8 +50,10 @@ export type FirewallReach = z.infer<typeof FirewallReach>;
 export const FirewallStatusResult = z.object({
   supported: z.boolean(),
   message: z.string().nullable(),
-  /** Basta installare ufw (firewall.install, che aggiunge anche nftables). */
+  /** Basta installarlo (firewall.install, che aggiunge anche nftables). */
   installable: z.boolean(),
+  /** firewalld su RHEL e le sue copie. */
+  engine: z.enum(["ufw", "firewalld"]),
   active: z.boolean(),
   /** Ciò che nessuna regola consente viene bloccato. */
   defaultDeny: z.boolean(),

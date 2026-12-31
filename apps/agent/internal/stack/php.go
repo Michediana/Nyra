@@ -76,14 +76,14 @@ process_control_timeout = 10s
 ; PHP non parte senza almeno un pool: questo non lo usa nessuno
 [nyra-empty]
 user = nobody
-group = nogroup
+group = %s
 listen = %s
 listen.mode = 0600
 pm = ondemand
 pm.max_children = 1
 
 include = %s
-`, p.logs(), p.socket(), p.config("sites.conf")),
+`, p.logs(), nobodyGroup, p.socket(), p.config("sites.conf")),
 		}, nil
 	},
 	prepare: func(p paths) error {
@@ -120,6 +120,12 @@ func phpScanDir(p paths) string { return p.current() + "/" + phpConfD }
 func phpCommand(p paths) command {
 	return command{p.current() + "/usr/sbin/php-fpm" + p.series, "-c", p.config("php.ini"), "--fpm-config", p.config("php-fpm.conf")}
 }
+
+// nobodyGroup è il gruppo dell'utente nobody.
+var nobodyGroup = "nogroup"
+
+// numbered: il nome del file dice già l'ordine.
+var numbered = regexp.MustCompile(`^\d\d-`)
 
 var phpPriority = regexp.MustCompile(`(?m)^; priority=(\d+)`)
 
@@ -167,7 +173,7 @@ func enableExtensions(root string, p paths, modules string, settings ...string) 
 			priority = string(match[1])
 		}
 		name := priority + "-" + filepath.Base(file)
-		if strings.HasPrefix(filepath.Base(file), "0") { // "01-ioncube.ini" va prima di tutte
+		if numbered.MatchString(filepath.Base(file)) { // "01-ioncube.ini" va prima di tutte
 			name = filepath.Base(file)
 		}
 		if err := os.WriteFile(dir+"/"+name, content, 0o644); err != nil {

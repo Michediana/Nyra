@@ -29,7 +29,7 @@ func TestOffsiteReal(t *testing.T) {
 	settings := object{"kind": "s3", "folder": "server1", "keep": 2, "endpoint": endpoint, "region": "us-east-1", "bucket": "prova",
 		"accessKey": "chiave", "secretKey": "segretissima"}
 	if endpoint == "" {
-		shell("apt-get install -y openssh-server >/dev/null 2>&1; systemctl restart ssh; useradd -m copie; echo 'copie:Pass word1' | chpasswd")
+		shell(installTools("openssh-server", "openssh-server") + " >/dev/null 2>&1; systemctl restart ssh || systemctl restart sshd; useradd -m copie; echo 'copie:Pass word1' | chpasswd")
 		settings = object{"kind": "sftp", "folder": "backup/server1", "keep": 2, "host": "127.0.0.1", "port": 22, "username": "copie",
 			"auth": "password", "password": "Pass word1"}
 		asked := f.ok(t, "admin", "db.backup.remote.set", settings).(object)

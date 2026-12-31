@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"nyra/agent/internal/jobs"
+	"nyra/agent/internal/packages"
 	"nyra/agent/internal/system"
 )
 
@@ -62,10 +63,15 @@ func keyringOf(armored []byte, dir string, logLine func(string)) (string, error)
 		return "", err
 	}
 	if _, err := exec.LookPath("gpgv"); err != nil { // da Debian 13 apt ne fa a meno
-		if err := execute(logLine, "", "apt-get", "update"); err != nil {
-			logLine("aggiornamento degli elenchi non riuscito: proseguo con quelli presenti")
+		if packages.RHEL() {
+			err = dnfInstall(logLine, "gnupg2")
+		} else {
+			if err := execute(logLine, "", "apt-get", "update"); err != nil {
+				logLine("aggiornamento degli elenchi non riuscito: proseguo con quelli presenti")
+			}
+			err = aptInstall(logLine, "--no-upgrade", "gpgv")
 		}
-		if err := aptInstall(logLine, "--no-upgrade", "gpgv"); err != nil {
+		if err != nil {
 			return "", err
 		}
 	}

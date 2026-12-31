@@ -69,7 +69,7 @@ func syncDocker(b backend) error {
 	if !active || !protectsDocker() {
 		return b.applyDocker("")
 	}
-	rules, err := currentRules(b)
+	rules, err := b.rules()
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func dockerTable(rules []rule, defaultDeny bool, docker, others []string) string
 	networks := append([]string{"docker0", "docker_gwbridge", "br-*"}, valid(docker)...)
 	out := &strings.Builder{}
 	line := func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) }
-	line("# Creato da Nyra dalle regole di UFW: viene riscritto a ogni modifica.")
+	line("# Creato da Nyra dalle regole del firewall: viene riscritto a ogni modifica.")
 	line("table %s", dockerTableName) // così il delete riesce anche la prima volta
 	line("delete table %s", dockerTableName)
 	line("table %s {", dockerTableName)

@@ -77,7 +77,7 @@ func requestOnce(method, url string) ([]byte, error) {
 	switch response.StatusCode {
 	case http.StatusOK:
 		return io.ReadAll(io.LimitReader(response.Body, maxIndexBytes))
-	case http.StatusNotFound:
+	case http.StatusNotFound, http.StatusGone:
 		return nil, errNotFound
 	}
 	return nil, fmt.Errorf("%s: HTTP %d", url, response.StatusCode)

@@ -169,15 +169,18 @@ WantedBy=multi-user.target
 	return nil
 }
 
-// dockerState riassume ciò da cui dipende la tabella, senza chiederlo a UFW o a
+// dockerState riassume ciò da cui dipende la tabella, senza chiederlo al
+// firewall o a
 // Docker che sono più lenti. settled è false se conviene riprovare comunque.
-func (l linux) dockerState() (state string, settled bool) {
+func (l linux) dockerState() (state string, settled bool) { return l.stateOf(ufwFiles) }
+
+func (l linux) stateOf(files []string) (state string, settled bool) {
 	installed, ready := l.docker()
 	if !installed || !ready {
 		return "none", true
 	}
 	parts := []string{fmt.Sprint(systemBridges(), dockerTableLoaded())}
-	for _, path := range append(slices.Clone(ufwFiles), settingsFile()) {
+	for _, path := range append(slices.Clone(files), settingsFile()) {
 		if info, err := os.Stat(path); err == nil {
 			parts = append(parts, fmt.Sprint(info.ModTime().UnixNano(), info.Size()))
 		}

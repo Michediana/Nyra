@@ -76,6 +76,7 @@ type Firewall = {
   supported: boolean;
   message: string | null;
   installable: boolean;
+  engine: "ufw" | "firewalld";
   active: boolean;
   defaultDeny: boolean;
   panelPorts: number[];
@@ -85,6 +86,8 @@ type Firewall = {
   docker: { installed: boolean; ready: boolean; enabled: boolean };
   pending: { what: string; secondsLeft: number } | null;
 };
+
+const engineName = (firewall: Firewall | null) => (firewall?.engine === "firewalld" ? "firewalld" : "UFW");
 
 export async function clientLoader() {
   try {
@@ -227,7 +230,7 @@ export default function FirewallPage({ loaderData }: Route.ComponentProps) {
       open={jobId !== null}
       onOpenChange={(open) => !open && setJobId(null)}
       jobId={jobId}
-      title="Installazione di UFW"
+      title={`Installazione di ${engineName(firewall)}`}
       pollPath="/api/firewall/job"
       onSettled={refresh}
     />
@@ -254,7 +257,7 @@ export default function FirewallPage({ loaderData }: Route.ComponentProps) {
               {failureText}
               <Button disabled={!isAdmin || busy} onClick={() => void run("install")}>
                 <DownloadIcon data-icon="inline-start" />
-                Installa UFW
+                Installa {engineName(firewall)}
               </Button>
               <p className="text-xs text-muted-foreground">
                 L&apos;installazione non blocca niente: il firewall resta spento finché non lo accendi.
@@ -327,7 +330,7 @@ export default function FirewallPage({ loaderData }: Route.ComponentProps) {
               ? "Ogni programma in ascolto è raggiungibile da internet, salvo altri firewall."
               : firewall.defaultDeny
                 ? "Passa solo ciò che le regole consentono."
-                : "Passa tutto ciò che le regole non bloccano: l'impostazione di UFW è stata cambiata fuori da Nyra."}
+                : `Passa tutto ciò che le regole non bloccano: l'impostazione di ${engineName(firewall)} è stata cambiata fuori da Nyra.`}
           </CardDescription>
           <CardAction>
             <Button
@@ -555,6 +558,7 @@ export default function FirewallPage({ loaderData }: Route.ComponentProps) {
           draft={draft}
           panelPorts={panelPorts}
           active={active}
+          limits={firewall.engine === "ufw"}
           onSubmit={(payload) => send("rule-add", payload)}
           onClose={() => setDraft(null)}
         />

@@ -20,10 +20,10 @@ export const SystemUpdatesJob = z.object({
 export type SystemUpdatesJob = z.infer<typeof SystemUpdatesJob>;
 
 export const SystemUpdatesResult = z.object({
-  /** false se questo sistema non usa apt: message dice perché. */
+  /** false se questo sistema non usa apt o dnf: message dice perché. */
   supported: z.boolean(),
   message: z.string().nullable(),
-  /** apt non riesce a dire cosa c'è da aggiornare. */
+  /** apt o dnf non riesce a dire cosa c'è da aggiornare. */
   error: z.string().nullable(),
   /** Prima quelli di sicurezza. */
   packages: z.array(SystemPackage),

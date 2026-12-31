@@ -43,7 +43,7 @@ func TestGatherSettings(t *testing.T) {
 	write("php.ini", "[PHP]\nengine = On\n")
 	write("conf.d/session.ini", "[session]\n; nota\nsession.save_path = \"/var/x\"\nsession.name = A\n")
 	write("conf.d/soap.ini", "; priority=30\nextension=soap\n\n[soap]\r\nsoap.wsdl_cache_ttl=1\r\n")
-	if err := gatherSettings(dir); err != nil {
+	if err := gatherSettings(dir+"/php.ini", dir+"/conf.d"); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{

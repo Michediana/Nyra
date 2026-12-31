@@ -119,7 +119,7 @@ func TestRewriteReal(t *testing.T) {
 		}
 		// anche dopo che il server l'ha riletta
 		shell("rm " + root + "/current/public && ln -s ../../other.test " + root + "/current/public && " + own)
-		if engine != "nginx" {
+		if engine != "nginx" && !(engine == "apache" && onRHEL()) {
 			f.ok(t, "operator", "stack.service", object{"app": engine, "series": f.stack(t, engine)["series"], "action": "restart"})
 		}
 		f.ok(t, "admin", "site.update", object{"domain": "other.test", "kind": "static"})

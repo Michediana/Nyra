@@ -85,8 +85,8 @@ func (i Instance) LSPHPServer() string { return lsphpBase(pathsOf(i)) + "/bin/ls
 var lsphpPackage = regexp.MustCompile(`^lsphp\d+$`)
 
 // lsphpVersions: di ogni serie si propone solo l'ultima versione.
-func lsphpVersions(_, codename string) ([]Version, error) {
-	from := source{url: "https://rpms.litespeedtech.com/debian", component: "main", key: litespeedKey}
+func lsphpVersions(distro, codename string) ([]Version, error) {
+	from := litespeedSource(distro, codename)
 	list, err := index(from, codename)
 	if err != nil {
 		return nil, err

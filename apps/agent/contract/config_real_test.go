@@ -127,7 +127,7 @@ func TestConfigReal(t *testing.T) {
 		return f.editConfig(t, app, series, name, change, failure)
 	}
 
-	shell("command -v sshd || (apt-get update && apt-get install -y --no-install-recommends openssh-server)")
+	shell("command -v sshd || " + installTools("openssh-server", "openssh-server"))
 	shell("systemctl start ssh")
 	nginx, apache, php, node := install("nginx"), install("apache"), install("php"), install("node")
 	f.ok(t, "admin", "site.create", object{"domain": "a.test", "kind": "php", "phpVersion": php})
@@ -160,7 +160,9 @@ func TestConfigReal(t *testing.T) {
 	edit("apache", apache, "httpd.conf", appended("Timeout 77"), "")
 	edit("apache", apache, "httpd.conf", appended("Inventata si"), "configurazione di prima")
 	active("nyra-nginx")
-	active("nyra-apache")
+	if !onRHEL() { // lì ogni sito ha il suo
+		active("nyra-apache")
+	}
 	active("nyra-php@" + php)
 	expect("a.test/", 200, "300M 128M")
 

@@ -1,0 +1,23 @@
+; Creato da Nyra: le etichette di SELinux per i suoi file. Senza, systemd non può
+; avviare i programmi, sshd leggere le chiavi e logrotate ruotare i log.
+; Le cartelle e i file nuovi prendono l'etichetta di quella in cui nascono.
+(filecon "@HOME@(/.*)?" any (system_u object_r usr_t ((s0) (s0))))
+(filecon "@HOME@/server(/.*)?" any (system_u object_r bin_t ((s0) (s0))))
+(filecon "@HOME@/data(/.*)?" any (system_u object_r var_lib_t ((s0) (s0))))
+(filecon "@HOME@/logs(/.*)?" any (system_u object_r var_log_t ((s0) (s0))))
+(filecon "/opt/nyra/nyra-(agent|server)" file (system_u object_r bin_t ((s0) (s0))))
+(filecon "@HOME@/panel/(ssh|sftp)(/.*)?" any (system_u object_r ssh_home_t ((s0) (s0))))
+(filecon "@HOME@/panel/ssh/[^/]+/cli(/.*)?" any (system_u object_r bin_t ((s0) (s0))))
+; Ciò che un servizio avviato da sh lascia in /tmp, che systemd elimina quando si
+; ferma: per quelli avviati da un programma la regola c'è già.
+(allow init_t initrc_tmp_t (dir (write remove_name rmdir)))
+(allow init_t initrc_tmp_t (file (unlink)))
+(allow init_t initrc_tmp_t (lnk_file (unlink)))
+(allow init_t initrc_tmp_t (sock_file (unlink)))
+(allow init_t initrc_tmp_t (fifo_file (unlink)))
+; "systemd-run --pipe" consegna a systemd le pipe dell'agent attraverso D-Bus: senza,
+; non si provano le configurazioni né partono i comandi dei siti. Servono tutti e
+; due i permessi: se il rifiuto arriva a systemd, questo si stacca da D-Bus e il
+; server non accetta più accessi.
+(allow system_dbusd_t unconfined_service_t (fifo_file (read write)))
+(allow init_t unconfined_service_t (fifo_file (read write)))

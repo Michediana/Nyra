@@ -103,8 +103,8 @@ var current = sync.OnceValues(func() (backend, error) {
 	case runtime.GOOS != "linux":
 		return nil, errors.New("le installazioni sotto /nyra sono disponibili solo su Linux")
 	}
-	if _, err := os.Stat("/usr/bin/apt-get"); err != nil {
-		return nil, errors.New("questa distribuzione non è supportata: serve apt (Debian/Ubuntu)")
+	if !packages.Supported() {
+		return nil, errors.New(packages.Unsupported)
 	}
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
 		return nil, errors.New("systemd non è in esecuzione: i servizi non possono essere gestiti")

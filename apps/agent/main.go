@@ -11,6 +11,7 @@ import (
 	"nyra/agent/internal/files"
 	"nyra/agent/internal/firewall"
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/selinux"
 	"nyra/agent/internal/sites"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
@@ -27,6 +28,9 @@ func main() {
 	auditLog, err := audit.Open()
 	if err != nil {
 		log.Fatalf("cannot open audit log: %v", err)
+	}
+	if err := selinux.Prepare(); err != nil {
+		log.Printf("cannot label the files for SELinux: %v", err)
 	}
 	path := transport.DefaultPath()
 	listener, err := transport.Listen(path)

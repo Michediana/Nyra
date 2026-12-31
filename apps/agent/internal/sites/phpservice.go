@@ -12,17 +12,46 @@ import (
 	"nyra/agent/internal/system"
 )
 
-// LSPHP e FrankenPHP non hanno un servizio comune come PHP-FPM: ogni sito ha il
+// LSPHP, FrankenPHP e, dove serve, Apache (apache.go) non hanno un servizio comune come PHP-FPM: ogni sito ha il
 // suo, con l'utente del sito. systemd tiene aperto il socket e lo avvia alla
 // prima richiesta.
 
-// phpService è il PHP di un sito, eseguito da quell'app.
+// phpService è il PHP o l'Apache di un sito, eseguito da quell'app.
 type phpService struct {
 	*record
 	app string
 }
 
-var servicePHP = []string{"lsphp", "frankenphp"}
+var siteServices = []string{"lsphp", "frankenphp", "apache"}
+
+// usesService dice se il sito ha un servizio suo di quell'app.
+func (r *record) usesService(app string) bool {
+	if app == "apache" {
+		return r.ownApache()
+	}
+	return r.Kind == "php" && r.phpApp() == app
+}
+
+// installed è il programma che esegue il servizio.
+func (s phpService) installed() (*stack.Instance, error) {
+	name, series := engines[s.app].name, ""
+	if s.app != "apache" {
+		name, series = phpNames[s.app]+" "+*s.PHPVersion, *s.PHPVersion
+	}
+	server, err := stack.Installed(s.app, series)
+	if err == nil && server == nil {
+		err = fmt.Errorf("%s: %s non è installato: installalo dall'App Store", s.Domain, name)
+	}
+	return server, err
+}
+
+// serverFile è il nome della configurazione del server.
+func (s phpService) serverFile() string {
+	if s.app == "apache" {
+		return "httpd.conf"
+	}
+	return caddyfile
+}
 
 // phpNames sono i nomi delle app che eseguono il PHP dei siti.
 var phpNames = map[string]string{"php": "PHP", "lsphp": "LSPHP", "frankenphp": "FrankenPHP"}
@@ -49,14 +78,17 @@ func (s phpService) dir() string {
 
 // phpFiles descrivono il PHP di un sito.
 type phpFiles struct {
-	ini             string
-	server          string // la configurazione del server, solo per FrankenPHP
+	ini             string // vuoto con Apache
+	server          string // la configurazione del server, vuota con LSPHP
 	socket, service string // i file di systemd
 }
 
 func (s phpService) files(server *stack.Instance) (phpFiles, error) {
-	if s.app == "frankenphp" {
+	switch s.app {
+	case "frankenphp":
 		return s.frankenphpFiles(server)
+	case "apache":
+		return s.apacheFiles(server)
 	}
 	return s.lsphpFiles(server)
 }
@@ -87,28 +119,31 @@ upload_tmp_dir = %[3]s/tmp
 // start allinea il PHP del sito; se è in funzione lo riavvia solo quando cambia
 // qualcosa, o se force.
 func (s phpService) start(force bool) (warning string, err error) {
-	server, err := stack.Installed(s.app, *s.PHPVersion)
+	server, err := s.installed()
 	if err != nil {
 		return "", err
-	}
-	if server == nil {
-		return "", fmt.Errorf("%s: %s %s non è installato: installalo dall'App Store", s.Domain, phpNames[s.app], *s.PHPVersion)
 	}
 	files, err := s.files(server)
 	if err != nil {
 		return "", err
 	}
-	changed, err := s.writeConfig("php.ini", files.ini, func(candidate string) error {
-		if err := server.CheckINI(candidate); err != nil {
-			return fmt.Errorf("la configurazione di PHP di %s non è valida:\n%w", s.Domain, err)
+	changed := false
+	if files.ini != "" {
+		changed, err = s.writeConfig("php.ini", files.ini, func(candidate string) error {
+			if err := server.CheckINI(candidate); err != nil {
+				return fmt.Errorf("la configurazione di PHP di %s non è valida:\n%w", s.Domain, err)
+			}
+			return nil
+		})
+		if err != nil {
+			return "", err
 		}
-		return nil
-	})
-	if err != nil {
-		return "", err
 	}
 	if files.server != "" {
-		serverChanged, err := s.writeConfig(caddyfile, files.server, func(candidate string) error {
+		serverChanged, err := s.writeConfig(s.serverFile(), files.server, func(candidate string) error {
+			if s.app == "apache" {
+				return checkApache(server, candidate)
+			}
 			return checkCaddyfile(server, candidate)
 		})
 		if err != nil {
@@ -146,8 +181,11 @@ func (s phpService) start(force bool) (warning string, err error) {
 	default:
 		return "", nil
 	}
-	if s.app == "frankenphp" {
+	switch s.app {
+	case "frankenphp":
 		return s.restartFrankenPHP(), nil
+	case "apache":
+		return s.restartApache(), nil
 	}
 	return "", nil
 }
@@ -223,9 +261,9 @@ func syncPHPServices(start bool) (warning string, err error) {
 		if r.User == "" {
 			continue
 		}
-		for _, app := range servicePHP {
+		for _, app := range siteServices {
 			s := phpService{r, app}
-			wanted := r.Kind == "php" && r.phpApp() == app && isEnabled(r.Domain)
+			wanted := r.usesService(app) && isEnabled(r.Domain)
 			switch {
 			case start && wanted:
 				warning, err := s.start(false)

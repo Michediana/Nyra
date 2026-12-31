@@ -3,7 +3,6 @@ package sites
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"nyra/agent/internal/stack"
@@ -206,9 +205,4 @@ func (s phpService) restartFrankenPHP() (warning string) {
 		return "FrankenPHP non è partito e verrà riprovato. Ultime righe del log:\n" + excerpt(service)
 	}
 	return ""
-}
-
-// frankenphpLog sono le ultime righe del log del sito.
-func (r *record) frankenphpLog(lines int) string {
-	return strings.TrimSpace(journal(lines, phpService{r, "frankenphp"}.name()+".service"))
 }

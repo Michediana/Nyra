@@ -29,7 +29,8 @@ func TestSiteFTPSReal(t *testing.T) {
 	const domain, root = "ftps-prova.test", "/nyra/www/ftps-prova.test"
 	const password = "una-password-di-prova-lunga"
 	shell("test ! -e " + root + " && test ! -e /etc/systemd/system/nyra-ftps.service && command -v curl openssl")
-	rules, _ := run("ufw show added")
+	const firewallRules = "if command -v ufw >/dev/null; then ufw show added; elif command -v firewall-offline-cmd >/dev/null; then firewall-offline-cmd --list-ports; fi"
+	rules, _ := run(firewallRules)
 
 	f.ok(t, "admin", "site.create", object{"domain": domain, "kind": "static"})
 	t.Cleanup(func() {
@@ -75,7 +76,7 @@ func TestSiteFTPSReal(t *testing.T) {
 	if got := info(); got["active"] != true || got["warning"] != nil || got["certificate"] != nil {
 		t.Errorf("unexpected state: %v", got)
 	}
-	if out, _ := run("ufw show added"); rules != "" && !strings.Contains(out, "allow 21/tcp") {
+	if out, _ := run(firewallRules); rules != "" && !strings.Contains(out, "21/tcp") {
 		t.Errorf("the firewall was not opened: %s", out)
 	}
 	if got, want := info()["fingerprint"], strings.ToLower(shell("openssl s_client -starttls ftp -connect 127.0.0.1:21 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2")); got != want {
@@ -125,9 +126,10 @@ func TestSiteFTPSReal(t *testing.T) {
 			t.Errorf("%s is accepted: %.300s", version, out)
 		}
 	}
-	for _, version := range []string{"-tls1_2", "-tls1_3"} {
-		if out, err := run("openssl s_client " + version + " -starttls ftp -connect 127.0.0.1:21 </dev/null"); err != nil {
-			t.Errorf("%s is refused: %.300s", version, out)
+	// su RHEL il TLS 1.3 è spento: vsftpd perderebbe la fine dei file
+	for version, accepted := range map[string]bool{"-tls1_2": true, "-tls1_3": !onRHEL()} {
+		if out, err := run("openssl s_client " + version + " -starttls ftp -connect 127.0.0.1:21 </dev/null"); (err == nil) != accepted {
+			t.Errorf("%s accepted: %v, want %v: %.300s", version, err == nil, accepted, out)
 		}
 	}
 
@@ -189,7 +191,7 @@ func TestSiteFTPSReal(t *testing.T) {
 	if out, _ := run("systemctl is-active nyra-ftps; ls /etc/systemd/system/nyra-ftps.service /etc/pam.d/nyra-ftps 2>/dev/null; ss -Hltn 'sport = :21'"); out != "inactive" {
 		t.Errorf("the server is still there: %s", out)
 	}
-	if out, _ := run("ufw show added"); out != rules {
+	if out, _ := run(firewallRules); out != rules {
 		t.Errorf("the firewall rules changed: %s", out)
 	}
 	update("provaftps2", true, true)
@@ -200,7 +202,7 @@ func TestSiteFTPSReal(t *testing.T) {
 	if out, _ := run("systemctl is-active nyra-ftps; getent group nyra-ftps | cut -d: -f4; ls -d /nyra/jail/provaftps* 2>/dev/null"); out != "inactive" {
 		t.Errorf("leftovers: %q", out)
 	}
-	if out, _ := run("ufw show added"); out != rules {
+	if out, _ := run(firewallRules); out != rules {
 		t.Errorf("the firewall rules changed: %s", out)
 	}
 }

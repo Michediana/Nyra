@@ -65,7 +65,7 @@ func startGit(t *testing.T) gitServer {
 			t.Fatal(got["log"])
 		}
 	}
-	shell("{ test -x /usr/sbin/sshd && test -x /usr/bin/openssl; } || (apt-get update && apt-get install -y --no-install-recommends openssh-server openssh-client openssl); systemctl start ssh")
+	shell("{ test -x /usr/sbin/sshd && test -x /usr/bin/openssl; } || " + installTools("openssh-server openssh-client openssl", "openssh-server openssh-clients openssl") + "; systemctl start ssh || systemctl start sshd")
 
 	// le repository: un utente a parte, che espone le sue via SSH e HTTP
 	shell(`userdel -r hoster 2>/dev/null; useradd -m -s /bin/bash hoster; usermod -p '*' hoster; mkdir -p ~hoster/.ssh; chown hoster: ~hoster/.ssh; chmod 700 ~hoster/.ssh; chmod 755 ~hoster
@@ -73,10 +73,10 @@ git config --global --add safe.directory '*'; git config --global user.name Anna
 cd ` + dir + ` && git init -q lib && cd lib && echo libreria >lib.txt && git add . && git commit -qm lib && git clone -q --bare . /home/hoster/lib.git
 cd ` + dir + ` && git init -q work && cd work && echo uno >index.html && echo via >tolto.txt && mkdir docs && echo d >docs/a.md && git add . && git commit -qm 'primo commit' && git tag v1
 git clone -q --bare . /home/hoster/sito.git && git remote add origin /home/hoster/sito.git && chown -R hoster: /home/hoster`)
-	backend := &cgi.Handler{Path: "/usr/lib/git-core/git-http-backend", Env: []string{"GIT_PROJECT_ROOT=/home/hoster", "GIT_HTTP_EXPORT_ALL=1", "HOME=/root"}}
+	backend := &cgi.Handler{Path: shell("git --exec-path") + "/git-http-backend", Env: []string{"GIT_PROJECT_ROOT=/home/hoster", "GIT_HTTP_EXPORT_ALL=1", "HOME=/root"}}
 	go http.ListenAndServe("127.0.0.1:8070", backend)
 	shell(`cd ` + dir + ` && openssl req -x509 -newkey rsa:2048 -nodes -keyout tls.key -out tls.crt -days 2 -subj /CN=git.test -addext subjectAltName=DNS:git.test 2>/dev/null
-cp tls.crt /usr/local/share/ca-certificates/nyra-test.crt && update-ca-certificates >/dev/null 2>&1; echo '127.0.0.1 git.test' >>/etc/hosts`)
+if command -v update-ca-trust >/dev/null; then cp tls.crt /etc/pki/ca-trust/source/anchors/nyra-test.crt && update-ca-trust; else cp tls.crt /usr/local/share/ca-certificates/nyra-test.crt && update-ca-certificates >/dev/null 2>&1; fi; echo '127.0.0.1 git.test' >>/etc/hosts`)
 	go http.ListenAndServeTLS("127.0.0.1:8443", dir+"/tls.crt", dir+"/tls.key", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, password, _ := r.BasicAuth(); user != "anna" || password != `s'egr$eto` {
 			w.Header().Set("WWW-Authenticate", `Basic realm="x"`)

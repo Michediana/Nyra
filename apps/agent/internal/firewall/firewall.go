@@ -1,5 +1,6 @@
-// Package firewall gestisce UFW, il firewall di Ubuntu e Debian. Le regole
-// restano le sue, visibili anche con `ufw status`: Nyra non ne tiene una copia.
+// Package firewall gestisce UFW, il firewall di Ubuntu e Debian, oppure firewalld,
+// quello di RHEL. Le regole restano le sue, visibili anche con `ufw status` e
+// `firewall-cmd --list-all`: Nyra non ne tiene una copia.
 //
 // La porta del pannello è riservata: la sua regola sta sempre prima delle altre
 // e da qui non si tocca. Le modifiche che possono togliere un accesso vanno
@@ -32,20 +33,27 @@ const (
 	retryAfter    = 10 * time.Second
 )
 
-// saved è il firewall com'era: stato e file di UFW.
+// saved è il firewall com'era: stato e file.
 type saved struct {
 	Active bool              `json:"active"`
 	Files  map[string][]byte `json:"files"`
 }
 
-// backend è UFW oppure la simulazione.
+// backend è UFW, firewalld o la simulazione.
 type backend interface {
-	// message dice perché non si può usare; installable se basta installare ufw
+	// message dice perché non si può usare; installable se basta installarlo
 	message() (text string, installable bool)
 	active() (bool, error)
 	defaultDeny() bool
-	added() (string, error)
-	ufw(args ...string) error
+	engine() string // ufw o firewalld
+	// rules sono nell'ordine in cui valgono
+	rules() ([]rule, error)
+	// add la mette dopo le altre o, con first, prima
+	add(r rule, first bool) error
+	remove(r rule) error
+	// enable blocca ciò che nessuna regola consente
+	enable() error
+	disable() error
 	snapshot() (saved, error)
 	restore(saved) error
 	listening() []listener
@@ -135,6 +143,7 @@ type status struct {
 	Supported   bool            `json:"supported"`
 	Message     *string         `json:"message"`
 	Installable bool            `json:"installable"`
+	Engine      string          `json:"engine"` // ufw o firewalld
 	Active      bool            `json:"active"`
 	DefaultDeny bool            `json:"defaultDeny"`
 	PanelPorts  []int           `json:"panelPorts"`
@@ -160,25 +169,17 @@ func panelPorts(request *protocol.Request) (out []int) {
 	return out
 }
 
-func currentRules(b backend) ([]rule, error) {
-	text, err := b.added()
-	if err != nil {
-		return nil, err
-	}
-	return parseRules(text), nil
-}
-
 func Status(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	b, panel := current(), panelPorts(request)
-	out := status{PanelPorts: panel, Rules: []ruleInfo{}, Listening: []listenerInfo{}, Automatic: []automaticRule{}}
+	out := status{PanelPorts: panel, Rules: []ruleInfo{}, Listening: []listenerInfo{}, Automatic: []automaticRule{}, Engine: b.engine()}
 	if message, installable := b.message(); message != "" {
 		out.Message, out.Installable = &message, installable
 		return out, nil
 	}
 	out.Supported = true
-	rules, err := currentRules(b)
+	rules, err := b.rules()
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +274,7 @@ func usable(b backend) error {
 // protect mette la regola del pannello prima delle altre, e toglie quelle di
 // una porta che il pannello non usa più.
 func protect(b backend, panel []int) error {
-	rules, err := currentRules(b)
+	rules, err := b.rules()
 	if err != nil {
 		return err
 	}
@@ -282,19 +283,19 @@ func protect(b backend, panel []int) error {
 			continue
 		}
 		text := "allow " + strconv.Itoa(port) + "/tcp"
-		// UFW non sposta una regola che c'è già
-		if slices.ContainsFunc(rules, func(r rule) bool { return r.text == text }) {
-			if err := remove(b, text); err != nil {
+		// una regola che c'è già non si sposta
+		if index := slices.IndexFunc(rules, func(r rule) bool { return r.text == text }); index >= 0 {
+			if err := b.remove(rules[index]); err != nil {
 				return err
 			}
 		}
-		if err := b.ufw("prepend", "allow", strconv.Itoa(port)+"/tcp", "comment", panelComment); err != nil {
+		if err := b.add(opening(strconv.Itoa(port), panelComment), true); err != nil {
 			return err
 		}
 	}
 	for _, r := range rules {
 		if r.comment == panelComment && !r.reserved(panel) {
-			if err := remove(b, r.text); err != nil {
+			if err := b.remove(r); err != nil {
 				return err
 			}
 		}
@@ -319,7 +320,7 @@ func Open(comment string, ports ...string) error {
 }
 
 func openPorts(b backend, comment string, ports []string) error {
-	rules, err := currentRules(b)
+	rules, err := b.rules()
 	if err != nil {
 		return err
 	}
@@ -328,7 +329,7 @@ func openPorts(b backend, comment string, ports []string) error {
 		if slices.ContainsFunc(rules, func(r rule) bool { return r.text == text }) {
 			continue
 		}
-		if err := b.ufw("allow", port+"/tcp", "comment", comment); err != nil {
+		if err := b.add(opening(port, comment), false); err != nil {
 			return err
 		}
 	}
@@ -346,13 +347,13 @@ func Close(comment string) error {
 }
 
 func closePorts(b backend, comment string) error {
-	rules, err := currentRules(b)
+	rules, err := b.rules()
 	if err != nil {
 		return err
 	}
 	for _, r := range rules {
 		if r.comment == comment {
-			if err := remove(b, r.text); err != nil {
+			if err := b.remove(r); err != nil {
 				return err
 			}
 		}
@@ -371,7 +372,7 @@ func Closed(ports ...string) (out []string) {
 	if active, err := b.active(); err != nil || !active {
 		return nil
 	}
-	rules, err := currentRules(b)
+	rules, err := b.rules()
 	if err != nil {
 		return nil
 	}
@@ -384,15 +385,11 @@ func Closed(ports ...string) (out []string) {
 	return out
 }
 
-func remove(b backend, text string) error {
-	words, err := splitWords(text)
-	if err != nil {
-		return err
-	}
-	if words[0] == "route" {
-		return b.ufw(append([]string{"--force", "route", "delete"}, words[1:]...)...)
-	}
-	return b.ufw(append([]string{"--force", "delete"}, words...)...)
+// opening apre a tutti una porta TCP.
+func opening(ports, comment string) rule {
+	r := rule{action: "allow", protocol: "tcp", ports: ports, comment: comment}
+	r.text = r.spec()
+	return r
 }
 
 // splitWords: UFW mette tra apici i nomi di applicazione con uno spazio.
@@ -465,7 +462,7 @@ func Enable(request *protocol.Request) (any, error) {
 		if active, err := b.active(); err != nil || active {
 			return errors.Join(err, errors.New("il firewall è già acceso"))
 		}
-		rules, err := currentRules(b)
+		rules, err := b.rules()
 		if err != nil {
 			return err
 		}
@@ -473,17 +470,14 @@ func Enable(request *protocol.Request) (any, error) {
 			return err
 		}
 		for _, item := range automaticRules(b, rules, panel) {
-			if err := b.ufw("allow", strconv.Itoa(item.Port)+"/tcp", "comment", item.Label); err != nil {
+			if err := b.add(opening(strconv.Itoa(item.Port), item.Label), false); err != nil {
 				return err
 			}
-		}
-		if err := b.ufw("default", "deny", "incoming"); err != nil {
-			return err
 		}
 		if err := setProtectsDocker(true); err != nil {
 			return err
 		}
-		return b.ufw("--force", "enable")
+		return b.enable()
 	})
 }
 
@@ -491,7 +485,7 @@ func Disable(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	b := current()
-	return nil, change(b, panelPorts(request), "", func() error { return b.ufw("disable") })
+	return nil, change(b, panelPorts(request), "", func() error { return b.disable() })
 }
 
 // ProtectDocker applica le regole anche alle porte pubblicate dai container.
@@ -530,7 +524,7 @@ func AddRule(request *protocol.Request) (any, error) {
 		}
 		return ""
 	}
-	rules, err := currentRules(b)
+	rules, err := b.rules()
 	if err != nil {
 		return nil, err
 	}
@@ -547,14 +541,7 @@ func AddRule(request *protocol.Request) (any, error) {
 		what = "nuova regola «" + r.text + "»"
 	}
 	return nil, change(b, panel, what, func() error {
-		args := strings.Fields(r.text)
-		if r.source != "" { // più precisa delle altre: deve venire prima
-			args = append([]string{"prepend"}, args...)
-		}
-		if r.comment != "" {
-			args = append(args, "comment", r.comment)
-		}
-		return b.ufw(args...)
+		return b.add(r, r.source != "") // con un indirizzo è più precisa delle altre: deve venire prima
 	})
 }
 
@@ -565,7 +552,7 @@ func RemoveRule(request *protocol.Request) (any, error) {
 	if err := usable(b); err != nil {
 		return nil, err
 	}
-	rules, err := currentRules(b)
+	rules, err := b.rules()
 	if err != nil {
 		return nil, err
 	}
@@ -585,7 +572,7 @@ func RemoveRule(request *protocol.Request) (any, error) {
 	if active && (r.custom || r.permits()) {
 		what = "eliminazione della regola «" + r.text + "»"
 	}
-	return nil, change(b, panel, what, func() error { return remove(b, r.text) })
+	return nil, change(b, panel, what, func() error { return b.remove(r) })
 }
 
 // Protect la chiede il server quando parte: se la sua porta è cambiata, a

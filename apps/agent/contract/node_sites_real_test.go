@@ -147,7 +147,7 @@ func TestNodeSitesReal(t *testing.T) {
 		return object{"domain": domain, "kind": "node", "nodeVersion": series, "startCommand": command}
 	}
 
-	shell("command -v pgrep || (apt-get update && apt-get install -y procps)") // serve solo a questi controlli
+	shell("command -v pgrep || " + installTools("procps", "procps-ng")) // serve solo a questi controlli
 	f.succeed(t, "stack.install", object{"app": "nginx", "version": latest("nginx", "", "stable")})
 	f.fails(t, "admin", "site.create", settings("a.test", a, "node server.js"), "non è installato")
 	f.succeed(t, "stack.install", object{"app": "node", "version": first})
@@ -411,7 +411,7 @@ console.log("started with", process.argv.length, "arguments");`
 			t.Error(warning)
 		}
 	}
-	if got := shell("pgrep -a node || true; ls -d /etc/systemd/system/nyra-site-* /etc/systemd/system/*/nyra-site-* /nyra/data/sites/* 2>/dev/null || true"); got != "" {
+	if got := shell("pgrep -a '^node' || true; ls -d /etc/systemd/system/nyra-site-* /etc/systemd/system/*/nyra-site-* /nyra/data/sites/* 2>/dev/null || true"); got != "" {
 		t.Errorf("left behind: %s", got)
 	}
 	shell("ls /nyra/www/a.test/server.js /nyra/www/b.test/package.json")

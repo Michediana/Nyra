@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-// Regola di UFW, letta da `ufw show added`. Il testo serve anche a toglierla.
+// Regola letta dal firewall. Il testo è come la scrive UFW, anche con firewalld, e
+// la distingue dalle altre.
 type rule struct {
 	text    string // senza "ufw" e senza commento
 	comment string
@@ -19,6 +20,10 @@ type rule struct {
 	protocol string // tcp, udp, any
 	ports    string // "80", "3000:3010", "80,443", vuota per tutte
 	source   string // indirizzo o rete, vuota per chiunque
+	// aside: non interpretata, ma non riguarda le altre porte
+	aside bool
+	// native sono le opzioni che la tolgono da firewalld, una per riga
+	native string
 }
 
 // panelComment riconosce la regola del pannello, che nessuno può togliere da qui.
@@ -131,6 +136,9 @@ func (r rule) matches(port int, protocol string) bool {
 func reach(rules []rule, port int, protocol string, defaultDeny bool) string {
 	some, unknown := false, false
 	for _, r := range rules {
+		if r.aside {
+			continue
+		}
 		if r.custom {
 			// quelle in uscita o di inoltro non c'entrano
 			words := strings.Fields(r.text)
@@ -173,7 +181,7 @@ func mentioned(rules []rule, port int) bool {
 // limite ad alcuni indirizzi, scritto a mano nel server, viene rispettato.
 func panelReachable(rules []rule, port int) bool {
 	for _, r := range rules {
-		if r.custom && !r.permits() && !strings.HasPrefix(r.text, "allow ") && !strings.HasPrefix(r.text, "limit ") {
+		if r.custom && !r.aside && !r.permits() && !strings.HasPrefix(r.text, "allow ") && !strings.HasPrefix(r.text, "limit ") {
 			return false // potrebbe bloccarla
 		}
 		if !r.matches(port, "tcp") {

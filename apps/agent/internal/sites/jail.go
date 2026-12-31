@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"nyra/agent/internal/selinux"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
 )
@@ -100,8 +101,11 @@ func (r *record) writeCLI() error {
 		return err
 	}
 	bin := filepath.Join(cliDir(r.User), "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		return err
+	if !exists(bin) {
+		// i servizi avviano i programmi da qui, tra le cartelle delle chiavi SSH
+		if err := errors.Join(os.MkdirAll(bin, 0o755), selinux.Relabel(cliDir(r.User))); err != nil {
+			return err
+		}
 	}
 	wanted := []string{}
 	add := func(name string, write func(path string) error) error {

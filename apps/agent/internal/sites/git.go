@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"nyra/agent/internal/jobs"
+	"nyra/agent/internal/packages"
 	"nyra/agent/internal/protocol"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
@@ -180,7 +180,7 @@ func gitMissing(f frontend) (message string, installable bool) {
 	case !f.managed:
 		return "il collegamento a Git richiede l'nginx installato dall'App Store di Nyra: con quello di sistema i siti non hanno un utente proprio", false
 	case gitBinary() == "" || !exists("/usr/bin/ssh"):
-		return "git non è installato su questo server", exists("/usr/bin/apt-get")
+		return "git non è installato su questo server", packages.Supported()
 	}
 	return "", false
 }
@@ -200,11 +200,8 @@ func InstallGit(*protocol.Request) (any, error) {
 		}
 		return nil, errors.New(message)
 	}
-	return start(runner.Start(jobMeta{Kind: "git.install"}, []jobs.Step{
-		{Label: "apt-get update", Binary: "apt-get", Args: []string{"update"}, AllowFailure: true},
-		{Label: "apt-get install git", Binary: "apt-get", Args: []string{"-o", "DPkg::Lock::Timeout=300",
-			"install", "-y", "--no-install-recommends", "git", "openssh-client", "ca-certificates"}},
-	}, nil))
+	return start(runner.Start(jobMeta{Kind: "git.install"}, packages.InstallSteps(
+		[]string{"git", "openssh-client", "ca-certificates"}, []string{"git-core", "openssh-clients", "ca-certificates"}), nil))
 }
 
 // ------------------------------------------------------------------ lettura

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"nyra/agent/internal/packages"
 	"nyra/agent/internal/system"
 )
 
@@ -27,15 +28,20 @@ func (linux) message() string {
 			return ""
 		}
 	}
-	return "gli aggiornamenti di sistema si gestiscono solo su Ubuntu e Debian"
+	return packages.Unsupported
 }
 
-func (linux) simulate() (string, error) {
+func (linux) manager() string  { return "apt" }
+func (linux) commands() string { return script }
+func (linux) prepare()         {}
+
+func (linux) list() ([]Package, int, error) {
 	stdout, stderr, err := system.Exec(nil, "apt-get", "-s", "--with-new-pkgs", "upgrade")
 	if text := strings.TrimSpace(stderr); err != nil && text != "" {
 		err = errors.New(text)
 	}
-	return stdout, err
+	list, held := parseSimulation(stdout)
+	return list, held, err
 }
 
 // checked: gli elenchi li aggiorna anche il sistema, una volta al giorno.
@@ -67,19 +73,21 @@ func (linux) restart() error {
 	return err
 }
 
-func (linux) installing() bool {
+func (linux) installing() bool { return processRunning("dpkg", "apt", "apt-get") }
+
+func processRunning(names ...string) bool {
 	files, _ := filepath.Glob("/proc/[0-9]*/comm")
 	return slices.ContainsFunc(files, func(path string) bool {
 		name, _ := os.ReadFile(path)
-		return slices.Contains([]string{"dpkg", "apt", "apt-get"}, strings.TrimSpace(string(name)))
+		return slices.Contains(names, strings.TrimSpace(string(name)))
 	})
 }
 
 // start usa uno scope e non un servizio: needrestart, che dopo un aggiornamento
 // riavvia i servizi con librerie vecchie, potrebbe riavviare anche questo.
-func (linux) start(kind string, log *os.File, done func(int)) error {
+func (linux) start(commands, kind string, log *os.File, done func(int)) error {
 	cmd := exec.Command("systemd-run", "--quiet", "--scope", "--collect", "--unit="+scope,
-		"bash", "-c", script, "nyra-update", kind, dir(), log.Name())
+		"bash", "-c", commands, "nyra-update", kind, dir(), log.Name())
 	cmd.Dir = "/"
 	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C.UTF-8")
 	cmd.Stdout, cmd.Stderr = log, log // un file, non una pipe: resta se l'agent si ferma
@@ -105,21 +113,25 @@ type simulated struct {
 }
 
 func (*simulated) message() string  { return "" }
+func (*simulated) manager() string  { return "apt" }
+func (*simulated) commands() string { return "" }
+func (*simulated) prepare()         {}
 func (*simulated) installing() bool { return false }
 func (*simulated) running() bool    { return false }
 func (s *simulated) checked() time.Time {
 	return s.at
 }
 
-func (s *simulated) simulate() (string, error) {
+func (s *simulated) list() ([]Package, int, error) {
 	if s.updated {
-		return "0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.\n", nil
+		return []Package{}, 1, nil
 	}
-	return `2 upgraded, 1 newly installed, 0 to remove and 1 not upgraded.
+	list, held := parseSimulation(`2 upgraded, 1 newly installed, 0 to remove and 1 not upgraded.
 Inst curl [8.18.0-1ubuntu2] (8.18.0-1ubuntu2.1 Ubuntu:26.04/resolute-updates [amd64])
 Inst libssl3t64 [3.5.5-1ubuntu3] (3.5.5-1ubuntu3.2 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
 Inst linux-image-7.0.0-60-generic (7.0.0-60.60 Ubuntu:26.04/resolute-updates [amd64])
-`, nil
+`)
+	return list, held, nil
 }
 
 func (s *simulated) reboot() (bool, []string) {
@@ -134,7 +146,7 @@ func (s *simulated) restart() error {
 	return nil
 }
 
-func (s *simulated) start(kind string, log *os.File, done func(int)) error {
+func (s *simulated) start(_, kind string, log *os.File, done func(int)) error {
 	if _, err := log.WriteString("==> simulazione: " + kind + "\n"); err != nil {
 		return err
 	}

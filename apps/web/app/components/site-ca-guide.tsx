@@ -65,7 +65,7 @@ const guides: { id: string; name: string; steps: ReactNode[]; note?: ReactNode }
         <Command>{`sudo cp ${FILE} /usr/local/share/ca-certificates/ && sudo update-ca-certificates`}</Command>
       </>,
       <>
-        Su Fedora e simili:
+        Su RHEL, AlmaLinux, Rocky Linux e Fedora:
         <Command>{`sudo cp ${FILE} /etc/pki/ca-trust/source/anchors/ && sudo update-ca-trust`}</Command>
       </>,
       <>

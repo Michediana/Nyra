@@ -14,6 +14,7 @@ import (
 type distro struct {
 	id       string // "ubuntu", "debian", …
 	codename string // "noble", "bookworm", …
+	version  string // "24.04", "9.9"
 }
 
 func readDistro() distro {
@@ -23,7 +24,7 @@ func readDistro() distro {
 		key, value, _ := strings.Cut(line, "=")
 		fields[key] = strings.Trim(value, `"'`)
 	}
-	return distro{fields["ID"], fields["VERSION_CODENAME"]}
+	return distro{fields["ID"], fields["VERSION_CODENAME"], fields["VERSION_ID"]}
 }
 
 // repositoryName è il nome della distribuzione negli indirizzi dei repository;
@@ -36,9 +37,12 @@ func (d distro) repositoryName() string {
 }
 
 // Distro restituisce distribuzione e versione come compaiono nei repository
-// (es. "ubuntu", "noble").
+// (es. "ubuntu", "noble", oppure "rhel", "9").
 func Distro() (name, codename string) {
 	d := readDistro()
+	if d.rhel() {
+		return "rhel", d.release()
+	}
 	return d.repositoryName(), d.codenameOrDefault()
 }
 

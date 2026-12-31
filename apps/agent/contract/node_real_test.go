@@ -126,7 +126,7 @@ func TestNodeReal(t *testing.T) {
 		t.Errorf("global packages lost by the removal: %s", got)
 	}
 	f.succeed(t, "stack.remove", node(object{"series": a, "deleteData": true}))
-	if got := shell("find /nyra /tmp/nyra-stack-* -type f 2>/dev/null || true"); got != "" {
+	if got := shell("find /nyra /tmp/nyra-stack-* -type f ! -name nyra.cil 2>/dev/null || true"); got != "" {
 		t.Errorf("files left behind: %s", got)
 	}
 }

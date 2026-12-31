@@ -45,7 +45,7 @@ type lastJob struct {
 type status struct {
 	Supported bool    `json:"supported"`
 	Message   *string `json:"message"`
-	// Error: apt non riesce a dire cosa c'è da aggiornare
+	// Error: apt o dnf non riesce a dire cosa c'è da aggiornare
 	Error    *string   `json:"error"`
 	Packages []Package `json:"packages"`
 	// Held sono i pacchetti che apt per ora non aggiorna
@@ -58,15 +58,21 @@ type status struct {
 
 type backend interface {
 	message() string
-	// simulate è l'elenco di ciò che farebbe apt, senza farlo
-	simulate() (string, error)
+	// manager è il programma che gestisce i pacchetti: apt o dnf
+	manager() string
+	// commands è lo script che legge gli elenchi e aggiorna
+	commands() string
+	// prepare aggiunge ciò che serve a list e reboot, la prima volta
+	prepare()
+	// list è ciò che si può aggiornare, più quanti pacchetti per ora restano fermi
+	list() ([]Package, int, error)
 	checked() time.Time
 	reboot() (required bool, because []string)
 	restart() error
 	// installing dice se qualcuno sta installando dei pacchetti
 	installing() bool
 	// start avvia lo script e ritorna subito; done viene chiamata quando finisce
-	start(kind string, log *os.File, done func(code int)) error
+	start(commands, kind string, log *os.File, done func(code int)) error
 	// running dice se lo script è in corso, anche avviato da un agent precedente
 	running() bool
 }
@@ -75,11 +81,15 @@ var current = sync.OnceValue(func() backend {
 	if packages.Simulated() || runtime.GOOS == "windows" {
 		return &simulated{}
 	}
+	if packages.RHEL() {
+		return dnf{}
+	}
 	return linux{}
 })
 
 var (
 	mu       sync.Mutex
+	prepared sync.Once
 	starting bool // avviato da questo agent e non ancora finito
 )
 
@@ -140,7 +150,7 @@ func last(b backend) (*lastJob, string, error) {
 		out.State, out.FinishedAt = "success", &finished
 		if code != 0 {
 			out.State = "error"
-			return out, fmt.Sprintf("apt è uscito con codice %d", code), nil
+			return out, fmt.Sprintf("%s è uscito con codice %d", b.manager(), code), nil
 		}
 	case !running:
 		out.State = "error"
@@ -170,6 +180,12 @@ func parseSimulation(text string) (list []Package, held int) {
 			held, _ = strconv.Atoi(match[1])
 		}
 	}
+	sortPackages(list)
+	return list, held
+}
+
+// sortPackages mette prima quelli di sicurezza.
+func sortPackages(list []Package) {
 	slices.SortFunc(list, func(a, b Package) int {
 		if a.Security != b.Security {
 			if a.Security {
@@ -179,7 +195,6 @@ func parseSimulation(text string) (list []Package, held int) {
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	return list, held
 }
 
 // rewritten sono i contatori che dpkg riscrive sulla stessa riga: resta l'ultimo.
@@ -200,6 +215,7 @@ func Status(*protocol.Request) (any, error) {
 	out.Supported = true
 	mu.Lock()
 	defer mu.Unlock()
+	prepared.Do(b.prepare)
 	job, _, err := last(b)
 	if err != nil {
 		return nil, err
@@ -210,11 +226,11 @@ func Status(*protocol.Request) (any, error) {
 		text := stamp(at)
 		out.CheckedAt = &text
 	}
-	if text, err := b.simulate(); err != nil {
+	if list, held, err := b.list(); err != nil {
 		message := err.Error()
 		out.Error = &message
 	} else {
-		out.Packages, out.Held = parseSimulation(text)
+		out.Packages, out.Held = list, held
 	}
 	return out, nil
 }
@@ -252,7 +268,7 @@ func begin(kind string) (any, error) {
 		return nil, err
 	}
 	starting = true
-	err = b.start(kind, output, func(code int) {
+	err = b.start(b.commands(), kind, output, func(code int) {
 		mu.Lock()
 		defer mu.Unlock()
 		starting = false

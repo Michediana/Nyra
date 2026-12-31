@@ -36,6 +36,22 @@ func TestExtensionsReal(t *testing.T) {
 		{"lsphp", "openlitespeed", []string{"apcu", "imagick", "ioncube", "memcached"}, nil},
 		{"frankenphp", "frankenphp", []string{"imagick", "memcached", "xdebug"}, nil},
 	} {
+		// published è il nome nel repository: quelli per RHEL dicono da dove arriva
+		published := func(name string) string {
+			if other := map[string]string{"xdebug": "pecl-xdebug3", "openswoole": "pecl-openswoole26", "swoole": "pecl-swoole6", "ioncube": "ioncube"}[name]; onRHEL() && item.app != "frankenphp" {
+				if other != "" {
+					return other
+				}
+				return "pecl-" + name
+			}
+			return name
+		}
+		wanted := func(names ...string) (out []string) {
+			for _, name := range names {
+				out = append(out, published(name))
+			}
+			return out
+		}
 		t.Run(item.app, func(t *testing.T) {
 			target := func(extra object) object {
 				extra["app"], extra["series"] = item.app, series
@@ -87,20 +103,20 @@ if (extension_loaded("imagick")) { $i = new Imagick(); $i->newImage(20, 10, "red
 			loaded(t)
 			listed := f.ok(t, "viewer", "stack.extensions", target(object{}))
 			for _, name := range item.first {
-				if got := find(listed, "extensions", "name", name); got == nil || got["enabled"] != false || got["description"] == "" {
+				if got := find(listed, "extensions", "name", published(name)); got == nil || got["enabled"] != false || got["description"] == "" {
 					t.Errorf("%s is not offered: %v", name, got)
 				}
 			}
 			started := time.Now()
-			f.succeed(t, "stack.extensions.write", target(object{"extensions": item.first}))
+			f.succeed(t, "stack.extensions.write", target(object{"extensions": wanted(item.first...)}))
 			t.Logf("%s in %.0f s", item.first, time.Since(started).Seconds())
 			loaded(t, item.first...)
-			if got := find(f.ok(t, "viewer", "stack.extensions", target(object{})), "extensions", "name", "memcached"); got == nil || got["enabled"] != true {
+			if got := find(f.ok(t, "viewer", "stack.extensions", target(object{})), "extensions", "name", published("memcached")); got == nil || got["enabled"] != true {
 				t.Errorf("memcached should be enabled: %v", got)
 			}
 
 			if item.broken != nil { // torna com'era
-				job := f.ok(t, "admin", "stack.extensions.write", target(object{"extensions": append(item.broken, item.first...)})).(object)
+				job := f.ok(t, "admin", "stack.extensions.write", target(object{"extensions": wanted(append(item.broken, item.first...)...)})).(object)
 				got := f.waitJob(t, "stack.job", job["jobId"])
 				if got["state"] != "error" || !strings.Contains(fmt.Sprint(got["error"], got["log"]), "non carica") {
 					t.Errorf("the conflict should be reported: %v\n%s", got["error"], got["log"])
@@ -110,7 +126,7 @@ if (extension_loaded("imagick")) { $i = new Imagick(); $i->newImage(20, 10, "red
 					t.Errorf("the choice should not change: %v", got)
 				}
 			}
-			f.succeed(t, "stack.extensions.write", target(object{"extensions": []string{"imagick"}}))
+			f.succeed(t, "stack.extensions.write", target(object{"extensions": wanted("imagick")}))
 			loaded(t, "imagick")
 			// restano solo il programma e il collegamento
 			if got := shell(t, "ls -A /nyra/server/"+item.app+"/"+series+" | wc -l"); got != "2" {

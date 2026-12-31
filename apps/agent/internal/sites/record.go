@@ -35,7 +35,8 @@ type record struct {
 	Engine       string           `json:"engine"`
 	PublicDir    string           `json:"publicDir"` // sottocartella di Root esposta sul web
 	Rewrite      string           `json:"rewrite"`
-	Worker       string           `json:"worker"` // vedi workers, solo con FrankenPHP
+	ApachePort   *int             `json:"apachePort,omitempty"` // dell'Apache del solo sito
+	Worker       string           `json:"worker"`               // vedi workers, solo con FrankenPHP
 	SSL          *sslSettings     `json:"ssl"`
 	Root         string           `json:"root"`
 	User         string           `json:"user,omitempty"` // vuoto con l'nginx di sistema

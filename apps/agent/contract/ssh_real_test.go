@@ -46,7 +46,7 @@ func TestSiteSSHReal(t *testing.T) {
 		return f.ok(t, "viewer", "site.ssh.get", object{"domain": domain}).(object)
 	}
 
-	shell("command -v sftp rsync || (apt-get update && apt-get install -y --no-install-recommends openssh-server openssh-client rsync)")
+	shell("command -v sftp rsync || " + installTools("openssh-server openssh-client rsync", "openssh-server openssh-clients rsync"))
 	shell("systemctl start ssh")
 	before := shell("mkdir -p /run/sshd; /usr/sbin/sshd -T -C user=root,host=x,addr=127.0.0.1")
 	install("nginx")

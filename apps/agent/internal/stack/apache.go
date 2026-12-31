@@ -25,11 +25,7 @@ var apache = &recipe{
 	},
 	editable: []string{"httpd.conf"},
 	config: func(p paths) (map[string]string, error) {
-		var modules strings.Builder
-		modules.WriteString("LoadModule mpm_prefork_module modules/mod_mpm_prefork.so\nLoadModule mpm_itk_module modules/mpm_itk.so\n")
-		for _, name := range strings.Fields(apacheModules) {
-			fmt.Fprintf(&modules, "LoadModule %[1]s_module modules/mod_%[1]s.so\n", name)
-		}
+		modules := apacheLoad("mpm_prefork") + "LoadModule mpm_itk_module modules/mpm_itk.so\n" + apacheLoad(apacheModules)
 		return map[string]string{"httpd.conf": fmt.Sprintf(`# Creato da Nyra. Puoi modificarlo: gli aggiornamenti non lo sovrascrivono.
 # La porta è impostata dal servizio, i siti sono in sites.conf.
 ServerRoot %[1]s/usr/lib/apache2
@@ -46,26 +42,9 @@ StartServers 1
 MinSpareServers 1
 MaxSpareServers 5
 MaxRequestWorkers 150
-ServerTokens Prod
-ServerSignature Off
-UseCanonicalName Off
-Timeout 300
-
-# le richieste arrivano solo da nginx, che indica visitatore e protocollo
-RemoteIPHeader X-Real-IP
-RemoteIPInternalProxy 127.0.0.1
-SetEnvIf X-Forwarded-Proto ^https$ HTTPS=on
-
-<Directory />
-    AllowOverride None
-    Require all denied
-</Directory>
-<Files ".ht*">
-    Require all denied
-</Files>
-
+%[7]s
 Include %[5]s
-`, p.current(), p.runtime(), p.logs(), modules.String(), p.config("sites.conf"), p.user())}, nil
+`, p.current(), p.runtime(), p.logs(), modules, p.config("sites.conf"), p.user(), apacheCommon)}, nil
 	},
 	prepare: func(p paths) error {
 		return system.WriteAtomic(p.config("sites.conf"), nil, 0o644)
@@ -84,6 +63,34 @@ Include %[5]s
 const apacheModules = `access_compat alias auth_basic authn_core authn_file authz_core authz_host
 	authz_user deflate dir env expires filter headers mime negotiation proxy proxy_fcgi remoteip reqtimeout
 	rewrite setenvif`
+
+// apacheCommon sono le impostazioni di httpd.conf uguali su ogni sistema.
+const apacheCommon = `ServerTokens Prod
+ServerSignature Off
+UseCanonicalName Off
+Timeout 300
+
+# le richieste arrivano solo da nginx, che indica visitatore e protocollo
+RemoteIPHeader X-Real-IP
+RemoteIPInternalProxy 127.0.0.1
+SetEnvIf X-Forwarded-Proto ^https$ HTTPS=on
+
+<Directory />
+    AllowOverride None
+    Require all denied
+</Directory>
+<Files ".ht*">
+    Require all denied
+</Files>
+`
+
+func apacheLoad(names string) string {
+	var out strings.Builder
+	for _, name := range strings.Fields(names) {
+		fmt.Fprintf(&out, "LoadModule %[1]s_module modules/mod_%[1]s.so\n", name)
+	}
+	return out.String()
+}
 
 func apacheCommand(p paths) command {
 	return command{p.current() + "/usr/sbin/apache2", "-f", p.config("httpd.conf"),

@@ -41,7 +41,7 @@ func TestSiteSFTPReal(t *testing.T) {
 		return shell("mkdir -p /run/sshd; /usr/sbin/sshd -T -C user=" + user + ",host=x,addr=127.0.0.1")
 	}
 	hadConf := exec.Command("test", "-e", "/etc/ssh/sshd_config.d/nyra-sites.conf").Run() == nil
-	beforeRoot, beforeOther := settings("root"), settings("www-data")
+	beforeRoot, beforeOther := settings("root"), settings("nobody")
 
 	f.ok(t, "admin", "site.create", object{"domain": domain, "kind": "static"})
 	deleted := false
@@ -220,7 +220,7 @@ func TestSiteSFTPReal(t *testing.T) {
 	refused(siteUser, ssh.PublicKeys(signer))
 
 	// gli altri accessi al server non cambiano
-	if settings("root") != beforeRoot || settings("www-data") != beforeOther {
+	if settings("root") != beforeRoot || settings("nobody") != beforeOther {
 		t.Error("the configuration of the other users changed")
 	}
 

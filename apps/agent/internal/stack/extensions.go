@@ -22,7 +22,7 @@ var extensionName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 // notExtensions sono i pacchetti con lo stesso prefisso che non lo sono, più
 // snuffleupagus: senza un file di regole suo impedisce a PHP di partire.
-var notExtensions = regexp.MustCompile(`^(cgi|cli|common|dbg|devel|embed|fpm|litespeed|modules-source|pear|phpdbg|runtime-layout|snuffleupagus)$|^lib-|(^|-)(dbgsym|debuginfo|dev)$`)
+var notExtensions = regexp.MustCompile(`^(cgi|cli|common|dbg|devel|embed|fpm|litespeed|modules-source|pear|phpdbg|runtime-layout|snuffleupagus|embedded|runtime)$|^lib-|(^|-)(dbgsym|debuginfo|debugsource|dev|devel|doc|panel)$`)
 
 // publishedExtensions sono quelle di un repository, compresi i pacchetti che
 // Nyra include sempre.
@@ -42,8 +42,19 @@ func publishedExtensions(list []published, prefix string) []string {
 // leggerebbe i dati degli altri; con LSPHP e FrankenPHP ogni sito ha la sua.
 var sharedMemory = []string{"apcu", "yac"}
 
+// plainExtension è il nome senza ciò che vi aggiungono i pacchetti di RHEL:
+// "pecl-xdebug3" è xdebug, "ioncube-loader" ioncube.
+func plainExtension(name string) string {
+	plain, pecl := strings.CutPrefix(name, "pecl-")
+	plain = strings.TrimSuffix(strings.TrimSuffix(plain, "-im7"), "-loader")
+	if _, known := extensionDescriptions[plain]; known || !pecl {
+		return plain
+	}
+	return strings.TrimRight(plain, "0123456789")
+}
+
 func (app *recipe) unavailable(extension string) string {
-	if app.ID == "php" && slices.Contains(sharedMemory, extension) {
+	if app.ID == "php" && slices.Contains(sharedMemory, plainExtension(extension)) {
 		return "Con PHP-FPM la sua memoria sarebbe condivisa tra tutti i siti. Si può usare nei siti con OpenLiteSpeed o FrankenPHP."
 	}
 	return ""
@@ -116,9 +127,9 @@ func Extensions(request *protocol.Request) (any, error) {
 	names := slices.Concat(version.extensions, instance.Extensions)
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
-		item := extension{Name: name, Description: extensionDescriptions[name], Enabled: slices.Contains(instance.Extensions, name)}
+		item := extension{Name: name, Description: extensionDescriptions[plainExtension(name)], Enabled: slices.Contains(instance.Extensions, name)}
 		if !item.Enabled && (app.includes(instance.Series, name) || slices.ContainsFunc(modules, func(module string) bool {
-			return strings.EqualFold(module, strings.ReplaceAll(name, "-", "_"))
+			return strings.EqualFold(module, strings.ReplaceAll(plainExtension(name), "-", "_"))
 		})) {
 			continue
 		}
