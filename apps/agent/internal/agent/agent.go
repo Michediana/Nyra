@@ -140,6 +140,28 @@ var handlers = map[string]handler{
 	"site.laravel.env.write":   {"admin", sites.WriteLaravelEnv},
 	"site.laravel.write":       {"admin", sites.WriteLaravel},
 
+	// WordPress
+	"site.wordpress.list":        {"viewer", sites.ListWordPress},
+	"site.wordpress.get":         {"viewer", sites.ReadWordPress},
+	"site.wordpress.logs":        {"admin", sites.LogsWordPress},   // può contenere segreti
+	"site.wordpress.job":         {"operator", sites.WordPressJob}, // l'output dei comandi liberi solo agli admin
+	"site.wordpress.cancel":      {"admin", sites.CancelWordPress},
+	"site.wordpress.install":     {"admin", sites.InstallWordPress},
+	"site.wordpress.run":         {"admin", sites.RunWordPress},
+	"site.wordpress.update":      {"operator", sites.UpdateWordPress},
+	"site.wordpress.search":      {"admin", sites.SearchWordPress},
+	"site.wordpress.extension":   {"admin", sites.ExtensionWordPress},
+	"site.wordpress.settings":    {"admin", sites.SettingsWordPress},
+	"site.wordpress.maintenance": {"operator", sites.MaintenanceWordPress},
+	"site.wordpress.login":       {"admin", sites.LoginWordPress},
+	"site.wordpress.password":    {"admin", sites.PasswordWordPress},
+	"site.wordpress.security":    {"admin", sites.SecureWordPress},
+	"site.wordpress.protect":     {"admin", sites.ProtectWordPress},
+	"site.wordpress.point":       {"operator", sites.PointWordPress},
+	"site.wordpress.copy":        {"admin", sites.CopyWordPress},
+	"site.wordpress.move":        {"admin", sites.MoveWordPress},
+	"site.wordpress.verify":      {"operator", sites.VerifyWordPress}, // la riparazione solo agli admin
+
 	// un comando qualsiasi è come avere una shell, e può contenere password
 	"site.cron.list":   {"viewer", sites.CronJobs}, // i comandi solo agli admin
 	"site.cron.save":   {"admin", sites.SaveCron},

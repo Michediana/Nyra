@@ -382,7 +382,7 @@ func (t *gitTask) run() (err error) {
 		return err
 	}
 	t.restartApp()
-	t.clearCache()
+	emptyAfterChange(t.domain, func(line string) { t.say("%s", line) })
 	return nil
 }
 
@@ -568,23 +568,24 @@ func (r *record) prepareTools() error {
 	return errors.Join(os.MkdirAll(filepath.Join(system.Home(), "cli"), 0o755), r.writeCLI())
 }
 
-// clearCache viene dopo il riavvio: prima si salverebbero ancora pagine della versione
-// vecchia. Un problema qui non annulla il deploy, che è riuscito.
-func (t *gitTask) clearCache() {
+// emptyAfterChange svuota la cache delle pagine quando è cambiato il codice, e dopo un
+// eventuale riavvio: prima si salverebbero ancora pagine della versione vecchia. Un
+// problema qui non annulla ciò che è riuscito.
+func emptyAfterChange(domain string, say func(string)) {
 	mu.Lock()
-	r := readRecord(t.domain)
+	r := readRecord(domain)
 	active := r != nil && r.cacheActive()
 	mu.Unlock()
 	if !active {
 		return
 	}
-	t.say("\n==> Svuoto la cache")
+	say("\n==> Svuoto la cache")
 	if r.Kind == "php" { // OPcache si accorge dei file cambiati ogni due secondi
 		time.Sleep(3 * time.Second)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if r = readRecord(t.domain); r == nil || !r.cacheActive() {
+	if r = readRecord(domain); r == nil || !r.cacheActive() {
 		return
 	}
 	warning, err := r.clearCache()
@@ -592,7 +593,7 @@ func (t *gitTask) clearCache() {
 		warning = err.Error()
 	}
 	if warning != "" {
-		t.say("attenzione: %s", warning)
+		say("attenzione: " + warning)
 	}
 }
 

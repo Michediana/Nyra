@@ -66,6 +66,7 @@ const navMain = [
     icon: <GlobeIcon />,
     items: [
       { title: "Siti web", url: "/webserver" },
+      { title: "WordPress", url: "/wordpress" },
       { title: "Memoria", url: "/memory" },
       { title: "Cron", url: "#" },
     ],

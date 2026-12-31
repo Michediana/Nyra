@@ -256,7 +256,7 @@ func (r *record) nginxConf() (string, error) {
 	}
 	backend = custom + limits + backend
 	if !r.isProxy() {
-		backend = hiddenFiles + backend
+		backend = r.wordpressConf() + hiddenFiles + backend
 	}
 	outside, inside, err := r.wafConf()
 	if err != nil {
@@ -287,8 +287,8 @@ func (r *record) nginxConf() (string, error) {
 	// la verifica ACME resta su HTTP anche con il redirect e per i siti proxy
 	fmt.Fprintf(&conf, `    location ^~ /.well-known/acme-challenge/ {
         root %s;
-    }
-`, r.acmeRoot(nginx))
+%s    }
+`, r.acmeRoot(nginx), r.withoutPassword())
 	if https && r.SSL.RedirectHTTP {
 		conf.WriteString(`    location / {
         return 301 https://$host$request_uri;

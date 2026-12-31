@@ -11,7 +11,7 @@ export type Backup = {
   database: string | null;
   sizeBytes: number;
   createdAt: string;
-  origin: "manual" | "scheduled" | "restore" | "delete";
+  origin: "manual" | "scheduled" | "restore" | "delete" | "wordpress";
   /** su questo server */
   local: boolean;
   /** fuori, secondo l'ultimo elenco letto */
@@ -57,6 +57,7 @@ export const ORIGINS: Record<Backup["origin"], string> = {
   scheduled: "pianificato",
   restore: "prima di un ripristino",
   delete: "prima dell'eliminazione",
+  wordpress: "punto di ripristino di WordPress",
 };
 
 export const formatTime = (date: string) =>

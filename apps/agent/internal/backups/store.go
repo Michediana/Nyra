@@ -33,6 +33,8 @@ const (
 	beforeRestore = "restore"
 	// beforeDelete è quella fatta prima di eliminare il database
 	beforeDelete = "delete"
+	// beforeUpdate è un punto di ripristino di WordPress
+	beforeUpdate = "wordpress"
 )
 
 // siteFiles sta al posto del motore nei backup dei file di un sito, che al posto
@@ -58,7 +60,7 @@ type backup struct {
 
 func root() string { return filepath.Join(system.Home(), "backups") }
 
-var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore|delete)(?:_(.+))?\.(?:sql|dump|archive|rdb|tar)\.gz$`)
+var fileName = regexp.MustCompile(`^(\d{8}T\d{6}Z)_(manual|scheduled|restore|delete|wordpress)(?:_(.+))?\.(?:sql|dump|archive|rdb|tar)\.gz$`)
 
 // parse ricava un backup dal nome del file, nil se non è uno dei nostri.
 func parse(engine, series, name string, size int64) *backup {

@@ -23,6 +23,7 @@ import {
   HexagonIcon,
   LayersIcon,
   LockIcon,
+  NewspaperIcon,
   PackageIcon,
   RotateCwIcon,
   ScrollTextIcon,
@@ -59,6 +60,7 @@ import { SiteSftp } from "~/components/site-sftp";
 import { SiteSsh } from "~/components/site-ssh";
 import { SiteStats } from "~/components/site-stats";
 import { SiteWaf } from "~/components/site-waf";
+import { SiteWordPress } from "~/components/site-wordpress";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -501,7 +503,8 @@ function SitePage({
   // una shell può tutto sul sito: solo per gli admin, come il terminale del server
   const hasTerminal = isAdmin && site.kind !== "proxy";
   const laravel = useLaravel(site, searchParams.get("tab") === "laravel");
-  const tabs = ["general", "stats", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(laravel.found ? ["laravel"] : []), "cache", ...(site.kind === "proxy" ? [] : ["cron"]), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
+  const hasWordPress = site.kind === "php" && !laravel.found;
+  const tabs = ["general", "stats", ...(site.kind === "node" ? ["app"] : []), ...(site.kind === "php" ? ["php", "composer"] : []), ...(laravel.found ? ["laravel"] : hasWordPress ? ["wordpress"] : []), "cache", ...(site.kind === "proxy" ? [] : ["cron"]), "git", "database", "ssl", "waf", "backup", "config", "sftp", "ssh", ...(hasTerminal ? ["terminal"] : []), "logs"];
   const wanted = searchParams.get("tab") ?? "";
   const tab = tabs.includes(wanted) ? wanted : "general";
   const filesUrl = siteFilesUrl(site);
@@ -631,6 +634,11 @@ function SitePage({
               <LayersIcon />
               Laravel
             </TabsTrigger>
+          ) : hasWordPress ? (
+            <TabsTrigger value="wordpress">
+              <NewspaperIcon />
+              WordPress
+            </TabsTrigger>
           ) : null}
           <TabsTrigger value="cache">
             <ZapIcon />
@@ -714,6 +722,17 @@ function SitePage({
               isAdmin={isAdmin}
               canOperate={canOperate}
               usePublicDir={(publicDir) => save({ publicDir })}
+            />
+          </TabsContent>
+        ) : null}
+        {hasWordPress ? (
+          <TabsContent value="wordpress">
+            <SiteWordPress
+              key={site.domain}
+              site={site}
+              isAdmin={isAdmin}
+              canOperate={canOperate}
+              onChanged={() => void revalidate()}
             />
           </TabsContent>
         ) : null}

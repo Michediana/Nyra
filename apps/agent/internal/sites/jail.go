@@ -150,6 +150,11 @@ func (r *record) writeCLI() error {
 					return err
 				}
 			}
+			if program := stack.WPCLI(); program != "" && r.Kind == "php" {
+				if err := add("wp", link(program)); err != nil {
+					return err
+				}
+			}
 			// se lo trova, "octane:install" non ne scarica una copia nel sito
 			if r.usesFrankenPHP() {
 				if err := add("frankenphp", link(instance.FrankenPHPServer())); err != nil {

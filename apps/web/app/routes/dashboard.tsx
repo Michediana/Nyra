@@ -28,6 +28,7 @@ const pageTitles: Record<string, string> = {
   "/docker/volumes": "Docker — Volumi",
   "/docker/compose": "Docker — Compose",
   "/webserver": "Siti web",
+  "/wordpress": "WordPress",
   "/database": "Database",
   "/backups": "Backup",
   "/memory": "Memoria",

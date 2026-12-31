@@ -145,6 +145,11 @@ func (zeros) Read(p []byte) (int, error) {
 // in una cartella in cui il sito non entra e poi la scambia con la sua: se
 // qualcosa va storto prima, il sito resta com'era.
 func RestoreFiles(domain string, in io.Reader, logLine func(string)) error {
+	return restoreFiles(domain, in, logLine, nil)
+}
+
+// restoreFiles: prepare può cambiare i file estratti prima che vadano online.
+func restoreFiles(domain string, in io.Reader, logLine func(string), prepare func(fresh *os.Root) error) error {
 	r := readRecord(domain)
 	if r == nil {
 		return errNotFound
@@ -178,6 +183,9 @@ func RestoreFiles(domain string, in io.Reader, logLine func(string)) error {
 		return err
 	}
 	count, err := extractArchive(fresh, in, owner)
+	if err == nil && prepare != nil {
+		err = prepare(fresh)
+	}
 	if err := errors.Join(err, fresh.Close()); err != nil {
 		return err
 	}

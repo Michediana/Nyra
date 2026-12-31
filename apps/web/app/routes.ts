@@ -14,6 +14,7 @@ export default [
     route("docker/compose", "routes/docker.compose.tsx"),
     route("webserver", "routes/webserver.tsx"),
     route("webserver/:domain", "routes/webserver.site.tsx"),
+    route("wordpress", "routes/wordpress.tsx"),
     route("database", "routes/database.tsx"),
     route("monitor", "routes/monitor.tsx"),
     route("memory", "routes/memory.tsx"),

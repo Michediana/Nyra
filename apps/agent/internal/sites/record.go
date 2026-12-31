@@ -47,8 +47,9 @@ type record struct {
 	Cache        bool             `json:"cache,omitempty"` // delle pagine, in OpenLiteSpeed o in nginx
 	BrowserCache bool             `json:"browserCache,omitempty"`
 	CacheRules   *cacheRules      `json:"cacheRules,omitempty"`
-	App          *appSettings     `json:"app,omitempty"`     // solo per i siti Node.js
-	Laravel      *laravelSettings `json:"laravel,omitempty"` // solo per i siti PHP
+	WordPress    *wpSettings      `json:"wordpress,omitempty"` // solo per i siti PHP
+	App          *appSettings     `json:"app,omitempty"`       // solo per i siti Node.js
+	Laravel      *laravelSettings `json:"laravel,omitempty"`   // solo per i siti PHP
 	CreatedAt    string           `json:"createdAt"`
 }
 

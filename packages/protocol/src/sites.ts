@@ -676,6 +676,167 @@ export const SiteLaravelEnvResult = z.object({
 
 export const SiteLaravelLogsResult = z.object({ logs: z.string(), files: z.array(z.string()) });
 
+// ---------------------------------------------------------------- WordPress
+
+/** Un comando di WP-CLI, senza "wp". */
+export const SiteWordPressCommand = z.string().min(1).max(1000).regex(/^[^\x00-\x1f\x7f]*$/, "invalid command");
+/** Una riga di testo libero, come il titolo del sito. */
+export const SiteWordPressText = z.string().min(1).max(200).regex(/^[^\x00-\x1f\x7f]*$/, "invalid text");
+/** Finisce in htpasswd e tra gli argomenti di WP-CLI: mai "-" all'inizio o ":". */
+export const SiteWordPressUsername = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,59}$/, "invalid username");
+export const SiteWordPressPassword = z.string().regex(/^[^\x00-\x1f\x7f]{8,128}$/, "invalid password");
+export const SiteWordPressLocale = z.string().regex(/^[a-z]{2,3}(_[A-Za-z0-9]{2,12}){0,2}$/, "invalid locale");
+/** Cartella di un plugin o di un tema. */
+export const SiteWordPressSlug = z.string().max(200).regex(/^[A-Za-z0-9_][A-Za-z0-9_. -]*$/, "invalid name");
+export const SiteWordPressPointId = z.string().regex(/^[a-z0-9]{26}$/, "invalid restore point");
+export const SiteWordPressUrl = z
+  .string()
+  .max(500)
+  .regex(/^https?:\/\/[a-z0-9.-]+(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\/?$/, "invalid address");
+export const SiteWordPressMeasure = z.enum([
+  "wp-config",
+  "uploads-php",
+  "cache-php",
+  "includes-php",
+  "sensitive",
+  "xmlrpc",
+  "authors",
+  "hotlink",
+  "permissions",
+  "keys",
+  "file-edit",
+  "admin-name",
+  "concat",
+  "pingbacks",
+  "db-prefix",
+]);
+export type SiteWordPressMeasure = z.infer<typeof SiteWordPressMeasure>;
+export const SiteWordPressAuto = z.object({
+  /** Li fa Nyra, di notte, con punto di ripristino e controllo; altrimenti WordPress da sé. */
+  managed: z.boolean(),
+  core: z.enum(["none", "minor", "all"]),
+  plugins: z.boolean(),
+  themes: z.boolean(),
+});
+export type SiteWordPressAuto = z.infer<typeof SiteWordPressAuto>;
+export const SiteWordPressDebug = z.object({
+  enabled: z.boolean(),
+  log: z.boolean(),
+  display: z.boolean(),
+  scripts: z.boolean(),
+  queries: z.boolean(),
+});
+export type SiteWordPressDebug = z.infer<typeof SiteWordPressDebug>;
+
+const SiteWordPressExtension = z.object({
+  slug: z.string(),
+  name: z.string(),
+  version: z.string(),
+  active: z.boolean(),
+  /** Solo i temi: quello attivo dipende da lui. */
+  parent: z.boolean(),
+  update: z.string().nullable(),
+});
+
+export const SiteWordPressInfo = z.object({
+  version: z.string(),
+  title: z.string(),
+  url: z.string(),
+  home: z.string(),
+  locale: z.string(),
+  multisite: z.boolean(),
+  core: z.object({ minor: z.string().nullable(), major: z.string().nullable() }),
+  plugins: z.array(SiteWordPressExtension),
+  themes: z.array(SiteWordPressExtension),
+  /** Vuoto per chi non è admin. */
+  admins: z.array(z.object({ id: z.number().int(), login: z.string(), email: z.string() })),
+  maintenance: z.boolean(),
+  indexing: z.boolean(),
+  debug: SiteWordPressDebug,
+  cronDisabled: z.boolean(),
+  updaterDisabled: z.boolean(),
+  /** Plugin che WordPress aggiorna da sé. */
+  automaticPlugins: z.number().int(),
+  database: z.object({ name: z.string(), host: z.string(), prefix: z.string() }),
+  pages: z.array(z.string()),
+  safe: z.record(z.string(), z.boolean()),
+});
+export type SiteWordPressInfo = z.infer<typeof SiteWordPressInfo>;
+
+export const SiteWordPressResult = z.object({
+  problem: z.string().nullable(),
+  /** Cartella di WordPress nel sito; null se non c'è. */
+  path: z.string().nullable(),
+  version: z.string(),
+  /** Operazione in corso. */
+  jobId: z.string().nullable(),
+  /** Perché WordPress non si riesce a leggere. */
+  error: z.string().nullable(),
+  info: SiteWordPressInfo.nullable(),
+  measures: z.array(
+    z.object({
+      id: SiteWordPressMeasure,
+      active: z.boolean(),
+      basic: z.boolean(),
+      revert: z.boolean(),
+      problem: z.string(),
+    }),
+  ),
+  points: z.array(
+    z.object({
+      id: SiteWordPressPointId,
+      createdAt: z.string(),
+      reason: z.string(),
+      version: z.string(),
+      files: z.string(),
+      database: z.string(),
+    }),
+  ),
+  protectUser: z.string().nullable(),
+  /** wp-cron è un'attività di Nyra. */
+  cron: z.boolean(),
+  auto: SiteWordPressAuto,
+  autoError: z.string().nullable(),
+  checkedAt: z.string().nullable(),
+  /** Il suo database non è collegato al sito: niente punti di ripristino. */
+  unlinked: z.boolean(),
+});
+export type SiteWordPressResult = z.infer<typeof SiteWordPressResult>;
+
+export const SiteWordPressListResult = z.object({
+  sites: z.array(
+    z.object({
+      domain: SiteDomain,
+      title: z.string(),
+      version: z.string(),
+      core: z.boolean(),
+      plugins: z.number().int(),
+      themes: z.number().int(),
+      checkedAt: z.string().nullable(),
+      error: z.string().nullable(),
+      autoError: z.string().nullable(),
+      jobId: z.string().nullable(),
+      managed: z.boolean(),
+      enabled: z.boolean(),
+    }),
+  ),
+});
+export type SiteWordPressListResult = z.infer<typeof SiteWordPressListResult>;
+
+export const SiteWordPressSearchResult = z.object({
+  results: z.array(
+    z.object({
+      name: z.string(),
+      slug: z.string(),
+      version: z.string(),
+      /** Da 0 a 100. */
+      rating: z.unknown(),
+      active_installs: z.unknown(),
+    }),
+  ),
+});
+export type SiteWordPressSearchResult = z.infer<typeof SiteWordPressSearchResult>;
+
 // --------------------------------------------------------------------- cron
 
 export const SiteCronId = z.string().regex(/^[a-z0-9]{8}$/, "invalid cron id");

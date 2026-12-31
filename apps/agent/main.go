@@ -42,5 +42,6 @@ func main() {
 	go files.WatchTrash()
 	go sites.WatchPushes()
 	go sites.WatchStats()
+	go sites.WatchWordPress()
 	log.Fatal(agent.New(validator, auditLog).Serve(listener))
 }

@@ -36,6 +36,17 @@ import {
   SiteSshKeyName,
   SiteSshPublicKey,
   SiteWafSettings,
+  SiteWordPressAuto,
+  SiteWordPressCommand,
+  SiteWordPressDebug,
+  SiteWordPressLocale,
+  SiteWordPressMeasure,
+  SiteWordPressPassword,
+  SiteWordPressPointId,
+  SiteWordPressSlug,
+  SiteWordPressText,
+  SiteWordPressUrl,
+  SiteWordPressUsername,
 } from "./sites.js";
 import {
   DbBackupId,
@@ -1137,6 +1148,170 @@ const SiteLaravelLogsOperation = z.object({
   }),
 });
 
+// WordPress: un sito PHP gestito con WP-CLI.
+
+/** Tutti i WordPress dei siti, con gli aggiornamenti trovati. */
+const SiteWordPressListOperation = z.object({
+  type: z.literal("site.wordpress.list"),
+  payload: z.object({}),
+});
+
+/** refresh cerca subito gli aggiornamenti. */
+const SiteWordPressGetOperation = z.object({
+  type: z.literal("site.wordpress.get"),
+  payload: z.object({ domain: SiteDomain, refresh: z.boolean().default(false) }),
+});
+
+const SiteWordPressJobOperation = z.object({
+  type: z.literal("site.wordpress.job"),
+  payload: z.object({ jobId: PkgJobId }),
+});
+
+const SiteWordPressCancelOperation = z.object({
+  type: z.literal("site.wordpress.cancel"),
+  payload: z.object({ jobId: PkgJobId }),
+});
+
+/** In un sito vuoto, con un database nuovo. */
+const SiteWordPressInstallOperation = z.object({
+  type: z.literal("site.wordpress.install"),
+  payload: z.object({
+    domain: SiteDomain,
+    instanceId: DbManagedInstanceId,
+    title: SiteWordPressText,
+    username: SiteWordPressUsername,
+    password: SiteWordPressPassword,
+    email: SiteLetsencryptEmail,
+    locale: SiteWordPressLocale.default("it_IT"),
+  }),
+});
+
+/** Può eseguire qualsiasi codice: solo admin. */
+const SiteWordPressRunOperation = z.object({
+  type: z.literal("site.wordpress.run"),
+  payload: z.object({ domain: SiteDomain, command: SiteWordPressCommand }),
+});
+
+const SiteWordPressUpdateOperation = z.object({
+  type: z.literal("site.wordpress.update"),
+  payload: z.object({
+    domain: SiteDomain,
+    core: z.enum(["none", "minor", "all"]).default("none"),
+    plugins: z.array(SiteWordPressSlug).max(300).default([]),
+    themes: z.array(SiteWordPressSlug).max(300).default([]),
+    /** Crea prima un punto di ripristino. */
+    point: z.boolean().default(true),
+    /** Controlla le pagine; con point, se si rompono torna indietro. */
+    check: z.boolean().default(true),
+  }),
+});
+
+/** Cerca su WordPress.org. */
+const SiteWordPressSearchOperation = z.object({
+  type: z.literal("site.wordpress.search"),
+  payload: z.object({ domain: SiteDomain, kind: z.enum(["plugin", "theme"]), query: SiteWordPressText }),
+});
+
+const SiteWordPressExtensionOperation = z.object({
+  type: z.literal("site.wordpress.extension"),
+  payload: z.object({
+    domain: SiteDomain,
+    kind: z.enum(["plugin", "theme"]),
+    action: z.enum(["install", "activate", "deactivate", "delete"]),
+    slugs: z.array(SiteWordPressSlug).min(1).max(300),
+    /** Solo per install. */
+    activate: z.boolean().default(false),
+  }),
+});
+
+/** Cambia solo ciò che riceve. */
+const SiteWordPressSettingsOperation = z.object({
+  type: z.literal("site.wordpress.settings"),
+  payload: z.object({
+    domain: SiteDomain,
+    indexing: z.boolean().optional(),
+    /** Un'attività di Nyra al posto di wp-cron. */
+    cron: z.boolean().optional(),
+    debug: SiteWordPressDebug.optional(),
+    auto: SiteWordPressAuto.optional(),
+  }),
+});
+
+const SiteWordPressMaintenanceOperation = z.object({
+  type: z.literal("site.wordpress.maintenance"),
+  payload: z.object({ domain: SiteDomain, enabled: z.boolean() }),
+});
+
+/** Un indirizzo per entrare una volta sola. */
+const SiteWordPressLoginOperation = z.object({
+  type: z.literal("site.wordpress.login"),
+  payload: z.object({ domain: SiteDomain, user: z.number().int().min(1).optional() }),
+});
+
+const SiteWordPressPasswordOperation = z.object({
+  type: z.literal("site.wordpress.password"),
+  payload: z.object({ domain: SiteDomain, user: z.number().int().min(1), password: SiteWordPressPassword }),
+});
+
+const SiteWordPressSecurityOperation = z.object({
+  type: z.literal("site.wordpress.security"),
+  payload: z.object({
+    domain: SiteDomain,
+    apply: z.array(SiteWordPressMeasure).max(30).default([]),
+    revert: z.array(SiteWordPressMeasure).max(30).default([]),
+  }),
+});
+
+/** username null toglie la password. */
+const SiteWordPressProtectOperation = z.object({
+  type: z.literal("site.wordpress.protect"),
+  payload: z.object({
+    domain: SiteDomain,
+    username: SiteWordPressUsername.nullable(),
+    password: SiteWordPressPassword.nullable().default(null),
+  }),
+});
+
+const SiteWordPressPointOperation = z.object({
+  type: z.literal("site.wordpress.point"),
+  payload: z.object({
+    domain: SiteDomain,
+    action: z.enum(["create", "restore", "delete"]),
+    /** Non serve per create. */
+    id: SiteWordPressPointId.optional(),
+  }),
+});
+
+const SiteWordPressCopyOperation = z.object({
+  type: z.literal("site.wordpress.copy"),
+  payload: z.object({
+    domain: SiteDomain,
+    target: SiteDomain,
+    /** Crea il sito di arrivo; altrimenti sostituisce file e database di uno che c'è. */
+    create: z.boolean(),
+    files: z.boolean().default(true),
+    database: z.boolean().default(true),
+  }),
+});
+
+/** Cambia l'indirizzo in tutto il database. */
+const SiteWordPressMoveOperation = z.object({
+  type: z.literal("site.wordpress.move"),
+  payload: z.object({ domain: SiteDomain, url: SiteWordPressUrl }),
+});
+
+/** repair rimette i file originali di WordPress: solo admin. */
+const SiteWordPressVerifyOperation = z.object({
+  type: z.literal("site.wordpress.verify"),
+  payload: z.object({ domain: SiteDomain, repair: z.boolean().default(false) }),
+});
+
+/** Il log di debug. */
+const SiteWordPressLogsOperation = z.object({
+  type: z.literal("site.wordpress.logs"),
+  payload: z.object({ domain: SiteDomain, tail: z.number().int().min(1).max(2000).default(300) }),
+});
+
 /** Le attività pianificate di un sito, scritte come in un crontab. */
 const SiteCronListOperation = z.object({
   type: z.literal("site.cron.list"),
@@ -1534,6 +1709,26 @@ export const Operation = z.discriminatedUnion("type", [
   SiteLaravelEnvWriteOperation,
   SiteLaravelWriteOperation,
   SiteLaravelLogsOperation,
+  SiteWordPressListOperation,
+  SiteWordPressGetOperation,
+  SiteWordPressJobOperation,
+  SiteWordPressCancelOperation,
+  SiteWordPressInstallOperation,
+  SiteWordPressRunOperation,
+  SiteWordPressUpdateOperation,
+  SiteWordPressSearchOperation,
+  SiteWordPressExtensionOperation,
+  SiteWordPressSettingsOperation,
+  SiteWordPressMaintenanceOperation,
+  SiteWordPressLoginOperation,
+  SiteWordPressPasswordOperation,
+  SiteWordPressSecurityOperation,
+  SiteWordPressProtectOperation,
+  SiteWordPressPointOperation,
+  SiteWordPressCopyOperation,
+  SiteWordPressMoveOperation,
+  SiteWordPressVerifyOperation,
+  SiteWordPressLogsOperation,
   SiteCronListOperation,
   SiteCronSaveOperation,
   SiteCronDeleteOperation,

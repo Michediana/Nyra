@@ -369,11 +369,15 @@ var errLaravel = errors.New("il comando non è riuscito")
 // quick esegue uno script nel progetto e aspetta il risultato. Non va chiamata
 // tenendo mu.
 func (r *record) quick(dir, script string, timeout time.Duration) (stdout string, err error) {
+	return r.quickAs("Laravel", dir, script, timeout)
+}
+
+func (r *record) quickAs(tool, dir, script string, timeout time.Duration) (stdout string, err error) {
 	if err := r.prepareTools(); err != nil {
 		return "", err
 	}
 	unit := r.laravelUnit(dir)
-	unit.name, unit.description, unit.timeout = gitUnitName(), "Laravel di "+r.Domain+" (Nyra)", timeout
+	unit.name, unit.description, unit.timeout = gitUnitName(), tool+" di "+r.Domain+" (Nyra)", timeout
 	unit.env = []string{"COLUMNS=110"} // altrimenti Artisan tronca a 80 caratteri
 	unit.script = script
 	messages := &tailBuffer{}

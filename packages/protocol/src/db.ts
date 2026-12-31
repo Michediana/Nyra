@@ -89,8 +89,8 @@ export const DbBackup = z.object({
   database: z.string().nullable(),
   sizeBytes: z.number(),
   createdAt: z.string(),
-  /** restore, delete: fatto prima di un ripristino o di un'eliminazione. */
-  origin: z.enum(["manual", "scheduled", "restore", "delete"]),
+  /** restore, delete: fatto prima di un ripristino o di un'eliminazione. wordpress: un punto di ripristino. */
+  origin: z.enum(["manual", "scheduled", "restore", "delete", "wordpress"]),
   /** È su questo server. */
   local: z.boolean(),
   /** Ce n'è una copia fuori, secondo l'ultimo elenco letto. */
