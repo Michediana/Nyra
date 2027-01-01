@@ -2,7 +2,9 @@ package stack
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -147,6 +149,34 @@ include %[5]s
 func litespeedReload(p paths) string {
 	return fmt.Sprintf(`/bin/sh -c 'kill -USR1 $MAINPID || exit 1; for i in $$(seq 100); do read -r pid <%s/lshttpd.pid; `+
 		`[ -n "$$pid" ] && [ "$$pid" != $MAINPID ] && exit 0; sleep 0.1; done'`, p.runtime())
+}
+
+// RefreshLitespeedUnit porta alle installazioni esistenti il servizio di questa
+// versione di Nyra. Il server non si riavvia: le righe nuove valgono da subito.
+func RefreshLitespeedUnit() error {
+	instance, err := Installed("openlitespeed", "")
+	if err != nil || instance == nil {
+		return err
+	}
+	p := pathsOf(*instance)
+	changed, err := replaceUnit(p.unit(), openlitespeed.unit(p))
+	if err != nil || !changed {
+		return err
+	}
+	_, _, err = system.Exec(nil, "systemctl", "daemon-reload")
+	return err
+}
+
+// replaceUnit riscrive un servizio che c'è già, se è diverso.
+func replaceUnit(file, unit string) (changed bool, err error) {
+	previous, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || string(previous) == unit {
+		return false, err
+	}
+	return true, system.WriteAtomic(file, []byte(unit), 0o644)
 }
 
 // litespeedReady è il pid del processo principale, se ha già avviato quelli che

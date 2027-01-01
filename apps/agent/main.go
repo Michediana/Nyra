@@ -38,6 +38,9 @@ func main() {
 		log.Fatalf("cannot listen on %s: %v", path, err)
 	}
 	log.Printf("listening on %s (platform: %s)", path, system.Platform)
+	if err := stack.RefreshLitespeedUnit(); err != nil {
+		log.Printf("cannot refresh the OpenLiteSpeed service: %v", err)
+	}
 	firewall.Resume()
 	go firewall.Watch()
 	go stack.WatchUpdates()

@@ -1,6 +1,10 @@
 package stack
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestAddLitespeedTimeout(t *testing.T) {
 	old := "serverName nyra\ntuning {\n  maxConnections 2000\n}\n"
@@ -12,5 +16,26 @@ func TestAddLitespeedTimeout(t *testing.T) {
 		if got := addLitespeedTimeout(conf); got != conf {
 			t.Errorf("changed: %s", got)
 		}
+	}
+}
+
+func TestReplaceUnit(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "prova.service")
+	if changed, err := replaceUnit(file, "new"); changed || err != nil {
+		t.Fatalf("missing unit: %v %v", changed, err)
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Fatal("created a unit that was not there")
+	}
+	if err := os.WriteFile(file, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{true, false} {
+		if changed, err := replaceUnit(file, "new"); changed != want || err != nil {
+			t.Errorf("changed %v, want %v (%v)", changed, want, err)
+		}
+	}
+	if got, _ := os.ReadFile(file); string(got) != "new" {
+		t.Errorf("got %s", got)
 	}
 }

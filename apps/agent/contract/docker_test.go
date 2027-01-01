@@ -247,5 +247,5 @@ func onRHEL() bool {
 // installTools è il comando che installa programmi usati solo dai controlli.
 func installTools(debian, rhel string) string {
 	return "{ if command -v dnf >/dev/null; then dnf -y install " + rhel +
-		"; else apt-get update && apt-get install -y --no-install-recommends " + debian + "; fi; }"
+		"; else apt-get update && apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends " + debian + "; fi; }"
 }

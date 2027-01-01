@@ -325,7 +325,8 @@ echo json_encode(["v"=>PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION, "uri"=>$_SERVER[
 	}
 
 	shell(installTools("procps iproute2", "procps-ng iproute")) // servono solo a questi controlli
-	if got := shell("ss -Hltn | awk '{print $4}' | grep -vE '^(127\\.|\\[::1\\])' | grep -vE ':(22|80|111|443)$' || true"); got != "" {
+	// 111 e 5355 sono di rpcbind e systemd-resolved, che alcuni sistemi hanno già
+	if got := shell("ss -Hltn | awk '{print $4}' | grep -vE '^(127\\.|\\[::1\\])' | grep -vE ':(22|80|111|443|5355)$' || true"); got != "" {
 		t.Errorf("unexpected public ports: %s", got)
 	}
 	if got := shell(`ps -eo user:40,args | awk '/php-fpm: pool/ && $1 != $4 && $4 != "nyra-empty" || /lshttpd - #|nginx: worker/ && $1 != "nyra-www"' | grep -v awk || true`); got != "" {

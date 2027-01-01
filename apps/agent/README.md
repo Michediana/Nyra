@@ -279,6 +279,7 @@ Gli account con password possono entrare anche in FTPS, cioè FTP con TLS esplic
 - Il certificato è uno per tutto il server: quello creato da Nyra, di cui il pannello mostra l'impronta, o quello di un sito. Se il sito lo perde si torna al primo.
 - I client non devono riusare la sessione TLS (`require_ssl_reuse=NO`), perché molti non lo fanno. Le connessioni dei dati si accettano solo dall'indirizzo di chi è entrato.
 - Accessi e trasferimenti sono nel journal: `journalctl -t vsftpd`.
+- Sulla famiglia RHEL si usa TLS 1.2: con TLS 1.3 il loro `vsftpd` perde la fine dei file inviati da alcuni client.
 
 ## WAF dei siti
 
