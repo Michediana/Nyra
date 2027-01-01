@@ -1,0 +1,62 @@
+# Un tag vX.Y.Z pubblica una release. La chiave di firma sta nell'ambiente
+# "release", che chiede un'approvazione: vedi release/README.md.
+name: release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/agent/go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci
+      - run: npm run typecheck
+      - run: go test ./...
+        working-directory: apps/agent
+      - run: go test ./...
+        working-directory: apps/server
+      - run: bash release/build.sh "${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/release
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      # qui non gira codice della repository: c'è la chiave
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: files
+      - name: firma
+        working-directory: files
+        env:
+          SIGNING_KEY: ${{ secrets.NYRA_SIGNING_KEY }}
+        run: |
+          sha256sum -c SHA256SUMS
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" >"$RUNNER_TEMP/key.pem"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in SHA256SUMS -out SHA256SUMS.sig
+          rm "$RUNNER_TEMP/key.pem"
+      - name: pubblica
+        working-directory: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "Nyra ${GITHUB_REF_NAME#v}" --generate-notes -- *

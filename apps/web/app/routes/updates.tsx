@@ -9,6 +9,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { JobLogDialog } from "~/components/job-log-dialog";
+import { NyraUpdate } from "~/components/nyra-update";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -126,9 +127,20 @@ function Rebooting({ previous }: { previous: string | null }) {
   );
 }
 
+type PageData = Route.ComponentProps["loaderData"];
+
 export default function UpdatesPage({ loaderData }: Route.ComponentProps) {
-  const { updates, error } = loaderData;
   const isAdmin = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard")?.user.role === "admin";
+  return (
+    <div className="flex flex-col gap-4">
+      <NyraUpdate isAdmin={isAdmin} />
+      <SystemUpdates loaderData={loaderData} isAdmin={isAdmin} />
+    </div>
+  );
+}
+
+function SystemUpdates({ loaderData, isAdmin }: { loaderData: PageData; isAdmin: boolean }) {
+  const { updates, error } = loaderData;
   const revalidator = useRevalidator();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

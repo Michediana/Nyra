@@ -89,6 +89,10 @@ var agentRoutes = map[string]agentRoute{
 	"POST /api/firewall/confirm":     {role: "admin", operation: "firewall.confirm"},
 	"POST /api/firewall/cancel":      {role: "admin", operation: "firewall.cancel"},
 
+	"GET /api/nyra/update":                {role: "viewer", operation: "nyra.update", result: true},
+	"GET /api/nyra/update/job/{jobId}":    {role: "viewer", operation: "nyra.update.job", fields: []string{"jobId"}, result: true},
+	"POST /api/nyra/update/check":         {role: "admin", operation: "nyra.update.check", result: true},
+	"POST /api/nyra/update/install":       {role: "admin", operation: "nyra.update.install", result: true},
 	"GET /api/system/updates":             {role: "viewer", operation: "system.updates", result: true},
 	"GET /api/system/updates/job/{jobId}": {role: "viewer", operation: "system.updates.job", fields: []string{"jobId"}, result: true},
 	"POST /api/system/updates/check":      {role: "admin", operation: "system.updates.check", result: true},

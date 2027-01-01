@@ -1,0 +1,19 @@
+# Creato da Nyra: gli aggiornamenti lo riscrivono. Per cambiarlo, per esempio la
+# porta (PORT), usa "systemctl edit nyra-server".
+[Unit]
+Description=Nyra server
+After=network.target nyra-agent.service
+Wants=nyra-agent.service
+
+[Service]
+User=nyra
+Group=nyra
+WorkingDirectory=/var/lib/nyra
+Environment=NYRA_AGENT_SOCKET_PATH=/run/nyra/agent.sock
+Environment=NYRA_DB_PATH=/var/lib/nyra/nyra.db
+Environment=NYRA_WEB_DIR=/opt/nyra/web
+ExecStart=/opt/nyra/nyra-server
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

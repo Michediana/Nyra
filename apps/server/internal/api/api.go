@@ -34,11 +34,15 @@ type server struct {
 	logins  *rateLimiter
 	// panelPorts sono quelle da cui si entra nel pannello
 	panelPorts []int
+	// setupCode serve a creare il primo admin
+	setupCode, setupFile string
 }
 
-// New crea l'handler HTTP. webDir contiene la webapp già compilata.
-func New(st *store.Store, webDir string, panelPorts []int) http.Handler {
-	s := &server{store: st, panelPorts: panelPorts, general: newRateLimiter(600), logins: newRateLimiter(10)}
+// New crea l'handler HTTP. webDir contiene la webapp già compilata; setupCode
+// viene da SetupCode e sta in setupFile.
+func New(st *store.Store, webDir string, panelPorts []int, setupCode, setupFile string) http.Handler {
+	s := &server{store: st, panelPorts: panelPorts, setupCode: setupCode, setupFile: setupFile,
+		general: newRateLimiter(600), logins: newRateLimiter(10)}
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/setup/status", s.setupStatus)

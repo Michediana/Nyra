@@ -19,6 +19,29 @@ export const SystemUpdatesJob = z.object({
 });
 export type SystemUpdatesJob = z.infer<typeof SystemUpdatesJob>;
 
+/** Aggiornamento di Nyra stessa, dalle release su GitHub. */
+export const NyraUpdateResult = z.object({
+  /** "dev" se è stata compilata a mano. */
+  version: z.string(),
+  /** false se non viene da una release: da qui non si aggiorna. */
+  supported: z.boolean(),
+  /** La versione nuova, null se non ce n'è una. */
+  next: z.string().nullable(),
+  checkedAt: z.string().nullable(),
+  /** L'ultimo controllo non è riuscito. */
+  error: z.string().nullable(),
+  job: z
+    .object({
+      id: PkgJobId,
+      version: z.string(),
+      state: PkgJobState,
+      startedAt: z.string(),
+      finishedAt: z.string().nullable(),
+    })
+    .nullable(),
+});
+export type NyraUpdateResult = z.infer<typeof NyraUpdateResult>;
+
 export const SystemUpdatesResult = z.object({
   /** false se questo sistema non usa apt o dnf: message dice perché. */
   supported: z.boolean(),

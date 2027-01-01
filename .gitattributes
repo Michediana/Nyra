@@ -2,3 +2,5 @@
 * text=auto
 # finiscono su Linux anche quando si compila da Windows
 *.sh text eol=lf
+*.service text eol=lf
+*.pub text eol=lf

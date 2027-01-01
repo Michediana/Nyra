@@ -4,6 +4,16 @@ Pannello di gestione server (stile Plesk / AAPanel): interfaccia in React, serve
 
 In produzione girano solo due processi Go, circa 30 MB in totale. Node serve soltanto per sviluppare e compilare l'interfaccia.
 
+## Installazione
+
+Su un server con uno dei [sistemi supportati](#compatibilità-tra-sistemi-operativi), da root:
+
+```bash
+curl -fsSL https://github.com/Michediana/Nyra/releases/latest/download/install.sh | sudo bash
+```
+
+Alla fine mostra l'indirizzo del pannello e il codice per creare il primo amministratore. Il pannello risponde in HTTPS con un certificato creato da Nyra: il browser avvisa, e l'impronta mostrata dall'installazione permette di riconoscerlo. Gli aggiornamenti si installano dalla pagina Aggiornamenti, o rilanciando lo stesso comando. Come nasce una release: [release/README.md](release/README.md).
+
 ## Stack
 
 - **Frontend**: React Router v8 (framework mode, SPA)
@@ -139,3 +149,7 @@ Setup iniziale del monorepo in corso. Prossimi step:
 - [x] Definire `tsconfig.base.json` condiviso
 - [x] Primo schema del database (utenti, sessioni, audit log)
 - [x] Prima operazione end-to-end su `Operation` (es. `service.restart`) per validare il flusso client → server → agent → OS
+
+## Licenza
+
+Nyra è software libero, distribuito con licenza [GNU AGPL 3.0](LICENSE). Chi lo modifica e lo offre ad altri, anche solo attraverso la rete, deve renderne disponibile il codice. I siti ospitati con Nyra non ne sono toccati.

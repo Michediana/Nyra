@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"regexp"
 	"time"
@@ -37,7 +38,7 @@ func (s *server) setupStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) setup(w http.ResponseWriter, r *http.Request) {
-	body, ok := readStrings(w, r, "username", "password")
+	body, ok := readStrings(w, r, "username", "password", "setupCode")
 	if !ok {
 		return
 	}
@@ -49,6 +50,10 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	if exists {
 		fail(w, http.StatusForbidden, "setup already completed")
+		return
+	}
+	if !validSetupCode(s.setupCode, body["setupCode"]) {
+		fail(w, http.StatusForbidden, "codice di primo accesso non valido")
 		return
 	}
 	if !usernamePattern.MatchString(body["username"]) {
@@ -69,6 +74,9 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 	if !created {
 		fail(w, http.StatusForbidden, "setup already completed")
 		return
+	}
+	if err := removeSetupCode(s.setupFile); err != nil {
+		log.Printf("codice di primo accesso: %v", err) // non vale più comunque
 	}
 	s.startSession(w, r, userReply{id, body["username"], "admin"})
 }

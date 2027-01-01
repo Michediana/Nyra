@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -76,6 +77,12 @@ func (r *Runner[M]) Get(id string) (Status, M, error) {
 	return status, j.meta, nil
 }
 
+// active conta i job in corso di tutti i Runner.
+var active atomic.Int32
+
+// Active serve a chi sta per fermare l'agent, che li interromperebbe.
+func Active() int { return int(active.Load()) }
+
 // Running restituisce il job in corso, se c'è.
 func (r *Runner[M]) Running() (id string, meta M, ok bool) {
 	r.mu.Lock()
@@ -98,6 +105,7 @@ func (r *Runner[M]) Start(meta M, steps []Step, finally func(error)) (StartResul
 		return StartResult{}, r.busy
 	}
 	r.active = true
+	active.Add(1)
 	j := &job[M]{Status: Status{ID: rand.Text(), State: "running", StartedAt: now()}, meta: meta}
 	r.jobs[j.ID] = j
 	go r.run(j, steps, finally)
@@ -105,6 +113,7 @@ func (r *Runner[M]) Start(meta M, steps []Step, finally func(error)) (StartResul
 }
 
 func (r *Runner[M]) run(j *job[M], steps []Step, finally func(error)) {
+	defer active.Add(-1)
 	err := r.runSteps(j, steps)
 	if finally != nil {
 		finally(err)

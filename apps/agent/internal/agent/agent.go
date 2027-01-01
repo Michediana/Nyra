@@ -22,6 +22,7 @@ import (
 	"nyra/agent/internal/memory"
 	"nyra/agent/internal/packages"
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/selfupdate"
 	"nyra/agent/internal/sites"
 	"nyra/agent/internal/stack"
 	"nyra/agent/internal/system"
@@ -237,6 +238,10 @@ var handlers = map[string]handler{
 	"firewall.install":     {"admin", firewall.Install},
 	"firewall.protect":     {"admin", firewall.Protect}, // la manda il server quando parte
 
+	"nyra.update":            {"viewer", selfupdate.Status},
+	"nyra.update.job":        {"viewer", selfupdate.Job},
+	"nyra.update.check":      {"admin", selfupdate.Check},
+	"nyra.update.install":    {"admin", selfupdate.Install},
 	"system.updates":         {"viewer", updates.Status},
 	"system.updates.job":     {"viewer", updates.Job},
 	"system.updates.check":   {"admin", updates.Check},

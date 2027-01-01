@@ -4,7 +4,7 @@
   "description": "Pannello di gestione server (stile Plesk / AAPanel): server e agent in Go, interfaccia in React",
   "private": true,
   "author": "MikeDag",
-  "license": "",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "workspaces": [
     "apps/*",

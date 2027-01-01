@@ -3,7 +3,9 @@
 package main
 
 import (
+	"fmt"
 	"log"
+	"os"
 
 	"nyra/agent/internal/agent"
 	"nyra/agent/internal/audit"
@@ -11,6 +13,7 @@ import (
 	"nyra/agent/internal/files"
 	"nyra/agent/internal/firewall"
 	"nyra/agent/internal/protocol"
+	"nyra/agent/internal/selfupdate"
 	"nyra/agent/internal/selinux"
 	"nyra/agent/internal/sites"
 	"nyra/agent/internal/stack"
@@ -19,6 +22,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "version" {
+		fmt.Println(selfupdate.Version)
+		return
+	}
 	log.SetPrefix("[agent] ")
 
 	validator, err := protocol.NewValidator()
@@ -43,6 +50,7 @@ func main() {
 	}
 	firewall.Resume()
 	go firewall.Watch()
+	go selfupdate.Watch()
 	go stack.WatchUpdates()
 	go backups.Watch()
 	go sites.Watch()

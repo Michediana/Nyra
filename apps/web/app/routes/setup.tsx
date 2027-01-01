@@ -24,6 +24,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
     body: JSON.stringify({
       username: formData.get("username"),
       password: formData.get("password"),
+      setupCode: formData.get("setupCode"),
     }),
   });
 
@@ -59,6 +60,21 @@ export default function Setup({ actionData }: Route.ComponentProps) {
                 minLength={8}
                 autoComplete="new-password"
               />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="setupCode">Codice di primo accesso</Label>
+              <Input
+                id="setupCode"
+                name="setupCode"
+                required
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby="setupCode-hint"
+              />
+              <p id="setupCode-hint" className="text-xs text-muted-foreground">
+                Lo mostra l&apos;installazione. Per rileggerlo sul server:{" "}
+                <code className="break-all">sudo cat /var/lib/nyra/setup-code</code>
+              </p>
             </div>
             <Button type="submit">Crea admin</Button>
           </Form>

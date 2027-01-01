@@ -1,0 +1,16 @@
+# Creato da Nyra: gli aggiornamenti lo riscrivono. Per cambiarlo usa
+# "systemctl edit nyra-agent".
+[Unit]
+Description=Nyra agent
+After=network.target
+
+[Service]
+User=root
+Environment=NYRA_AGENT_SOCKET_PATH=/run/nyra/agent.sock
+Environment=NYRA_AUDIT_LOG_PATH=/var/log/nyra/audit.log
+RuntimeDirectory=nyra
+ExecStart=/opt/nyra/nyra-agent
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

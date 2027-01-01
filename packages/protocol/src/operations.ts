@@ -445,6 +445,27 @@ const FirewallJobOperation = z.object({
   payload: z.object({ jobId: PkgJobId }),
 });
 
+/** Aggiornamento di Nyra: la versione la decide l'agent, non il browser. */
+const NyraUpdateOperation = z.object({
+  type: z.literal("nyra.update"),
+  payload: z.object({}),
+});
+
+const NyraUpdateCheckOperation = z.object({
+  type: z.literal("nyra.update.check"),
+  payload: z.object({}),
+});
+
+const NyraUpdateInstallOperation = z.object({
+  type: z.literal("nyra.update.install"),
+  payload: z.object({}),
+});
+
+const NyraUpdateJobOperation = z.object({
+  type: z.literal("nyra.update.job"),
+  payload: z.object({ jobId: PkgJobId }),
+});
+
 /** Aggiornamenti del sistema operativo: apt upgrade, senza parametri dal browser. */
 const SystemUpdatesOperation = z.object({
   type: z.literal("system.updates"),
@@ -1785,6 +1806,10 @@ export const Operation = z.discriminatedUnion("type", [
   FirewallProtectOperation,
   FirewallInstallOperation,
   FirewallJobOperation,
+  NyraUpdateOperation,
+  NyraUpdateCheckOperation,
+  NyraUpdateInstallOperation,
+  NyraUpdateJobOperation,
   SystemUpdatesOperation,
   SystemUpdatesCheckOperation,
   SystemUpdatesInstallOperation,
@@ -1876,6 +1901,10 @@ export type FirewallCancelOperation = z.infer<typeof FirewallCancelOperation>;
 export type FirewallProtectOperation = z.infer<typeof FirewallProtectOperation>;
 export type FirewallInstallOperation = z.infer<typeof FirewallInstallOperation>;
 export type FirewallJobOperation = z.infer<typeof FirewallJobOperation>;
+export type NyraUpdateOperation = z.infer<typeof NyraUpdateOperation>;
+export type NyraUpdateCheckOperation = z.infer<typeof NyraUpdateCheckOperation>;
+export type NyraUpdateInstallOperation = z.infer<typeof NyraUpdateInstallOperation>;
+export type NyraUpdateJobOperation = z.infer<typeof NyraUpdateJobOperation>;
 export type SystemUpdatesOperation = z.infer<typeof SystemUpdatesOperation>;
 export type SystemUpdatesCheckOperation = z.infer<typeof SystemUpdatesCheckOperation>;
 export type SystemUpdatesInstallOperation = z.infer<typeof SystemUpdatesInstallOperation>;

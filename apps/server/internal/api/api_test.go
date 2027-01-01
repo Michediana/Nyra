@@ -34,7 +34,7 @@ func start(t *testing.T) (*client, *store.Store) {
 	os.WriteFile(filepath.Join(web, "index.html"), []byte("<html>spa</html>"), 0o644)
 	os.WriteFile(filepath.Join(web, "assets", "a.js"), []byte("js"), 0o644)
 	os.WriteFile(filepath.Join(filepath.Dir(web), "segreto"), []byte("no"), 0o644)
-	server := httptest.NewServer(New(st, web, []int{4000}))
+	server := httptest.NewServer(New(st, web, []int{4000}, "ABCD-EFGH-IJKL-MNOP", filepath.Join(web, "setup-code")))
 	t.Cleanup(func() { server.Close(); st.Close() })
 	return newClient(t, server.URL), st
 }
@@ -73,7 +73,8 @@ func (c *client) expect(status int, method, path, body string, headers ...string
 	return parsed
 }
 
-const credentials = `{"username":"admin","password":"password-lunga"}`
+// il login ignora setupCode
+const credentials = `{"username":"admin","password":"password-lunga","setupCode":"abcdefghijklmnop"}`
 
 func TestSetupAndSession(t *testing.T) {
 	c, _ := start(t)
@@ -81,8 +82,10 @@ func TestSetupAndSession(t *testing.T) {
 		t.Error("un database vuoto deve chiedere il setup")
 	}
 	c.expect(401, "GET", "/api/auth/me", "")
-	c.expect(400, "POST", "/api/setup", `{"username":"a","password":"password-lunga"}`)
-	c.expect(400, "POST", "/api/setup", `{"username":"admin","password":"corta"}`)
+	c.expect(400, "POST", "/api/setup", `{"username":"admin","password":"password-lunga"}`)
+	c.expect(403, "POST", "/api/setup", `{"username":"admin","password":"password-lunga","setupCode":"sbagliato"}`)
+	c.expect(400, "POST", "/api/setup", `{"username":"a","password":"password-lunga","setupCode":"abcdefghijklmnop"}`)
+	c.expect(400, "POST", "/api/setup", `{"username":"admin","password":"corta","setupCode":"abcdefghijklmnop"}`)
 	c.expect(200, "POST", "/api/setup", credentials)
 	c.expect(403, "POST", "/api/setup", credentials)
 	me := c.expect(200, "GET", "/api/auth/me", "")
