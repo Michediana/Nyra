@@ -24,6 +24,14 @@ func newSite(t *testing.T, domain string) *record {
 
 func TestArchiveAndRestore(t *testing.T) {
 	dir := t.TempDir()
+	t.Cleanup(func() { // senza essere root, "chiusa" impedirebbe di togliere la cartella
+		filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.IsDir() {
+				os.Chmod(path, 0o755)
+			}
+			return nil
+		})
+	})
 	t.Setenv("NYRA_HOME", dir)
 	t.Setenv("NYRA_WWW_ROOT", filepath.Join(dir, "www"))
 	t.Setenv("NYRA_SITES_ROOT", filepath.Join(dir, "sites"))

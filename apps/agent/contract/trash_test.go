@@ -44,6 +44,7 @@ func TestTrashRestore(t *testing.T) {
 		t.Error("the trash should be available")
 	}
 	f.ok(t, "operator", "fs.trash", object{"path": "/var/www/site/index.html"})
+	time.Sleep(5 * time.Millisecond) // l'ordine dipende dall'ora, al millesimo
 	f.ok(t, "operator", "fs.trash", object{"path": "/var/www/site/sub"})
 	f.missing(t, "var/www/site/index.html")
 	f.missing(t, "var/www/site/sub")
