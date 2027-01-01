@@ -192,6 +192,9 @@ export const SiteListResult = z.object({
    * (tipicamente nginx non è installato): le mutazioni verranno rifiutate. */
   supported: z.boolean(),
   message: z.string().nullable(),
+  /** true finché l'nginx di Nyra non è installato: i siti si possono preparare
+   * lo stesso e rispondono da quando lo si installa. */
+  nginxPending: z.boolean(),
   sites: z.array(Site),
   /** Versioni di PHP che un sito può usare, dalla più recente. */
   phpVersions: z.array(SitePhpVersion),

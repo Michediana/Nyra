@@ -31,6 +31,7 @@ func firstExisting(env string, candidates ...string) string {
 // frontend è l'nginx che riceve il traffico.
 type frontend struct {
 	managed bool     // installato da Nyra sotto /nyra, non dal sistema
+	pending bool     // quello di Nyra, non ancora installato: vedi pending.go
 	command []string // vuoto se il programma non si trova
 	dir     string   // cartella dei vhost attivi, vuota se nginx non è installato
 	fastcgi string   // fastcgi_params
@@ -39,20 +40,32 @@ type frontend struct {
 func currentFrontend() frontend {
 	if os.Getenv("NYRA_NGINX_BIN") == "" && os.Getenv("NYRA_NGINX_SITES_DIR") == "" {
 		if own, err := stack.Installed("nginx", ""); err == nil && own != nil {
-			return frontend{true, own.NginxCommand(), own.Config("sites"), own.Program("etc/nginx/fastcgi_params")}
+			return ownFrontend(*own)
 		}
 	}
 	// fastcgi_params è relativo al prefix di nginx: c'è sia su Debian/Ubuntu
 	// sia con Homebrew
 	f := frontend{dir: systemSitesDir(), fastcgi: "fastcgi_params"}
 	if binary := firstExisting("NYRA_NGINX_BIN",
-		"/opt/homebrew/bin/nginx", "/usr/local/bin/nginx", "/usr/sbin/nginx", "/usr/bin/nginx"); binary != "" {
+		"/opt/homebrew/bin/nginx", "/usr/local/bin/nginx", "/usr/sbin/nginx", "/usr/bin/nginx"); binary != "" && !ofAnotherPanel(binary) {
 		f.command = []string{binary}
+	}
+	if waitsForNginx(f) {
+		f = ownFrontend(stack.Nginx())
+		f.pending, f.command = true, nil
 	}
 	return f
 }
 
+func ownFrontend(server stack.Instance) frontend {
+	return frontend{managed: true, command: server.NginxCommand(), dir: server.Config("sites"), fastcgi: server.Program("etc/nginx/fastcgi_params")}
+}
+
+// run non fa niente finché nginx non c'è: la configurazione la verifica firstStart.
 func (f frontend) run(args ...string) (stderr string, err error) {
+	if f.pending {
+		return "", nil
+	}
 	_, stderr, err = system.Exec(nil, f.command[0], slices.Concat(f.command[1:], args)...)
 	return stderr, err
 }
@@ -92,7 +105,7 @@ func testAndReload() (warning string, err error) {
 		return "", err
 	}
 	nginx := currentFrontend()
-	if len(nginx.command) == 0 {
+	if len(nginx.command) == 0 && !nginx.pending {
 		return "binario nginx non trovato: configurazione scritta ma non ricaricata", nil
 	}
 	caching := cachingSites()

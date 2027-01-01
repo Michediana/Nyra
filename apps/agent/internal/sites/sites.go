@@ -41,9 +41,11 @@ type site struct {
 }
 
 type listResult struct {
-	Supported bool    `json:"supported"`
-	Message   *string `json:"message"`
-	Sites     []site  `json:"sites"`
+	Supported bool `json:"supported"`
+	// nginx non c'è ancora: i siti si preparano ma non rispondono
+	NginxPending bool    `json:"nginxPending"`
+	Message      *string `json:"message"`
+	Sites        []site  `json:"sites"`
 	// ciò che un sito può usare: versioni di PHP e Node.js, web server dietro nginx
 	PHPVersions []string `json:"phpVersions"`
 	// quelle dei siti con OpenLiteSpeed, che usa un PHP suo
@@ -71,7 +73,7 @@ func List(*protocol.Request) (any, error) {
 		return nil, err
 	}
 	nginx := currentFrontend()
-	out := listResult{Supported: nginx.dir != "", Sites: []site{}}
+	out := listResult{Supported: nginx.dir != "", NginxPending: nginx.pending, Sites: []site{}}
 	var err error
 	if out.PHPVersions, err = nginx.phpVersions(); err != nil {
 		return nil, err
@@ -419,7 +421,8 @@ func removeSiteDir(domain string) (err error) {
 }
 
 func replaceLink(link, domain string) error {
-	if err := remove(link); err != nil {
+	// la cartella non c'è ancora se nginx non è installato
+	if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o755), remove(link)); err != nil {
 		return err
 	}
 	return os.Symlink(confFile(domain), link)
@@ -462,6 +465,9 @@ func IssueCertificate(request *protocol.Request) (any, error) {
 	}
 	if !isEnabled(domain) {
 		return nil, errors.New("il sito deve essere abilitato: certbot valida il dominio via HTTP sulla porta 80")
+	}
+	if currentFrontend().pending {
+		return nil, errors.New("nginx non è ancora installato: Let's Encrypt verifica il dominio sulla porta 80, chiedi il certificato dopo averlo installato dall'App Store")
 	}
 	certbot := certbotBinary()
 	if certbot == "" {

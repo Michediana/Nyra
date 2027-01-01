@@ -75,11 +75,7 @@ func (r *record) nginxCacheConf(f frontend, pass string) (nginxCache, error) {
 	if !f.managed || !r.usesNginxCache() {
 		return nginxCache{}, nil
 	}
-	server, err := stack.Installed("nginx", "")
-	if err != nil || server == nil {
-		return nginxCache{}, err
-	}
-	return r.nginxCacheText(server.Data(cacheFolder+"/"+r.cacheName()), pass), nil
+	return r.nginxCacheText(stack.Nginx().Data(cacheFolder+"/"+r.cacheName()), pass), nil
 }
 
 func (r *record) nginxCacheText(folder, pass string) nginxCache {

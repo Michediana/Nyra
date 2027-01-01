@@ -25,6 +25,13 @@ var InUse = func(app, series string) []string { return nil }
 // servizio, per riavviare chi lo usa. La imposta il modulo dei siti.
 var Upgraded = func(app, series string, logLine func(string)) {}
 
+// FirstStart viene chiamata prima del primo avvio di nginx, che può trovare siti
+// già preparati. La imposta il modulo dei siti.
+var FirstStart = func(server Instance, logLine func(string)) {}
+
+// Nginx è l'nginx di Nyra anche se non è installato: i percorsi non cambiano.
+func Nginx() Instance { return newInstance(nginx, "", 0) }
+
 // Installed legge i file dell'istanza, senza interrogare systemd. È nil se
 // l'app non è installata; series è ignorata per le app con una sola versione.
 func Installed(app, series string) (*Instance, error) {

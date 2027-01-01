@@ -176,6 +176,16 @@ func (l linux) install(app *recipe, version Version) (plan, error) {
 			if err := execute(logLine, "", "systemctl", "enable", p.service()); err != nil {
 				return err
 			}
+			if app == nginx {
+				// anche per la verifica serve la cartella di /run; poi la rifà systemd
+				if err := os.MkdirAll(p.runtime(), 0o755); err != nil {
+					return err
+				}
+				FirstStart(newInstance(app, version.Version, port), logLine)
+				if err := os.RemoveAll(p.runtime()); err != nil {
+					return err
+				}
+			}
 			if err := run(p, logLine); err != nil {
 				return err
 			}

@@ -51,6 +51,7 @@ import { SiteComposer } from "~/components/site-composer";
 import { SiteConfig } from "~/components/site-config";
 import { SiteCron } from "~/components/site-cron";
 import { SiteDatabases } from "~/components/site-databases";
+import { NginxPending } from "~/components/nginx-pending";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
 import { SiteGitTab } from "~/components/site-git";
 import { SitePhp } from "~/components/site-php";
@@ -117,11 +118,12 @@ import type { clientLoader as dashboardLoader } from "./dashboard";
 import type { Route } from "./+types/webserver.site";
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
-  const { sites, error, phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines } = await loadSites();
+  const { sites, error, nginxPending, phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines } = await loadSites();
   return {
     site: sites.find((site) => site.domain === params.domain) ?? null,
     sites,
     options: { phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines },
+    nginxPending,
     error,
   };
 }
@@ -262,11 +264,13 @@ function SslCard({
   site,
   isAdmin,
   save,
+  nginxPending,
   onIssued,
 }: {
   site: Site;
   isAdmin: boolean;
   save: Save;
+  nginxPending: boolean;
   onIssued: () => void;
 }) {
   const [mode, setMode] = useState<SiteSslMode>(site.ssl.mode);
@@ -385,14 +389,16 @@ function SslCard({
                   variant="outline"
                   size="sm"
                   className="self-start"
-                  disabled={!site.enabled}
+                  disabled={!site.enabled || nginxPending}
                   onClick={() => void issue()}
                 >
                   <LockIcon data-icon="inline-start" />
                   {issued ? "Rinnova certificato" : "Emetti certificato"}
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  {site.enabled
+                  {nginxPending
+                    ? "Il certificato si chiede dopo aver installato nginx: la verifica passa dalla porta 80."
+                    : site.enabled
                     ? "Il dominio principale e tutti gli altri devono puntare a questo server ed essere raggiungibili sulla porta 80."
                     : "Attiva il sito prima di emettere il certificato: la verifica passa dalla porta 80."}
                 </p>
@@ -485,10 +491,12 @@ function SitePage({
   site,
   sites,
   options,
+  nginxPending,
 }: {
   site: Site;
   sites: Site[];
   options: SiteOptions;
+  nginxPending: boolean;
 }) {
   const role = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard")?.user.role;
   const canOperate = role === "admin" || role === "operator";
@@ -583,6 +591,8 @@ function SitePage({
           </Button>
         </div>
       </div>
+
+      {nginxPending ? <NginxPending /> : null}
 
       {result?.error ? (
         <div
@@ -768,6 +778,7 @@ function SitePage({
             site={site}
             isAdmin={isAdmin}
             save={save}
+            nginxPending={nginxPending}
             onIssued={() => void revalidate()}
           />
         </TabsContent>
@@ -814,8 +825,8 @@ function SitePage({
 }
 
 export default function WebserverSite({ loaderData, params }: Route.ComponentProps) {
-  const { site, sites, options, error } = loaderData;
-  if (site) return <SitePage key={site.domain} site={site} sites={sites} options={options} />;
+  const { site, sites, options, nginxPending, error } = loaderData;
+  if (site) return <SitePage key={site.domain} site={site} sites={sites} options={options} nginxPending={nginxPending} />;
   return (
     <div className="flex flex-1 flex-col gap-4">
       <BackLink />

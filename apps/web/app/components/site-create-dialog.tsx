@@ -164,11 +164,13 @@ function resolveDatabases(
 export function SiteCreateDialog({
   sites,
   options,
+  nginxPending,
   onClose,
   onCreated,
 }: {
   sites: Site[];
   options: SiteOptions;
+  nginxPending: boolean;
   onClose: () => void;
   /** Il sito c'è: l'elenco va aggiornato. La finestra resta aperta. */
   onCreated: () => void;
@@ -702,7 +704,15 @@ export function SiteCreateDialog({
               )}
             </div>
 
-            {manual ? null : (
+            {manual ? null : nginxPending ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium">HTTPS</span>
+                <p className="text-xs text-muted-foreground">
+                  Il certificato gratuito di Let&apos;s Encrypt si chiede dopo aver installato nginx. Se
+                  il sito ne ha già uno su questo server, indicalo nelle altre opzioni qui sotto.
+                </p>
+              </div>
+            ) : (
               <div className="flex flex-col gap-2">
                 <span className="text-sm font-medium">HTTPS</span>
                 <Label className="font-normal">

@@ -66,6 +66,8 @@ export type SiteOptions = {
 export type SiteList = SiteOptions & {
   supported: boolean;
   message: string | null;
+  /** nginx non è ancora installato: i siti si preparano ma non rispondono */
+  nginxPending: boolean;
   sites: Site[];
   error: string | null;
 };
@@ -260,7 +262,7 @@ export function siteSettings(site: Site): SiteSettings {
 }
 
 export async function loadSites(): Promise<SiteList> {
-  const empty = { supported: false, message: null, sites: [], phpVersions: [], lsphpVersions: [], frankenphpVersions: [], nodeVersions: [], engines: [] };
+  const empty = { supported: false, message: null, nginxPending: false, sites: [], phpVersions: [], lsphpVersions: [], frankenphpVersions: [], nodeVersions: [], engines: [] };
   const response = await apiFetch("/api/sites");
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;

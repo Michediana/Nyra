@@ -67,6 +67,34 @@ func startEngines(t *testing.T) webserver {
 		"PATH="+dir+"/bin:"+os.Getenv("PATH")), dir}}
 }
 
+// Senza nginx i siti si preparano lo stesso: utenti, PHP e vhost ci sono già.
+func TestSitesWithoutNginx(t *testing.T) {
+	t.Parallel()
+	w := startEngines(t)
+	if list := w.ok(t, "viewer", "site.list", object{}).(object); list["nginxPending"] != false {
+		t.Errorf("nginx is installed: %v", list["nginxPending"])
+	}
+	must(t, os.RemoveAll(filepath.Join(w.root, "server/nginx")))
+	must(t, os.RemoveAll(filepath.Join(w.root, "etc/nginx")))
+	list := w.ok(t, "viewer", "site.list", object{}).(object)
+	if list["nginxPending"] != true || list["supported"] != true || list["message"] != nil || toJSON(list["phpVersions"]) != `["8.3"]` {
+		t.Fatalf("unexpected list: %s", toJSON(list))
+	}
+	w.warning(t, "site.create", object{"domain": "a.test", "kind": "php", "phpVersion": "8.3"}, "")
+	user, _ := w.site(t, "a.test")["user"].(string)
+	if conf := w.read(t, "etc/php/8.3/sites.conf"); user == "" || !strings.Contains(conf, "["+user+"]") {
+		t.Errorf("no PHP pool for %q:\n%s", user, conf)
+	}
+	if conf := w.read(t, "etc/nginx/sites/nyra-a.test.conf"); !strings.Contains(conf, "include "+w.root+"/server/nginx/current/etc/nginx/fastcgi_params;") {
+		t.Errorf("unexpected nginx.conf:\n%s", conf)
+	}
+	w.ok(t, "admin", "site.cache.write", object{"domain": "a.test", "enabled": true})
+	w.ok(t, "operator", "site.toggle", object{"domain": "a.test", "enabled": false})
+	w.ok(t, "operator", "site.toggle", object{"domain": "a.test", "enabled": true})
+	w.fails(t, "admin", "site.ssl.issue", object{"domain": "a.test"}, "nginx non è ancora installato")
+	w.warning(t, "site.delete", object{"domain": "a.test"}, "")
+}
+
 func (w webserver) read(t *testing.T, name string) string {
 	t.Helper()
 	content, err := os.ReadFile(filepath.Join(w.root, name))

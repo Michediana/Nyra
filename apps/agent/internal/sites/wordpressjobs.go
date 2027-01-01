@@ -404,6 +404,10 @@ func (r *record) visit(pages []string, logLine func(string)) map[string]wpPage {
 		logLine("il sito è spento o protetto da password: le pagine non si possono controllare")
 		return out
 	}
+	if currentFrontend().pending { // sulla porta 80 può rispondere un altro pannello
+		logLine("nginx non è ancora installato: le pagine non si possono controllare")
+		return out
+	}
 	names := append([]string{r.Domain}, r.Aliases...)
 	client := &http.Client{Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

@@ -14,6 +14,7 @@ import {
   TerminalIcon,
   Trash2Icon,
 } from "lucide-react";
+import { NginxPending } from "~/components/nginx-pending";
 import { SiteCreateDialog } from "~/components/site-create-dialog";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
 import { SiteUsage, type SitesUsage } from "~/components/site-usage";
@@ -114,7 +115,7 @@ function KindCell({
 }
 
 export default function Webserver({ loaderData }: Route.ComponentProps) {
-  const { sites, supported, message, phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines, error } = loaderData;
+  const { sites, supported, message, nginxPending, phpVersions, lsphpVersions, frankenphpVersions, nodeVersions, engines, error } = loaderData;
   const role = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard")?.user.role;
   const canOperate = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
@@ -204,6 +205,8 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
           </Link>
         </div>
       ) : null}
+
+      {nginxPending ? <NginxPending /> : null}
 
       {sites.length === 0 ? (
         <Empty className="flex-1 rounded-xl border border-dashed">
@@ -389,6 +392,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
         <SiteCreateDialog
           sites={sites}
           options={options}
+          nginxPending={nginxPending}
           onClose={() => setCreating(false)}
           onCreated={() => void revalidator.revalidate()}
         />

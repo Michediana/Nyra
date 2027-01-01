@@ -225,6 +225,9 @@ func (a *attempts) record(domain string, err error) {
 
 // renewCertificates avvia i rinnovi necessari, uno dopo l'altro.
 func renewCertificates(now time.Time) {
+	if currentFrontend().pending { // nessuno risponderebbe alla verifica
+		return
+	}
 	for _, r := range records() {
 		if r.SSL.Mode != "letsencrypt" || !isEnabled(r.Domain) || !r.certificateReady() || renewals.recent(r.Domain, now) {
 			continue

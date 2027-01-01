@@ -142,5 +142,8 @@ func WriteConfig(request *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, rollback(err, r.writeCustom(name, previous), r.save())
 	}
+	if name == "nginx" && content != "" && currentFrontend().pending {
+		warning = strings.TrimSpace(warning + "\nNginx non è ancora installato: le direttive verranno verificate quando lo installi.")
+	}
 	return result(warning), nil
 }
