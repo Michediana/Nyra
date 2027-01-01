@@ -532,20 +532,12 @@ func aptPackages(app *recipe, wanted Version, extensions []string, codename, dir
 	for _, folder := range []string{"parts", "lists/partial", "cache/archives/partial"} {
 		err = errors.Join(err, os.MkdirAll(filepath.Join(dir, folder), 0o700))
 	}
-	err = errors.Join(err, os.WriteFile(key, from.key, 0o600), os.WriteFile(list, []byte(line), 0o600))
+	err = errors.Join(err, os.WriteFile(key, from.key, 0o600), os.WriteFile(list, []byte(line), 0o600),
+		os.WriteFile(filepath.Join(dir, "status"), nil, 0o600))
 	if err != nil {
 		return nil, err
 	}
-	options := []string{
-		"-o", "Dir::Etc::sourcelist=" + list,
-		"-o", "Dir::Etc::sourceparts=" + filepath.Join(dir, "parts"),
-		"-o", "Dir::State::lists=" + filepath.Join(dir, "lists"),
-		"-o", "Dir::Cache=" + filepath.Join(dir, "cache"),
-		"-o", "APT::Sandbox::User=root", // la cartella è leggibile solo da root
-		"-o", "APT::Update::Error-Mode=any",
-		"-o", "APT::Get::AllowUnauthenticated=false",
-		"-o", "Acquire::AllowInsecureRepositories=false",
-	}
+	options := aptOptions(dir)
 	apt := func(args ...string) command { return append(append(command{"apt-get"}, options...), args...) }
 
 	return []jobs.Step{
@@ -597,6 +589,24 @@ func aptPackages(app *recipe, wanted Version, extensions []string, codename, dir
 			return execute(logLine, debs, apt(append([]string{"download"}, names...)...)...)
 		}),
 	}, nil
+}
+
+// aptOptions isola apt in dir. Anche lo stato di dpkg è quello, vuoto, in dir:
+// con quello del sistema apt elencherebbe pure i pacchetti installati o rimossi
+// lasciando la configurazione, come mariadb-client-10.6 dopo l'aggiornamento da
+// Ubuntu 22.04, che il repository non pubblica e non si possono scaricare.
+func aptOptions(dir string) []string {
+	return []string{
+		"-o", "Dir::Etc::sourcelist=" + filepath.Join(dir, "sources.list"),
+		"-o", "Dir::Etc::sourceparts=" + filepath.Join(dir, "parts"),
+		"-o", "Dir::State::lists=" + filepath.Join(dir, "lists"),
+		"-o", "Dir::State::status=" + filepath.Join(dir, "status"),
+		"-o", "Dir::Cache=" + filepath.Join(dir, "cache"),
+		"-o", "APT::Sandbox::User=root", // la cartella è leggibile solo da root
+		"-o", "APT::Update::Error-Mode=any",
+		"-o", "APT::Get::AllowUnauthenticated=false",
+		"-o", "Acquire::AllowInsecureRepositories=false",
+	}
 }
 
 // withExtensions aggiunge le estensioni richieste da altre: memcached vuole
