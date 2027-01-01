@@ -373,7 +373,7 @@ export function SiteCron({
           ) : null}
           {!site.enabled && data.jobs.length > 0 ? (
             <p className="text-sm text-muted-foreground">
-              Il sito è spento: le attività ripartiranno quando lo riattivi.
+              Il sito è sospeso: le attività ripartiranno quando lo riattivi.
             </p>
           ) : null}
           {data.jobs.length === 0 ? (

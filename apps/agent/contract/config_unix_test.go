@@ -111,7 +111,7 @@ func TestSiteConfig(t *testing.T) {
 		t.Errorf("the previous directives should be back: %v", got)
 	}
 	w.ok(t, "admin", "site.toggle", object{"domain": "a.test", "enabled": false})
-	w.warning(t, "site.config.write", set("  \n"), "spento")
+	w.warning(t, "site.config.write", set("  \n"), "sospeso")
 	if got := read(); got["nginx"] != "" || strings.Contains(got["generated"].(string), "include") {
 		t.Errorf("the directives should be gone: %v", got)
 	}

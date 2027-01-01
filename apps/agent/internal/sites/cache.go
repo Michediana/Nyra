@@ -272,7 +272,7 @@ func changeCache(request *protocol.Request, change func(r *record) error) (any, 
 		return nil, errNotFound
 	}
 	if !r.usesLSPHP() {
-		return changeNginx(request, "la scelta varrà quando lo attivi", change)
+		return changeNginx(request, "la scelta varrà quando lo riattivi", change)
 	}
 	if err := change(r); err != nil {
 		return nil, err
@@ -281,7 +281,7 @@ func changeCache(request *protocol.Request, change func(r *record) error) (any, 
 		return nil, err
 	}
 	if !isEnabled(domain) {
-		return result("Il sito è spento: la scelta varrà quando lo attivi."), nil
+		return result("Il sito è sospeso: la scelta varrà quando lo riattivi."), nil
 	}
 	warning, err := syncEngines()
 	if err != nil {

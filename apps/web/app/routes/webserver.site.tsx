@@ -63,6 +63,7 @@ import { SiteStats } from "~/components/site-stats";
 import { SiteWaf } from "~/components/site-waf";
 import { SiteWordPress } from "~/components/site-wordpress";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
+import { SiteSwitch } from "~/components/site-switch";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -91,7 +92,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
-import { Switch } from "~/components/ui/switch";
 import { Tabs, TabsContent, TabsTrigger } from "~/components/ui/tabs";
 import { Textarea } from "~/components/ui/textarea";
 import { WebTerminal } from "~/components/web-terminal";
@@ -342,7 +342,7 @@ function SslCard({
                   ? "Va rinnovato a mano: quando sostituisci i file Nyra li ricarica entro un'ora."
                   : site.enabled
                     ? "Nyra lo rinnova da sé circa un mese prima."
-                    : "Finché il sito è spento non si rinnova."}
+                    : "Finché il sito è sospeso non si rinnova: succede appena lo riattivi."}
             </CardDescription>
           ) : null}
         </CardHeader>
@@ -400,7 +400,7 @@ function SslCard({
                     ? "Il certificato si chiede dopo aver installato nginx: la verifica passa dalla porta 80."
                     : site.enabled
                     ? "Il dominio principale e tutti gli altri devono puntare a questo server ed essere raggiungibili sulla porta 80."
-                    : "Attiva il sito prima di emettere il certificato: la verifica passa dalla porta 80."}
+                    : "Riattiva il sito prima di emettere il certificato: la verifica passa dalla porta 80."}
                 </p>
               </>
             ) : null}
@@ -545,14 +545,11 @@ function SitePage({
             {site.appState === "failed" ? "app in errore" : "app ferma"}
           </Badge>
         ) : null}
-        <Label className="font-normal">
-          <Switch
-            checked={site.enabled}
-            disabled={!canOperate || busy}
-            onCheckedChange={(enabled) => void run("toggle", { enabled })}
-          />
-          {site.enabled ? "Attivo" : "Spento"}
-        </Label>
+        <SiteSwitch
+          site={site}
+          disabled={!canOperate || busy}
+          onChange={(enabled) => void run("toggle", { enabled })}
+        />
         <div className="ml-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" asChild>
             <a href={siteUrl(site)} target="_blank" rel="noreferrer">
@@ -593,6 +590,13 @@ function SitePage({
       </div>
 
       {nginxPending ? <NginxPending /> : null}
+
+      {site.enabled ? null : (
+        <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+          Il sito è sospeso: i visitatori vedono la pagina &quot;Sito sospeso&quot;. Riattivalo
+          dall&apos;interruttore accanto al nome.
+        </div>
+      )}
 
       {result?.error ? (
         <div

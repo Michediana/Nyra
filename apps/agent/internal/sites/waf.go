@@ -371,7 +371,7 @@ func WriteWAF(request *protocol.Request) (any, error) {
 		return nil, errors.Join(err, previous.save())
 	}
 	if !isEnabled(domain) {
-		return result("Il sito è spento: il WAF varrà quando lo attivi."), nil
+		return result("Il sito è sospeso: il WAF varrà quando lo riattivi."), nil
 	}
 	warning, err := testAndReload()
 	if err != nil {

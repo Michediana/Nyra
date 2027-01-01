@@ -32,7 +32,7 @@ func ofAnotherPanel(binary string) bool {
 func init() { stack.FirstStart = firstStart }
 
 // firstStart prepara i siti per il primo avvio di nginx. Uno solo con la
-// configurazione sbagliata impedirebbe l'avvio: resta spento e lo dice nel log.
+// configurazione sbagliata impedirebbe l'avvio: resta sospeso e lo dice nel log.
 func firstStart(server stack.Instance, logLine func(string)) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -40,10 +40,14 @@ func firstStart(server stack.Instance, logLine func(string)) {
 	if err := os.MkdirAll(server.Data(cacheFolder), 0o755); err != nil {
 		log.Printf("preparing the cache: %v", err)
 	}
+	// alla fine: qui si cercano i problemi dei siti attivi
+	if err := remove(suspendedFile(nginx.dir)); err != nil {
+		logLine(err.Error())
+	}
 	ready, dropped := []*record{}, false
 	off := func(r *record, cause error) {
 		dropped = true
-		logLine(r.Domain + ": resta spento, riattivalo dopo aver corretto il problema. " + cause.Error())
+		logLine(r.Domain + ": resta sospeso, riattivalo dopo aver corretto il problema. " + cause.Error())
 		if err := remove(enabledLink(nginx.dir, r.Domain)); err != nil {
 			logLine(err.Error())
 		}
@@ -96,5 +100,13 @@ func firstStart(server stack.Instance, logLine func(string)) {
 			logLine(err.Error())
 		}
 		syncApps()
+	}
+	if err := syncSuspended(nginx); err != nil {
+		logLine(err.Error())
+	} else if exists(suspendedFile(nginx.dir)) && test() != nil {
+		// meglio senza la pagina di sospensione che senza nginx
+		if err := remove(suspendedFile(nginx.dir)); err != nil {
+			logLine(err.Error())
+		}
 	}
 }

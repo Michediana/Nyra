@@ -400,7 +400,7 @@ func (r *record) restartable() error {
 	case r.Kind != "node" && !r.usesFrankenPHP():
 		return errors.New("non è un sito Node.js né FrankenPHP")
 	case !isEnabled(r.Domain):
-		return errors.New("il sito è disabilitato: abilitalo per avviare l'app")
+		return errors.New("il sito è sospeso: riattivalo per avviare l'app")
 	case r.Kind == "node" && r.appSettings().Stopped:
 		return errors.New("l'app è ferma: avviala dalla scheda App")
 	}

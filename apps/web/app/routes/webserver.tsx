@@ -19,6 +19,7 @@ import { SiteCreateDialog } from "~/components/site-create-dialog";
 import { SiteDeleteDialog } from "~/components/site-delete-dialog";
 import { SiteUsage, type SitesUsage } from "~/components/site-usage";
 import { SiteSslBadge } from "~/components/site-ssl-badge";
+import { SiteSwitch } from "~/components/site-switch";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -36,7 +37,6 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { Input } from "~/components/ui/input";
-import { Switch } from "~/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -229,7 +229,7 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
             <TableHeader>
               <TableRow>
                 <TableHead>Dominio</TableHead>
-                <TableHead>Attivo</TableHead>
+                <TableHead>Stato</TableHead>
                 <TableHead>Utilizzo</TableHead>
                 <TableHead>Tipo</TableHead>
                 <TableHead>Database</TableHead>
@@ -269,11 +269,10 @@ export default function Webserver({ loaderData }: Route.ComponentProps) {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <Switch
-                          checked={site.enabled}
+                        <SiteSwitch
+                          site={site}
                           disabled={!canOperate || busy}
-                          aria-label={`${site.domain} attivo`}
-                          onCheckedChange={(enabled) =>
+                          onChange={(enabled) =>
                             void run("toggle", { domain: site.domain, enabled })
                           }
                         />

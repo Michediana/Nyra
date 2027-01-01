@@ -11,7 +11,7 @@ import (
 	"nyra/agent/internal/stack"
 )
 
-// Al primo avvio un sito con la configurazione sbagliata resta spento, gli altri no.
+// Al primo avvio un sito con la configurazione sbagliata resta sospeso, gli altri no.
 func TestFirstStart(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("NYRA_HOME", home)
@@ -58,8 +58,11 @@ func TestFirstStart(t *testing.T) {
 		}
 		return out
 	}
-	if log := start(); enabled() != "a.test c.test " || !strings.Contains(log, "b.test: resta spento") || !strings.Contains(log, "bad") || !strings.Contains(log, "sito pronto: a.test") {
+	if log := start(); enabled() != "a.test c.test " || !strings.Contains(log, "b.test: resta sospeso") || !strings.Contains(log, "bad") || !strings.Contains(log, "sito pronto: a.test") {
 		t.Errorf("enabled %q\n%s", enabled(), log)
+	}
+	if conf, _ := os.ReadFile(suspendedFile(dir)); !strings.Contains(string(conf), "server_name b.test;") || strings.Contains(string(conf), "a.test") {
+		t.Errorf("suspended sites: %s", conf)
 	}
 	// il problema non è nei siti: non si tocca niente
 	write(home+"/broken", "", 0o644)

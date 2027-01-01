@@ -976,7 +976,8 @@ const SiteUpdateOperation = z.object({
   payload: SiteSettings,
 });
 
-/** Abilita/disabilita il vhost (link nella directory dei siti attivi). */
+/** Riattiva o sospende il sito: da sospeso si fermano traffico, PHP, app e attività
+ * pianificate, e nginx risponde 503 con una pagina di sospensione. */
 const SiteToggleOperation = z.object({
   type: z.literal("site.toggle"),
   payload: z.object({

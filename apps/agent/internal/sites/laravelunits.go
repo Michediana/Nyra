@@ -444,7 +444,7 @@ func WriteLaravel(request *protocol.Request) (any, error) {
 		return nil, errors.Join(err, r.saveSettings(), r.syncLaravel())
 	}
 	if next.active() && !isEnabled(r.Domain) {
-		return result("Il sito è spento: attività e code partiranno quando lo riattivi."), nil
+		return result("Il sito è sospeso: attività e code partiranno quando lo riattivi."), nil
 	}
 	return result(""), nil
 }

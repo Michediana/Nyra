@@ -446,7 +446,7 @@ export function SiteStats({ site }: { site: Site }) {
     <div className="flex flex-col gap-4">
       <RangePicker ranges={RANGES} value={range} onChange={setRange} />
       {site.enabled ? null : (
-        <p className="text-sm text-muted-foreground">Il sito è spento: non riceve richieste.</p>
+        <p className="text-sm text-muted-foreground">Il sito è sospeso: non riceve richieste.</p>
       )}
       {range === "live" ? <LiveStats site={site} /> : <HistoryStats site={site} range={range} />}
       <p className="text-xs text-muted-foreground">

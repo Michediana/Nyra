@@ -388,7 +388,7 @@ function Scheduler({
                 ? `Ultima esecuzione: ${new Date(scheduler.lastRunAt).toLocaleString("it-IT")}.`
                 : scheduler.active
                   ? "La prima parte entro un minuto."
-                  : "Ferme: il sito è spento."}
+                  : "Ferme: il sito è sospeso."}
             </p>
           ) : null}
         </div>

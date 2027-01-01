@@ -143,7 +143,7 @@ function StatusCard({
         </CardTitle>
         <CardDescription>
           {!site.enabled
-            ? "Il sito è spento: attivalo per avviare l'app."
+            ? "Il sito è sospeso: riattivalo per avviare l'app."
             : status.stopped
               ? "L'hai fermata tu: i visitatori ricevono un errore finché non la riavvii."
               : "Se si ferma riparte da sola, anche dopo un riavvio del server."}

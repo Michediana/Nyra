@@ -277,9 +277,7 @@ func update(request *protocol.Request) (any, error) {
 			}
 		}()
 	}
-	if !isEnabled(r.Domain) {
-		return result(""), r.syncCLI() // il resto verrà validato all'abilitazione
-	}
+	// anche se è sospeso: domini e certificato servono alla pagina di sospensione
 	warning, err := testAndReload()
 	if err != nil {
 		return nil, rollback(err, previous.save())
@@ -290,6 +288,7 @@ func update(request *protocol.Request) (any, error) {
 	return result(strings.TrimSpace(warning + "\n" + r.workerProblem())), nil
 }
 
+// Toggle sospende o riattiva un sito: vedi suspended.go.
 func Toggle(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -325,6 +324,9 @@ func Toggle(request *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, rollback(err, remove(link))
 	}
+	if request.Operation.Payload.Bool("enabled", false) {
+		go renewNext() // da sospeso il certificato non si rinnova: può essere scaduto
+	}
 	return result(warning), nil
 }
 
@@ -349,6 +351,8 @@ func Delete(request *protocol.Request) (any, error) {
 	if err := errors.Join(r.disableSSH(), r.removeSFTP()); err != nil {
 		return nil, err
 	}
+	deleting = domain
+	defer func() { deleting = "" }()
 	if dir := enabledDir(); dir != "" {
 		if err := remove(enabledLink(dir, domain)); err != nil {
 			return nil, err
@@ -464,7 +468,7 @@ func IssueCertificate(request *protocol.Request) (any, error) {
 		return nil, errNotFound
 	}
 	if !isEnabled(domain) {
-		return nil, errors.New("il sito deve essere abilitato: certbot valida il dominio via HTTP sulla porta 80")
+		return nil, errors.New("il sito è sospeso: riattivalo, perché certbot valida il dominio via HTTP sulla porta 80")
 	}
 	if currentFrontend().pending {
 		return nil, errors.New("nginx non è ancora installato: Let's Encrypt verifica il dominio sulla porta 80, chiedi il certificato dopo averlo installato dall'App Store")

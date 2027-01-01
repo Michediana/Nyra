@@ -136,7 +136,7 @@ func WriteConfig(request *protocol.Request) (any, error) {
 		return nil, errors.Join(err, r.writeCustom(name, previous), r.save())
 	}
 	if !isEnabled(r.Domain) {
-		return result("Il sito è spento: la configurazione verrà verificata quando lo attivi."), nil
+		return result("Il sito è sospeso: la configurazione verrà verificata quando lo riattivi."), nil
 	}
 	warning, err := testAndReload()
 	if err != nil {

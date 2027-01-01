@@ -354,7 +354,7 @@ func changeCron(domain string, change func([]cronJob) ([]cronJob, error)) (any, 
 		}
 	}
 	if len(next) > 0 && !isEnabled(domain) {
-		return result("Il sito è spento: le attività partiranno quando lo riattivi."), nil
+		return result("Il sito è sospeso: le attività partiranno quando lo riattivi."), nil
 	}
 	return result(""), nil
 }
@@ -430,7 +430,7 @@ func RunCron(request *protocol.Request) (any, error) {
 		return nil, systemctl("stop", "--no-block", service)
 	}
 	if !isEnabled(r.Domain) {
-		return nil, errors.New("il sito è spento: riattivalo per eseguire le sue attività")
+		return nil, errors.New("il sito è sospeso: riattivalo per eseguire le sue attività")
 	}
 	return nil, systemctl("start", "--no-block", service)
 }

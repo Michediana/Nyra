@@ -108,6 +108,9 @@ func testAndReload() (warning string, err error) {
 	if len(nginx.command) == 0 && !nginx.pending {
 		return "binario nginx non trovato: configurazione scritta ma non ricaricata", nil
 	}
+	if err := syncSuspended(nginx); err != nil {
+		return "", err
+	}
 	caching := cachingSites()
 	if nginx.managed {
 		if err := prepareNginxCaches(caching); err != nil {
@@ -135,7 +138,7 @@ func testAndReload() (warning string, err error) {
 func rollback(cause error, restored ...error) error {
 	_, err := syncEngines()
 	syncApps()
-	return errors.Join(append([]error{cause}, append(restored, err)...)...)
+	return errors.Join(append([]error{cause}, append(restored, err, syncSuspended(currentFrontend()))...)...)
 }
 
 func detail(stderr string, err error) string {

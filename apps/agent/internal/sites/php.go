@@ -302,7 +302,7 @@ func WritePHP(request *protocol.Request) (any, error) {
 		return nil, errors.Join(err, previous.save())
 	}
 	if !isEnabled(domain) {
-		return result("Il sito è spento: i limiti varranno quando lo attivi."), nil
+		return result("Il sito è sospeso: i limiti varranno quando lo riattivi."), nil
 	}
 	warning, err := testAndReload()
 	if err != nil {

@@ -154,8 +154,14 @@ var loaded string
 
 func reloadCertificates() {
 	var current strings.Builder
+	nginx := currentFrontend()
 	for _, r := range records() {
-		if !isEnabled(r.Domain) || !r.certificateReady() {
+		// i sospesi anche senza certificato: dopo un aggiornamento di Nyra può
+		// mancare la loro pagina
+		if nginx.dir != "" && !exists(enabledLink(nginx.dir, r.Domain)) {
+			fmt.Fprintf(&current, "%s suspended\n", r.Domain)
+		}
+		if !r.certificateReady() {
 			continue
 		}
 		if certificate, err := r.certificate(); err == nil {

@@ -233,7 +233,7 @@ func (r *record) browserCacheConf() (outside, inside string) {
 func WriteBrowserCache(request *protocol.Request) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
-	return changeNginx(request, "la scelta varrà quando lo attivi", func(r *record) error {
+	return changeNginx(request, "la scelta varrà quando lo riattivi", func(r *record) error {
 		r.BrowserCache = request.Operation.Payload.Bool("enabled", false)
 		if problem := r.browserCacheProblem(); r.BrowserCache && problem != "" {
 			return errors.New(problem)
@@ -256,7 +256,7 @@ func changeNginx(request *protocol.Request, later string, change func(r *record)
 		return nil, errors.Join(err, previous.save())
 	}
 	if !isEnabled(domain) {
-		return result("Il sito è spento: " + later + "."), nil
+		return result("Il sito è sospeso: " + later + "."), nil
 	}
 	warning, err := testAndReload()
 	if err != nil {

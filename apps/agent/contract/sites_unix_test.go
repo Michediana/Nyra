@@ -178,7 +178,7 @@ func TestSiteLifecycle(t *testing.T) {
 		t.Error("the site should be disabled")
 	}
 	w.missing(t, "enabled/nyra-a.test.conf")
-	w.fails(t, "admin", "site.ssl.issue", object{"domain": "a.test"}, "deve essere abilitato")
+	w.fails(t, "admin", "site.ssl.issue", object{"domain": "a.test"}, "il sito è sospeso")
 	w.flag(t, "stopped", true)
 	w.warning(t, "site.toggle", object{"domain": "a.test", "enabled": true}, "reload non riuscito")
 	w.flag(t, "stopped", false)
@@ -205,6 +205,67 @@ func writeCertificate(t *testing.T, path string, start time.Time) {
 	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
 	must(t, err)
 	must(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644))
+}
+
+// Un sito sospeso risponde con la sua pagina, che segue domini, certificato ed eliminazione.
+func TestSiteSuspended(t *testing.T) {
+	t.Parallel()
+	home := "NYRA_HOME=" + t.TempDir()
+	w := startSites(t, home)
+	read := func() string {
+		t.Helper()
+		content, err := os.ReadFile(filepath.Join(w.root, "enabled/nyra_suspended.conf"))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+	has := func(want ...string) {
+		t.Helper()
+		conf := read()
+		for _, text := range want {
+			if !strings.Contains(conf, text) {
+				t.Errorf("missing %q in:\n%s", text, conf)
+			}
+		}
+	}
+	toggle := func(domain string, enabled bool) {
+		t.Helper()
+		w.warning(t, "site.toggle", object{"domain": domain, "enabled": enabled}, "")
+	}
+	for _, domain := range []string{"a.test", "b.test"} {
+		w.warning(t, "site.create", object{"domain": domain, "kind": "static", "ssl": object{"mode": "selfsigned"}}, "")
+	}
+	if got := read(); got != "" {
+		t.Errorf("no site is suspended: %s", got)
+	}
+	toggle("a.test", false)
+	toggle("b.test", false)
+	has("server_name a.test;", "server_name b.test;", "listen 443 ssl;", "return 503 '")
+
+	w.warning(t, "site.update", object{"domain": "a.test", "aliases": []any{"www.a.test"}, "kind": "static"}, "")
+	has("    listen 80;\n    server_name a.test www.a.test;")
+
+	// una configurazione rifiutata: il sito resta com'era, con la sua pagina
+	w.flag(t, "broken", true)
+	w.fails(t, "admin", "site.toggle", object{"domain": "a.test", "enabled": true}, "bad config")
+	w.flag(t, "broken", false)
+	has("server_name a.test www.a.test;")
+
+	toggle("a.test", true)
+	w.warning(t, "site.delete", object{"domain": "b.test"}, "")
+	if got := read(); got != "" {
+		t.Errorf("no site is suspended: %s", got)
+	}
+
+	// dopo un aggiornamento da una versione senza pagina, la crea l'avvio
+	toggle("a.test", false)
+	must(t, os.Remove(filepath.Join(w.root, "enabled/nyra_suspended.conf")))
+	w = restartSites(t, w.root, home)
+	for i := 0; i < 100 && read() == ""; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	has("server_name a.test www.a.test;")
 }
 
 func TestSiteCertificateRenewal(t *testing.T) {

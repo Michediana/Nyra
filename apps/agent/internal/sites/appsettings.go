@@ -187,7 +187,7 @@ func PowerApp(request *protocol.Request) (any, error) {
 	}
 	running := request.Operation.Payload.Bool("running", true)
 	if running && !isEnabled(r.Domain) {
-		return nil, errors.New("il sito è disabilitato: abilitalo per avviare l'app")
+		return nil, errors.New("il sito è sospeso: riattivalo per avviare l'app")
 	}
 	app := r.appSettings()
 	app.Stopped = !running

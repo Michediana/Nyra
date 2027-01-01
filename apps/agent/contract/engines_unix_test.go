@@ -645,7 +645,7 @@ func TestNodeSite(t *testing.T) {
 
 	w.warning(t, "site.toggle", object{"domain": "app.test", "enabled": false}, "")
 	calls("disable --now APP\n")
-	w.fails(t, "operator", "site.app.restart", object{"domain": "app.test"}, "disabilitato")
+	w.fails(t, "operator", "site.app.restart", object{"domain": "app.test"}, "il sito è sospeso")
 	if got := w.site(t, "app.test"); got["appState"] != nil {
 		t.Errorf("unexpected state: %v", got)
 	}

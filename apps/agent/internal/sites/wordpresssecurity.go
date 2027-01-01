@@ -509,7 +509,7 @@ func LoginWordPress(request *protocol.Request) (any, error) {
 		return nil, err
 	}
 	if !isEnabled(r.Domain) {
-		return nil, errors.New("il sito è spento")
+		return nil, errors.New("il sito è sospeso")
 	}
 	info, err := r.inspect(dir, false)
 	if err != nil {

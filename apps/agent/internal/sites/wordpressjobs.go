@@ -401,7 +401,7 @@ var (
 func (r *record) visit(pages []string, logLine func(string)) map[string]wpPage {
 	out := map[string]wpPage{}
 	if !isEnabled(r.Domain) || r.wp().ProtectUser != "" {
-		logLine("il sito è spento o protetto da password: le pagine non si possono controllare")
+		logLine("il sito è sospeso o protetto da password: le pagine non si possono controllare")
 		return out
 	}
 	if currentFrontend().pending { // sulla porta 80 può rispondere un altro pannello
