@@ -50,7 +50,7 @@ tools() {
 }
 
 main() {
-  local arch name address port code
+  local arch name port
   [ "$(id -u)" = 0 ] || fail "serve root: aggiungi sudo prima di bash"
   [ -d /run/systemd/system ] || fail "Nyra ha bisogno di systemd"
   supported || fail "questo sistema non è supportato: vedi https://github.com/Michediana/Nyra#compatibilità-tra-sistemi-operativi"
@@ -85,17 +85,13 @@ main() {
   tar --no-same-owner -C /opt/nyra.new -xzf "$work/$name"
   bash /opt/nyra.new/setup.sh
 
-  address=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p') || true
   port=$(systemctl show -P Environment nyra-server | tr ' ' '\n' | sed -n 's/^PORT=//p' | tail -n 1)
   echo
-  echo "Pannello:  https://${address:-INDIRIZZO-DEL-SERVER}:${port:-4000}"
-  echo "           Il browser avvisa che il certificato non è riconosciuto: lo ha creato Nyra."
-  echo "           Impronta SHA-256: $(openssl x509 -in /var/lib/nyra/panel.pem -noout -fingerprint -sha256 | cut -d= -f2)"
-  code=$(cat /var/lib/nyra/setup-code 2>/dev/null) || true
-  if [ -n "$code" ]; then
-    echo "Codice di primo accesso:  $code"
-    echo "Se il server ha un firewall del provider, apri anche lì la porta ${port:-4000}."
-  fi
+  echo "------------------------------------------------------------------------"
+  /opt/nyra/nyra info
+  echo "------------------------------------------------------------------------"
+  echo "Per rileggerlo: sudo nyra info"
+  echo "Se il server ha un firewall del provider, apri anche lì la porta ${port:-4000}."
 }
 
 # tutto in una funzione: uno scaricamento interrotto non esegue uno script a metà

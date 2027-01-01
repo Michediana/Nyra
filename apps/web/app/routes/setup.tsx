@@ -9,6 +9,9 @@ import type { Route } from "./+types/setup";
 
 export async function clientLoader() {
   const response = await apiFetch("/api/setup/status");
+  if (!response.ok) {
+    return redirect("/login");
+  }
   const { needsSetup } = (await response.json()) as { needsSetup: boolean };
   if (!needsSetup) {
     return redirect("/login");
@@ -73,7 +76,7 @@ export default function Setup({ actionData }: Route.ComponentProps) {
               />
               <p id="setupCode-hint" className="text-xs text-muted-foreground">
                 Lo mostra l&apos;installazione. Per rileggerlo sul server:{" "}
-                <code className="break-all">sudo cat /var/lib/nyra/setup-code</code>
+                <code className="break-all">sudo nyra info</code>
               </p>
             </div>
             <Button type="submit">Crea admin</Button>

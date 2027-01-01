@@ -10,7 +10,7 @@ Il lavoro `publish` aspetta la tua approvazione nella pagina Actions. Usa numeri
 
 ## Contenuto
 
-- `nyra-X.Y.Z-linux-ARCH.tar.gz`: agent, server, webapp, servizi systemd e `setup.sh`.
+- `nyra-X.Y.Z-linux-ARCH.tar.gz`: agent, server, webapp, servizi systemd, il comando `nyra` e `setup.sh`.
 - `install.sh`: installa o aggiorna, controllando firma e hash.
 - `SHA256SUMS` e `SHA256SUMS.sig`: gli hash e la loro firma Ed25519. La versione sta nel nome del pacchetto, quindi è firmata anche lei.
 

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -91,5 +92,46 @@ func TestRequireTLS(t *testing.T) {
 		if c.status == 307 && w.Header().Get("Location") != "https://panel.test:4000/login?a=b" {
 			t.Errorf("rinvio a %s", w.Header().Get("Location"))
 		}
+	}
+}
+
+func TestDomainCertificate(t *testing.T) {
+	dir := t.TempDir()
+	certificates, err := OpenCertificates(filepath.Join(dir, "panel.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "domain.pem")
+	certificates.UseDomain(file)
+	own, _ := certificates.get()
+	serves := func(name string) *tls.Certificate {
+		t.Helper()
+		got, err := certificates.choose(&tls.ClientHelloInfo{ServerName: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if serves("localhost") != own {
+		t.Error("senza dominio vale il certificato di Nyra")
+	}
+	if _, err := create(file); err != nil { // vale per "localhost"
+		t.Fatal(err)
+	}
+	first := serves("localhost")
+	if first == own || serves("") != own || serves("altro.test") != own {
+		t.Error("il certificato del dominio vale solo per il dominio")
+	}
+	if _, err := create(file); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	os.Chtimes(file, later, later)
+	if renewed := serves("localhost"); renewed == first || renewed == own {
+		t.Error("un rinnovo deve valere senza riavviare")
+	}
+	os.Remove(file)
+	if serves("localhost") != own {
+		t.Error("tolto il dominio si torna al certificato di Nyra")
 	}
 }

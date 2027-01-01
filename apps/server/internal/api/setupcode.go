@@ -12,6 +12,9 @@ import (
 	"nyra/server/internal/store"
 )
 
+// SetupCodeFile sta nella cartella dei dati.
+const SetupCodeFile = "setup-code"
+
 // SetupCode prepara il codice chiesto per creare il primo admin: senza, su un
 // server pubblico lo creerebbe il primo che apre il pannello. Sta in un file
 // leggibile solo da chi amministra la macchina, che sparisce quando non serve più.

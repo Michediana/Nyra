@@ -43,6 +43,8 @@ func (s *server) terminal(w http.ResponseWriter, r *http.Request) {
 	}
 	defer socket.CloseNow()
 	username := currentUser(r).Username
+	ctx, cancel := s.whileSignedIn(r)
+	defer cancel()
 	if domain := r.URL.Query().Get("domain"); domain != "" {
 		session, err := agentclient.OpenSession(r.Context(), identity(r), "site.terminal", map[string]any{"domain": domain})
 		if err != nil {
@@ -57,12 +59,12 @@ func (s *server) terminal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Printf("terminale di %s aperto da %s", domain, username)
-		terminal.Relay(r.Context(), socket, session)
+		terminal.Relay(ctx, socket, session)
 		log.Printf("terminale di %s chiuso da %s", domain, username)
 		return
 	}
 	log.Printf("terminale aperto da %s", username)
-	if err := terminal.Serve(r.Context(), socket); err != nil {
+	if err := terminal.Serve(ctx, socket); err != nil {
 		log.Printf("terminale: %v", err)
 	}
 	log.Printf("terminale chiuso da %s", username)

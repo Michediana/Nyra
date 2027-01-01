@@ -7,6 +7,7 @@ set -euo pipefail
 new=/opt/nyra.new now=/opt/nyra old=/opt/nyra.previous
 data=/var/lib/nyra saved=/var/lib/nyra-before-update
 units=/etc/systemd/system
+command=/usr/bin/nyra # /usr/local/bin non è nel percorso di sudo su RHEL
 
 say() { echo "==> $*"; }
 
@@ -26,8 +27,8 @@ answers() {
   host=$(setting NYRA_HOST) port=$(setting PORT)
   case $host in '' | 0.0.0.0 | ::) host=127.0.0.1 ;; *:*) host="[$host]" ;; esac
   # la versione precedente potrebbe conoscere solo HTTP
-  curl -kfsS -m 5 -o /dev/null "https://$host:${port:-4000}/api/setup/status" 2>/dev/null ||
-    curl -fsS -m 5 -o /dev/null "http://$host:${port:-4000}/api/setup/status" 2>/dev/null
+  curl -kfsS -m 5 -o /dev/null "https://$host:${port:-4000}/health" 2>/dev/null ||
+    curl -fsS -m 5 -o /dev/null "http://$host:${port:-4000}/health" 2>/dev/null
 }
 
 # healthy: risponde entro un minuto, e dopo qualche secondo sono ancora gli stessi processi
@@ -56,6 +57,7 @@ go_back() {
   rm -rf "$now"
   mv "$old" "$now"
   cp "$saved"/units/* "$units/"
+  [ -e "$now/nyra" ] || rm -f "$command" # prima della 0.1.2 non c'era
   # una migrazione potrebbe aver cambiato il database
   rm -f "$data"/nyra.db*
   cp -p "$saved"/db/nyra.db* "$data/" 2>/dev/null || true
@@ -65,7 +67,7 @@ go_back() {
 main() {
   local upgrade=
   [ "$(id -u)" = 0 ] || { echo "serve root" >&2; exit 1; }
-  for file in nyra-agent nyra-server web/index.html nyra-agent.service nyra-server.service; do
+  for file in nyra nyra-agent nyra-server web/index.html nyra-agent.service nyra-server.service; do
     [ -e "$new/$file" ] || { echo "manca $new/$file" >&2; exit 1; }
   done
   # uno alla volta
@@ -76,7 +78,7 @@ main() {
   id nyra >/dev/null 2>&1 || useradd --system --gid nyra --home-dir "$data" --shell /bin/bash nyra
   chown -R root:root "$new"
   chmod -R u=rwX,go=rX "$new"
-  chmod 755 "$new/nyra-agent" "$new/nyra-server"
+  chmod 755 "$new/nyra" "$new/nyra-agent" "$new/nyra-server"
   # con SELinux systemd avvia solo i file con questa etichetta; il resto lo fa l'agent
   [ ! -e /sys/fs/selinux/enforce ] || chcon -t bin_t "$new/nyra-agent" "$new/nyra-server"
   # prima di fermare qualcosa: il programma è per questa macchina?
@@ -100,6 +102,13 @@ main() {
   cp "$now/nyra-agent.service" "$now/nyra-server.service" "$units/"
   chmod 644 "$units/nyra-agent.service" "$units/nyra-server.service"
   find "$data" -maxdepth 1 -name 'nyra.db*' -exec chown nyra:nyra {} +
+  if [ -L "$command" ] || [ ! -e "$command" ]; then
+    ln -sfn "$now/nyra" "$command"
+  else
+    say "attenzione: $command è di un altro programma, per i comandi di Nyra usa $now/nyra"
+  fi
+  # solo alla prima installazione: cambiarlo dopo chiuderebbe fuori chi usa quello vecchio
+  [ -n "$upgrade" ] || "$now/nyra" init-address
   say "avvio i servizi"
   if start && healthy; then
     say "Nyra è in funzione"

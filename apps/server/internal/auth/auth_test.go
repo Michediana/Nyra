@@ -16,6 +16,9 @@ func TestPassword(t *testing.T) {
 			t.Error("password sbagliata accettata")
 		}
 	}
+	if ok, err := VerifyPassword(NoUserHash, ""); ok || err != nil {
+		t.Errorf("l'hash di chi non esiste deve essere leggibile e non valere: %v %v", ok, err)
+	}
 	if _, err := VerifyPassword("non-un-hash", "x"); err == nil {
 		t.Error("hash malformato accettato")
 	}
@@ -28,7 +31,10 @@ func TestTOTP(t *testing.T) {
 		if !VerifyTOTP(secret, code, time.Unix(unix, 0)) {
 			t.Errorf("codice %s rifiutato", code)
 		}
-		if VerifyTOTP(secret, code, time.Unix(unix+30, 0)) {
+		if !VerifyTOTP(secret, code, time.Unix(unix+30, 0)) {
+			t.Errorf("codice %s rifiutato con l'orologio avanti di 30 secondi", code)
+		}
+		if VerifyTOTP(secret, code, time.Unix(unix+60, 0)) {
 			t.Errorf("codice %s scaduto accettato", code)
 		}
 	}

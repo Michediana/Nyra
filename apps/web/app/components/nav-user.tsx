@@ -1,4 +1,4 @@
-import { useSubmit } from "react-router";
+import { Link, useSubmit } from "react-router";
 import {
   ChevronsUpDownIcon,
   LogOutIcon,
@@ -72,9 +72,11 @@ export function NavUser({ user }: { user: CurrentUser }) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem>
-                <ShieldCheckIcon />
-                2FA {user.totpEnabled ? "attiva" : "non attiva"}
+              <DropdownMenuItem asChild>
+                <Link to="/account">
+                  <ShieldCheckIcon />
+                  Account e sicurezza
+                </Link>
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />

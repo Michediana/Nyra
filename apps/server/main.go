@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"nyra/server/internal/api"
+	"nyra/server/internal/domain"
 	"nyra/server/internal/listen"
 	"nyra/server/internal/store"
 )
@@ -36,13 +38,22 @@ func main() {
 	defer db.Close()
 
 	host, port := cmp.Or(os.Getenv("NYRA_HOST"), "0.0.0.0"), cmp.Or(os.Getenv("PORT"), "4000")
+	dataDir := filepath.Dir(dbPath) // l'unica cartella in cui il server può scrivere
+	panel := domain.New(db, dataDir)
+	if len(os.Args) > 1 {
+		if err := command(context.Background(), db, panel, host, port, os.Args[1:]); err != nil {
+			db.Close()
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	panelPorts, err := api.PanelPorts(host, port)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	// accanto al database, l'unica cartella in cui il server può scrivere
-	setupFile := filepath.Join(filepath.Dir(dbPath), "setup-code")
+	setupFile := filepath.Join(dataDir, api.SetupCodeFile)
 	setupCode, err := api.SetupCode(context.Background(), db, setupFile)
 	if err != nil {
 		log.Fatal(err)
@@ -50,15 +61,17 @@ func main() {
 	if setupCode != "" {
 		log.Printf("manca il primo admin: il codice per crearlo è in %s", setupFile)
 	}
-	certificates, err := listen.OpenCertificates(filepath.Join(filepath.Dir(dbPath), "panel.pem"))
+	certificates, err := listen.OpenCertificates(filepath.Join(dataDir, "panel.pem"))
 	if err != nil {
 		log.Fatal(err)
 	}
 
+	certificates.UseDomain(filepath.Join(dataDir, domain.CertificateFile))
+
 	server := &http.Server{
 		Addr: net.JoinHostPort(host, port),
 		Handler: listen.RequireTLS(api.New(db, cmp.Or(os.Getenv("NYRA_WEB_DIR"), "../web/build/client"),
-			panelPorts, setupCode, setupFile)),
+			panelPorts, setupCode, setupFile, panel)),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    32 << 10,
@@ -82,6 +95,7 @@ func main() {
 
 	go api.ProtectPanel(ctx, panelPorts)
 	go api.WatchResources(ctx, db)
+	go panel.Watch(ctx)
 	log.Printf("in ascolto su https://%s, impronta del certificato %s", server.Addr, certificates.Fingerprint())
 	if err := server.Serve(listen.TLS(listener, certificates)); !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)

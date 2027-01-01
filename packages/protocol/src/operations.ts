@@ -445,6 +445,22 @@ const FirewallJobOperation = z.object({
   payload: z.object({ jobId: PkgJobId }),
 });
 
+/** Verifica ACME (HTTP-01) del dominio del pannello: il certificato lo chiede il
+ * server, che non può usare la porta 80. */
+const PanelChallengePublishOperation = z.object({
+  type: z.literal("panel.challenge.publish"),
+  payload: z.object({
+    domain: SiteDomain,
+    token: z.string().regex(/^[A-Za-z0-9_-]{16,256}$/, "invalid token"),
+    response: z.string().regex(/^[A-Za-z0-9_-]{16,256}\.[A-Za-z0-9_-]{43}$/, "invalid response"),
+  }),
+});
+
+const PanelChallengeClearOperation = z.object({
+  type: z.literal("panel.challenge.clear"),
+  payload: z.object({}),
+});
+
 /** Aggiornamento di Nyra: la versione la decide l'agent, non il browser. */
 const NyraUpdateOperation = z.object({
   type: z.literal("nyra.update"),
@@ -1806,6 +1822,8 @@ export const Operation = z.discriminatedUnion("type", [
   FirewallProtectOperation,
   FirewallInstallOperation,
   FirewallJobOperation,
+  PanelChallengePublishOperation,
+  PanelChallengeClearOperation,
   NyraUpdateOperation,
   NyraUpdateCheckOperation,
   NyraUpdateInstallOperation,
@@ -1901,6 +1919,8 @@ export type FirewallCancelOperation = z.infer<typeof FirewallCancelOperation>;
 export type FirewallProtectOperation = z.infer<typeof FirewallProtectOperation>;
 export type FirewallInstallOperation = z.infer<typeof FirewallInstallOperation>;
 export type FirewallJobOperation = z.infer<typeof FirewallJobOperation>;
+export type PanelChallengePublishOperation = z.infer<typeof PanelChallengePublishOperation>;
+export type PanelChallengeClearOperation = z.infer<typeof PanelChallengeClearOperation>;
 export type NyraUpdateOperation = z.infer<typeof NyraUpdateOperation>;
 export type NyraUpdateCheckOperation = z.infer<typeof NyraUpdateCheckOperation>;
 export type NyraUpdateInstallOperation = z.infer<typeof NyraUpdateInstallOperation>;

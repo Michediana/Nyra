@@ -42,6 +42,12 @@ func HashPassword(password string) string {
 		argonThreads, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
 }
 
+// NoUserHash si verifica quando l'utente non esiste: così la risposta ci mette
+// quanto con uno vero, e il tempo non rivela quali username esistono.
+var NoUserHash = fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemory, argonTime,
+	argonThreads, base64.RawStdEncoding.EncodeToString(make([]byte, 16)),
+	base64.RawStdEncoding.EncodeToString(make([]byte, argonKeyLen)))
+
 func VerifyPassword(hash, password string) (bool, error) {
 	parts := strings.Split(hash, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" || parts[2] != fmt.Sprintf("v=%d", argon2.Version) {

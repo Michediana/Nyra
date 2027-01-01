@@ -22,6 +22,7 @@ export default [
     route("firewall", "routes/firewall.tsx"),
     route("updates", "routes/updates.tsx"),
     route("terminal", "routes/terminal.tsx"),
+    route("account", "routes/account.tsx"),
   ]),
   route("docker/hub-search", "routes/docker.hub.search.ts"),
   route("docker/hub-tags", "routes/docker.hub.tags.ts"),

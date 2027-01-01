@@ -22,9 +22,6 @@ import (
 const (
 	// SessionLifetime è la durata di una sessione dall'ultimo rinnovo.
 	SessionLifetime = 7 * 24 * time.Hour
-
-	maxFailedLogins = 5
-	lockout         = 5 * time.Minute
 )
 
 var ErrNotFound = errors.New("not found")
@@ -36,11 +33,7 @@ type User struct {
 	Role         string
 	TOTPSecret   string // vuoto se la 2FA non è mai stata configurata
 	TOTPEnabled  bool
-	FailedLogins int
-	LockedUntil  time.Time
 }
-
-func (u *User) Locked() bool { return time.Now().Before(u.LockedUntil) }
 
 type Store struct{ db *sql.DB }
 
@@ -83,6 +76,7 @@ var migrations = []struct {
 	{"0001_odd_dracula.sql", 1783005832635},
 	{"0002_file_favorites.sql", 1798416000000},
 	{"0003_metrics.sql", 1798675200000},
+	{"0004_access.sql", 1798761600000},
 }
 
 func migrate(db *sql.DB) error {
@@ -142,21 +136,18 @@ func migrate(db *sql.DB) error {
 
 // ---------------------------------------------------------------- utenti
 
-const userColumns = `u.id, u.username, u.password_hash, u.role, coalesce(u.totp_secret, ''),
-	u.totp_enabled, u.failed_login_attempts, coalesce(u.locked_until, 0)`
+const userColumns = `u.id, u.username, u.password_hash, u.role, coalesce(u.totp_secret, ''), u.totp_enabled`
 
 func scanUser(row *sql.Row, extra ...any) (*User, error) {
 	var u User
-	var lockedUntil int64
 	err := row.Scan(append([]any{&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.TOTPSecret,
-		&u.TOTPEnabled, &u.FailedLogins, &lockedUntil}, extra...)...)
+		&u.TOTPEnabled}, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	u.LockedUntil = time.Unix(lockedUntil, 0)
 	return &u, nil
 }
 
@@ -182,21 +173,6 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, id, username, passwordHash
 	}
 	created, err := result.RowsAffected()
 	return created == 1, err
-}
-
-// RecordFailedLogin blocca l'account per qualche minuto dopo troppi tentativi.
-func (s *Store) RecordFailedLogin(ctx context.Context, userID string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE users SET
-		locked_until = CASE WHEN failed_login_attempts + 1 >= ?1 THEN ?2 ELSE locked_until END,
-		failed_login_attempts = CASE WHEN failed_login_attempts + 1 >= ?1 THEN 0 ELSE failed_login_attempts + 1 END
-		WHERE id = ?3`, maxFailedLogins, time.Now().Add(lockout).Unix(), userID)
-	return err
-}
-
-func (s *Store) ResetFailedLogins(ctx context.Context, userID string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?`, userID)
-	return err
 }
 
 // ------------------------------------------------------------------- 2FA

@@ -28,17 +28,58 @@ const (
 )
 
 // Certificates è il certificato del pannello. Lo crea Nyra, quindi il browser
-// avvisa al primo accesso: l'impronta permette di riconoscerlo.
+// avvisa al primo accesso: l'impronta permette di riconoscerlo. Chi arriva dal
+// dominio del pannello, se c'è, riceve invece il suo.
 type Certificates struct {
 	file    string
 	mu      sync.Mutex
 	current *tls.Certificate
+
+	domainFile string
+	domain     *tls.Certificate
+	domainTime time.Time
+}
+
+// UseDomain indica dove sta il certificato del dominio, che può comparire,
+// cambiare e sparire mentre il server è acceso.
+func (c *Certificates) UseDomain(file string) { c.domainFile = file }
+
+func (c *Certificates) forDomain(name string) *tls.Certificate {
+	if c.domainFile == "" || name == "" {
+		return nil
+	}
+	info, err := os.Stat(c.domainFile)
+	if err != nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.domain == nil || !info.ModTime().Equal(c.domainTime) {
+		loaded, err := tls.LoadX509KeyPair(c.domainFile, c.domainFile)
+		if err != nil {
+			log.Printf("certificato del dominio: %v", err)
+			return nil
+		}
+		c.domain, c.domainTime = &loaded, info.ModTime()
+	}
+	if c.domain.Leaf.VerifyHostname(name) != nil {
+		return nil
+	}
+	return c.domain
+}
+
+// choose risponde a una connessione.
+func (c *Certificates) choose(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if found := c.forDomain(hello.ServerName); found != nil {
+		return found, nil
+	}
+	return c.get()
 }
 
 // OpenCertificates legge il certificato da file (chiave compresa) o lo crea.
 func OpenCertificates(file string) (*Certificates, error) {
 	c := &Certificates{file: file}
-	_, err := c.get(nil)
+	_, err := c.get()
 	return c, err
 }
 
@@ -49,7 +90,7 @@ func (c *Certificates) Fingerprint() string {
 	return strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(c.current.Certificate[0])), " ", ":")
 }
 
-func (c *Certificates) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (c *Certificates) get() (*tls.Certificate, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.current != nil && !expiring(c.current) {

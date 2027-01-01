@@ -28,6 +28,7 @@ const (
 
 // Watch non ritorna mai.
 func Watch() {
+	dropOldChallenge()
 	cleanRestores()
 	cleanApps()
 	refreshConfs()

@@ -238,6 +238,10 @@ var handlers = map[string]handler{
 	"firewall.install":     {"admin", firewall.Install},
 	"firewall.protect":     {"admin", firewall.Protect}, // la manda il server quando parte
 
+	// le manda il server mentre chiede il certificato del pannello
+	"panel.challenge.publish": {"admin", sites.PublishChallenge},
+	"panel.challenge.clear":   {"admin", sites.ClearChallenge},
+
 	"nyra.update":            {"viewer", selfupdate.Status},
 	"nyra.update.job":        {"viewer", selfupdate.Job},
 	"nyra.update.check":      {"admin", selfupdate.Check},

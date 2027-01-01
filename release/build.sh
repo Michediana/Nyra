@@ -21,7 +21,7 @@ for arch in "$@"; do
       -ldflags "-s -w -X nyra/agent/internal/selfupdate.Version=$version" -o "$root/nyra-$app" .)
   done
   cp -R apps/web/build/client/. "$root/web/"
-  cp release/setup.sh release/nyra-agent.service release/nyra-server.service LICENSE "$root/"
+  cp release/nyra release/setup.sh release/nyra-agent.service release/nyra-server.service LICENSE "$root/"
   tar --owner=0 --group=0 -C "$root" -czf "$out/nyra-$version-linux-$arch.tar.gz" .
   rm -rf "$root"
 done

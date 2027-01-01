@@ -14,11 +14,13 @@ import (
 	"strings"
 	"time"
 
+	"nyra/server/internal/domain"
 	"nyra/server/internal/store"
 )
 
 const (
-	cookieName = "nyra_session"
+	cookieName   = "nyra_session"
+	deviceCookie = "nyra_device"
 	// renewAfter: la scadenza si sposta al massimo una volta al giorno, non a ogni richiesta
 	renewAfter = 24 * time.Hour
 
@@ -32,17 +34,20 @@ type server struct {
 	store   *store.Store
 	general *rateLimiter
 	logins  *rateLimiter
+	entries *rateLimiter
+	guard   guard
 	// panelPorts sono quelle da cui si entra nel pannello
 	panelPorts []int
 	// setupCode serve a creare il primo admin
 	setupCode, setupFile string
+	domain               *domain.Panel
 }
 
 // New crea l'handler HTTP. webDir contiene la webapp già compilata; setupCode
 // viene da SetupCode e sta in setupFile.
-func New(st *store.Store, webDir string, panelPorts []int, setupCode, setupFile string) http.Handler {
-	s := &server{store: st, panelPorts: panelPorts, setupCode: setupCode, setupFile: setupFile,
-		general: newRateLimiter(600), logins: newRateLimiter(10)}
+func New(st *store.Store, webDir string, panelPorts []int, setupCode, setupFile string, panel *domain.Panel) http.Handler {
+	s := &server{store: st, panelPorts: panelPorts, setupCode: setupCode, setupFile: setupFile, domain: panel,
+		general: newRateLimiter(600), logins: newRateLimiter(10), entries: newRateLimiter(60)}
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/setup/status", s.setupStatus)
@@ -53,6 +58,14 @@ func New(st *store.Store, webDir string, panelPorts []int, setupCode, setupFile 
 	api.HandleFunc("POST /api/auth/totp/setup", s.require("viewer", s.totpSetup))
 	api.HandleFunc("POST /api/auth/totp/enable", s.require("viewer", s.totpEnable))
 	api.HandleFunc("POST /api/auth/totp/disable", s.require("viewer", s.totpDisable))
+	api.HandleFunc("POST /api/auth/password", s.require("viewer", s.changePassword))
+	api.HandleFunc("GET /api/auth/sessions", s.require("viewer", s.sessions))
+	api.HandleFunc("POST /api/auth/sessions/revoke", s.require("viewer", s.revokeSession))
+	api.HandleFunc("GET /api/auth/logins", s.require("viewer", s.loginHistory))
+	api.HandleFunc("GET /api/panel/entry", s.require("admin", s.entry))
+	api.HandleFunc("GET /api/panel/domain", s.require("admin", s.panelDomain))
+	api.HandleFunc("PUT /api/panel/domain", s.require("admin", s.setPanelDomain))
+	api.HandleFunc("PUT /api/panel/entry", s.require("admin", s.setEntry))
 	api.HandleFunc("GET /api/system/metrics", s.require("viewer", s.metrics))
 	api.HandleFunc("GET /api/system/history", s.require("viewer", s.resourceHistory))
 	api.HandleFunc("PUT /api/system/history/retention", s.require("admin", s.setRetention))
@@ -83,12 +96,10 @@ func New(st *store.Store, webDir string, panelPorts []int, setupCode, setupFile 
 	}))
 
 	root := http.NewServeMux()
-	root.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, map[string]string{"status": "ok"})
-	})
+	root.HandleFunc("GET /health", s.health)
 	root.Handle("/api/", s.limit(crossOrigin.Handler(api)))
 	root.Handle("/", webApp(webDir))
-	return recoverPanics(secureHeaders(root))
+	return recoverPanics(secureHeaders(s.hideBehindEntry(root)))
 }
 
 // ------------------------------------------------------------ middleware
@@ -128,7 +139,7 @@ func (s *server) limit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !limiter.allow(clientIP(r)) {
+		if !limiter.allow(network(clientIP(r))) {
 			w.Header().Set("Retry-After", "60")
 			fail(w, http.StatusTooManyRequests, "troppe richieste, riprova tra un minuto")
 			return
@@ -207,16 +218,21 @@ func clientIP(r *http.Request) string {
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	setCookie(w, r, cookieName, token, store.SessionLifetime)
+}
+
+// setCookie con un valore vuoto cancella il cookie.
+func setCookie(w http.ResponseWriter, r *http.Request, name, value string, lifetime time.Duration) {
 	cookie := &http.Cookie{
-		Name:     cookieName,
-		Value:    token,
+		Name:     name,
+		Value:    value,
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   r.TLS != nil || fromLocalProxy(r) && r.Header.Get("X-Forwarded-Proto") == "https",
-		MaxAge:   int(store.SessionLifetime.Seconds()),
+		MaxAge:   int(lifetime.Seconds()),
 	}
-	if token == "" {
+	if value == "" {
 		cookie.MaxAge = -1
 	}
 	http.SetCookie(w, cookie)

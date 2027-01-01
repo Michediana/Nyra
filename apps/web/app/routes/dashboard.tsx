@@ -36,6 +36,7 @@ const pageTitles: Record<string, string> = {
   "/firewall": "Firewall",
   "/updates": "Aggiornamenti di sistema",
   "/terminal": "Terminale",
+  "/account": "Account e sicurezza",
 };
 
 export async function clientLoader() {

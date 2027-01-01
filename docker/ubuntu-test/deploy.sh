@@ -46,9 +46,8 @@ wait "$web" || { cat "$out/web.log"; exit 1; }
 
 remote sh -c 'rm -rf /opt/nyra.new && mkdir -p /opt/nyra.new/web' </dev/null
 tar -C "$out" -cf - nyra-agent nyra-server | remote tar --no-same-owner -C /opt/nyra.new -xf -
-tar -C release -cf - setup.sh nyra-agent.service nyra-server.service | remote tar --no-same-owner -C /opt/nyra.new -xf -
+tar -C release -cf - nyra setup.sh nyra-agent.service nyra-server.service | remote tar --no-same-owner -C /opt/nyra.new -xf -
 tar -C apps/web/build/client -cf - . | remote tar --no-same-owner -C /opt/nyra.new/web -xf -
 
 remote bash /opt/nyra.new/setup.sh </dev/null
-remote cat /var/lib/nyra/setup-code </dev/null 2>/dev/null | sed 's/^/Codice di primo accesso: /' || true
-echo "Nyra è attiva sulla porta 4000 di ${NYRA_SSH:-$container}"
+remote /opt/nyra/nyra info </dev/null

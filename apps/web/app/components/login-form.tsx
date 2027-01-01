@@ -25,6 +25,7 @@ export function LoginForm({
   error?: string;
   totpRequired?: boolean;
 }) {
+  const invalid = error && !totpRequired ? true : undefined;
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
       <Card>
@@ -35,17 +36,17 @@ export function LoginForm({
         <CardContent>
           <Form method="post">
             <FieldGroup>
-              <Field data-invalid={error ? true : undefined}>
+              <Field data-invalid={invalid}>
                 <FieldLabel htmlFor="username">Username</FieldLabel>
                 <Input
                   id="username"
                   name="username"
                   required
                   autoComplete="username"
-                  aria-invalid={error ? true : undefined}
+                  aria-invalid={invalid}
                 />
               </Field>
-              <Field data-invalid={error ? true : undefined}>
+              <Field data-invalid={invalid}>
                 <FieldLabel htmlFor="password">Password</FieldLabel>
                 <Input
                   id="password"
@@ -53,21 +54,24 @@ export function LoginForm({
                   type="password"
                   required
                   autoComplete="current-password"
-                  aria-invalid={error ? true : undefined}
+                  aria-invalid={invalid}
                 />
                 {error && !totpRequired && <FieldDescription>{error}</FieldDescription>}
               </Field>
               {totpRequired && (
-                <Field data-invalid>
+                <Field data-invalid={error ? true : undefined}>
                   <FieldLabel htmlFor="totpCode">Codice 2FA</FieldLabel>
                   <Input
                     id="totpCode"
                     name="totpCode"
+                    required
+                    autoFocus
                     autoComplete="one-time-code"
-                    aria-invalid
+                    aria-invalid={error ? true : undefined}
                   />
                   <FieldDescription>
-                    Inserisci il codice dell&apos;app di autenticazione o un recovery code.
+                    {error ? `${error}. ` : ""}Inserisci il codice dell&apos;app di autenticazione o un
+                    codice di recupero.
                   </FieldDescription>
                 </Field>
               )}

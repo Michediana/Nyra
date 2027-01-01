@@ -1,0 +1,8 @@
+#!/bin/sh
+# I comandi di Nyra per chi amministra il server. Li esegue nyra-server, con
+# l'utente e le impostazioni del servizio.
+[ "$(id -u)" = 0 ] || { echo "serve root: sudo nyra $*" >&2; exit 1; }
+[ $# -gt 0 ] || set -- help
+cd / || exit 1
+# shellcheck disable=SC2046 — una variabile per parola
+exec runuser -u nyra -- env $(systemctl show -P Environment nyra-server) /opt/nyra/nyra-server "$@"

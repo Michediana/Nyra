@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"nyra/server/internal/domain"
 	"nyra/server/internal/store"
 )
 
@@ -34,7 +35,7 @@ func start(t *testing.T) (*client, *store.Store) {
 	os.WriteFile(filepath.Join(web, "index.html"), []byte("<html>spa</html>"), 0o644)
 	os.WriteFile(filepath.Join(web, "assets", "a.js"), []byte("js"), 0o644)
 	os.WriteFile(filepath.Join(filepath.Dir(web), "segreto"), []byte("no"), 0o644)
-	server := httptest.NewServer(New(st, web, []int{4000}, "ABCD-EFGH-IJKL-MNOP", filepath.Join(web, "setup-code")))
+	server := httptest.NewServer(New(st, web, []int{4000}, "ABCD-EFGH-IJKL-MNOP", filepath.Join(web, "setup-code"), domain.New(st, t.TempDir())))
 	t.Cleanup(func() { server.Close(); st.Close() })
 	return newClient(t, server.URL), st
 }
@@ -111,25 +112,10 @@ func TestCookieIsSecureOnlyBehindHTTPS(t *testing.T) {
 	}
 }
 
-func TestLockoutAndRateLimit(t *testing.T) {
-	c, _ := start(t)
-	c.expect(200, "POST", "/api/setup", credentials)
-	for range 5 {
-		c.expect(401, "POST", "/api/auth/login", `{"username":"admin","password":"sbagliata"}`)
-	}
-	c.expect(423, "POST", "/api/auth/login", credentials)
-	for range 4 {
-		c.expect(423, "POST", "/api/auth/login", credentials)
-	}
-	c.expect(429, "POST", "/api/auth/login", credentials)
-	// un altro client, visto dal proxy locale, ha il suo conteggio
-	c.expect(423, "POST", "/api/auth/login", credentials, "X-Forwarded-For", "1.1.1.1, 203.0.113.9")
-}
-
 func TestRecoveryCodesWorkOnce(t *testing.T) {
 	c, st := start(t)
 	id := c.expect(200, "POST", "/api/setup", credentials)["id"].(string)
-	setup := c.expect(200, "POST", "/api/auth/totp/setup", "")
+	setup := c.expect(200, "POST", "/api/auth/totp/setup", `{"password":"password-lunga"}`)
 	if !strings.HasPrefix(setup["qrCodeDataUrl"].(string), "data:image/png;base64,") {
 		t.Error("QR mancante")
 	}

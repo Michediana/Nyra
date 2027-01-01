@@ -42,3 +42,23 @@ func TestExpiredSession(t *testing.T) {
 		t.Errorf("sessione scaduta accettata: %v", err)
 	}
 }
+
+func TestFailedLoginsDoNotPushOutSuccessfulOnes(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "nyra.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.RecordLogin(t.Context(), &User{ID: "1", Username: "mario"}, Login{Outcome: LoginOK})
+	for range keptLogins + 5 {
+		if err := s.RecordLogin(t.Context(), nil, Login{Outcome: LoginUnknownUser}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var failed int
+	s.db.QueryRow(`SELECT count(*) FROM logins WHERE outcome <> 'ok'`).Scan(&failed)
+	logins, err := s.Logins(t.Context(), "")
+	if err != nil || failed != keptLogins || len(logins) != 51 || logins[50].Outcome != LoginOK {
+		t.Errorf("falliti %d, mostrati %d: %v", failed, len(logins), err)
+	}
+}

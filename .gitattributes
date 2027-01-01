@@ -4,3 +4,4 @@
 *.sh text eol=lf
 *.service text eol=lf
 *.pub text eol=lf
+release/nyra text eol=lf

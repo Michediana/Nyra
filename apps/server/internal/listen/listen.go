@@ -32,7 +32,7 @@ func TLS(inner net.Listener, certificates *Certificates) net.Listener {
 	l := &listener{
 		Listener: inner,
 		// niente HTTP/2: il terminale prende il controllo della connessione
-		config: &tls.Config{GetCertificate: certificates.get, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12},
+		config: &tls.Config{GetCertificate: certificates.choose, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12},
 		ready:  make(chan net.Conn), closed: make(chan struct{}),
 	}
 	go l.accept()

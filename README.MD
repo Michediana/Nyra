@@ -12,7 +12,24 @@ Su un server con uno dei [sistemi supportati](#compatibilità-tra-sistemi-operat
 curl -fsSL https://github.com/Michediana/Nyra/releases/latest/download/install.sh | sudo bash
 ```
 
-Alla fine mostra l'indirizzo del pannello e il codice per creare il primo amministratore. Il pannello risponde in HTTPS con un certificato creato da Nyra: il browser avvisa, e l'impronta mostrata dall'installazione permette di riconoscerlo. Gli aggiornamenti si installano dalla pagina Aggiornamenti, o rilanciando lo stesso comando. Come nasce una release: [release/README.md](release/README.md).
+Alla fine mostra l'indirizzo segreto del pannello, per esempio `https://203.0.113.10:4000/k7m2q9x4t6b3n8za`, e il codice per creare il primo amministratore. Il pannello risponde in HTTPS con un certificato creato da Nyra: il browser avvisa, e l'impronta mostrata dall'installazione permette di riconoscerlo. Gli aggiornamenti si installano dalla pagina Aggiornamenti, o rilanciando lo stesso comando. Come nasce una release: [release/README.md](release/README.md).
+
+### Accesso al pannello
+
+- **Indirizzo segreto**: senza l'ultima parte il pannello risponde 404, pagina di accesso compresa. Si cambia o si toglie dalla pagina Account. Le nuove installazioni lo hanno già; chi aggiorna da una versione precedente alla 0.1.2 lo attiva da lì.
+- **Dominio, facoltativo**: con un record DNS verso il server e la porta 80 raggiungibile, Nyra ottiene e rinnova un certificato Let's Encrypt e il browser non avvisa più: `https://pannello.example.com:4000/k7m2q9x4t6b3n8za`. L'indirizzo IP continua a funzionare. Si attiva dalla pagina Account.
+- **Tentativi**: 5 errori bloccano per 5 minuti solo chi li ha fatti. Dopo 30 errori da indirizzi diversi, sullo stesso account si entra solo dai browser già usati.
+- **Pagina Account**: verifica in due passaggi, cambio password, sessioni aperte e ultimi accessi.
+
+Dal server, con sudo:
+
+| Comando | |
+|---|---|
+| `nyra info` | indirizzo del pannello, codice di primo accesso se serve ancora, impronta del certificato |
+| `nyra address new`, `PERCORSO` o `off` | cambia o toglie l'indirizzo segreto |
+| `nyra domain NOME` o `off` | attiva o toglie il dominio |
+| `nyra reset-password [USERNAME]` | crea una nuova password e chiude le sessioni |
+| `nyra disable-2fa [USERNAME]` | se hai perso telefono e codici di recupero |
 
 ## Stack
 
